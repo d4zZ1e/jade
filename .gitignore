@@ -1,0 +1,6 @@
+.vscode/
+.openidea/
+.idea/
+.env
+.env.*
+!.env.example
