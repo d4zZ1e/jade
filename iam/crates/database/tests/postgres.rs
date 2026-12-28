@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn migration_lifecycle(pool: PgPool) {
-    assert_eq!(migration_status(&pool).await.unwrap().len(), 4);
+    assert_eq!(migration_status(&pool).await.unwrap().len(), 5);
     verify_schema(&pool).await.unwrap();
     let removed: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('public.snowflake_workers')::text")
@@ -25,7 +25,32 @@ async fn migration_lifecycle(pool: PgPool) {
             .unwrap();
     assert!(users.is_some());
     assert!(credentials.is_some());
+    let tenants: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.tenants')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let members: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.tenant_members')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(tenants.is_some());
+    assert!(members.is_some());
     assert_eq!(audit_request_id_type(&pool).await, "uuid");
+    migrate_down(&pool, 1).await.unwrap();
+    let tenants: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.tenants')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let members: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.tenant_members')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(tenants.is_none());
+    assert!(members.is_none());
+    assert_eq!(audit_request_id_type(&pool).await, "uuid");
+    assert_eq!(verify_schema(&pool).await, Err(DbError::Migration));
     migrate_down(&pool, 1).await.unwrap();
     assert_eq!(verify_schema(&pool).await, Err(DbError::Migration));
     assert_eq!(audit_request_id_type(&pool).await, "bigint");
@@ -62,7 +87,7 @@ async fn migration_lifecycle(pool: PgPool) {
     let (a, b) = tokio::join!(migrate_up(&pool), migrate_up(&pool));
     a.unwrap();
     b.unwrap();
-    migrate_down(&pool, 4).await.unwrap();
+    migrate_down(&pool, 5).await.unwrap();
     assert!(
         migration_status(&pool)
             .await
@@ -374,6 +399,295 @@ async fn user_credentials_constraints(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(tenant_columns, 0);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn tenant_membership_constraints_have_no_foreign_keys(pool: PgPool) {
+    let tenant_id = 9007199254740993_i64;
+    let member_id = tenant_id + 1_000;
+    let user_id = tenant_id + 2_000;
+
+    for id in [0_i64, -1_i64] {
+        assert_eq!(
+            constraint_name(
+                sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,'invalid','Invalid')",)
+                    .bind(id)
+                    .execute(&pool)
+                    .await
+                    .unwrap_err(),
+            )
+            .as_deref(),
+            Some("tenants_id_positive")
+        );
+    }
+    assert_eq!(
+        constraint_name(
+            sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,' Bad Code ','Invalid')")
+                .bind(tenant_id)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+        )
+        .as_deref(),
+        Some("tenants_code_format")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,'valid','   ')")
+                .bind(tenant_id)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+        )
+        .as_deref(),
+        Some("tenants_name_format")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO tenants(id,code,name,status) VALUES($1,'valid','Valid','removed')",
+            )
+            .bind(tenant_id)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("tenants_status_valid")
+    );
+    sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,'acme','Acme')")
+        .bind(tenant_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        constraint_name(
+            sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,'acme','Duplicate')")
+                .bind(tenant_id + 1)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+        )
+        .as_deref(),
+        Some("tenants_code_key")
+    );
+    sqlx::query(
+        "INSERT INTO users(id,username,email,status) \
+         VALUES($1,'tenantuser','tenant@example.com','active')",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (id, tenant, user, status, expected) in [
+        (
+            0_i64,
+            tenant_id,
+            user_id,
+            "active",
+            "tenant_members_id_positive",
+        ),
+        (
+            member_id,
+            0_i64,
+            user_id,
+            "active",
+            "tenant_members_tenant_id_positive",
+        ),
+        (
+            member_id,
+            tenant_id,
+            0_i64,
+            "active",
+            "tenant_members_user_id_positive",
+        ),
+        (
+            member_id,
+            tenant_id,
+            user_id,
+            "archived",
+            "tenant_members_status_valid",
+        ),
+    ] {
+        assert_eq!(
+            constraint_name(
+                sqlx::query(
+                    "INSERT INTO tenant_members(id,tenant_id,user_id,status) VALUES($1,$2,$3,$4)",
+                )
+                .bind(id)
+                .bind(tenant)
+                .bind(user)
+                .bind(status)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+            )
+            .as_deref(),
+            Some(expected)
+        );
+    }
+
+    sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES($1,$2,$3)")
+        .bind(member_id)
+        .bind(tenant_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        constraint_name(
+            sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES($1,$2,$3)")
+                .bind(member_id + 1)
+                .bind(tenant_id)
+                .bind(user_id)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+        )
+        .as_deref(),
+        Some("tenant_members_tenant_user_key")
+    );
+
+    let second_tenant = tenant_id + 10;
+    sqlx::query("INSERT INTO tenants(id,code,name) VALUES($1,'second','Second')")
+        .bind(second_tenant)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES($1,$2,$3)")
+        .bind(member_id + 2)
+        .bind(second_tenant)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let foreign_keys: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint \
+         WHERE conrelid IN ('tenants'::regclass, 'tenant_members'::regclass) \
+           AND contype = 'f'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(foreign_keys, 0);
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name = 'tenant_members' \
+         ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        columns,
+        vec![
+            "id",
+            "tenant_id",
+            "user_id",
+            "status",
+            "created_at",
+            "updated_at"
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn tenant_runtime_role_has_minimal_dml_and_no_ddl(pool: PgPool) {
+    sqlx::query(
+        "DO $$ BEGIN \
+         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iam_runtime') THEN \
+             CREATE ROLE iam_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE NOLOGIN NOBYPASSRLS; \
+         END IF; \
+         END $$",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    migrate_up(&pool).await.unwrap();
+
+    for (table, privilege) in [
+        ("tenants", "DELETE"),
+        ("tenants", "TRUNCATE"),
+        ("tenant_members", "DELETE"),
+        ("tenant_members", "TRUNCATE"),
+    ] {
+        let allowed: bool = sqlx::query_scalar("SELECT has_table_privilege('iam_runtime', $1, $2)")
+            .bind(table)
+            .bind(privilege)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(
+            !allowed,
+            "iam_runtime unexpectedly has {privilege} on {table}"
+        );
+    }
+
+    let mut connection = pool.acquire().await.unwrap();
+    sqlx::query("SET ROLE iam_runtime")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO tenants(id,code,name) VALUES(1001,'runtime','Runtime')")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE tenants SET name = 'Updated', status = 'disabled', updated_at = NOW() WHERE id = 1001",
+    )
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES(2001,1001,3001)")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE tenant_members SET status = 'removed', updated_at = NOW() WHERE tenant_id = 1001 AND id = 2001",
+    )
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+
+    for statement in [
+        "CREATE TABLE denied(id BIGINT)",
+        "ALTER TABLE tenants ADD COLUMN denied INT",
+        "DROP TABLE tenant_members",
+        "TRUNCATE tenants",
+        "DELETE FROM tenants WHERE id = 1001",
+        "UPDATE tenants SET code = 'changed' WHERE id = 1001",
+        "TRUNCATE tenant_members",
+        "DELETE FROM tenant_members WHERE id = 2001",
+        "UPDATE tenant_members SET id = 2002 WHERE id = 2001",
+        "UPDATE tenant_members SET tenant_id = 1002 WHERE id = 2001",
+        "UPDATE tenant_members SET user_id = 3002 WHERE id = 2001",
+        "UPDATE tenant_members SET created_at = NOW() WHERE id = 2001",
+    ] {
+        assert!(
+            sqlx::query(statement)
+                .execute(&mut *connection)
+                .await
+                .is_err(),
+            "permission check unexpectedly allowed: {statement}"
+        );
+    }
+    sqlx::query("RESET ROLE")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    let tenant_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM tenants WHERE id = 1001")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let member_rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE id = 2001")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(tenant_rows, 1);
+    assert_eq!(member_rows, 1);
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]

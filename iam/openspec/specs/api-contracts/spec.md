@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 路由与 HTTP 语义
-API MUST 使用 `/api/v1/auth`、`/api/v1/users`、`/api/v1/platform`、`/api/v1/tenant`、`/api/v1/me` 命名空间，内部接口使用 `/internal/v1`，资源复数 kebab-case。HTTP 方法与状态 MUST 对应操作语义，破坏性变更升级版本。开放的业务端点 MUST 与 OpenAPI 和实际路由清单一致；本阶段仅开放健康检查、`/api/v1/auth/login`、`/api/v1/auth/refresh` 与 `/api/v1/users` 下已声明的平台用户及凭据管理端点，其他 IAM CRUD 与未声明的认证端点不得提前注册。
+API MUST 使用 `/api/v1/auth`、`/api/v1/users`、`/api/v1/tenants`、`/api/v1/platform`、`/api/v1/tenant`、`/api/v1/me` 命名空间，内部接口使用 `/internal/v1`，资源复数 kebab-case。HTTP 方法与状态 MUST 对应操作语义，破坏性变更升级版本。开放的业务端点 MUST 与 OpenAPI 和实际路由清单一致；当前仅开放健康检查、认证、平台用户与凭据，以及已声明的平台租户、平台成员和租户内成员端点，其他 IAM CRUD 不得提前注册。
 
 #### Scenario: 成功响应和无内容
 - **WHEN** 测试路由返回查询、创建、异步受理或删除成功
@@ -15,7 +15,7 @@ API MUST 使用 `/api/v1/auth`、`/api/v1/users`、`/api/v1/platform`、`/api/v1
 
 #### Scenario: 仅开放已声明的平台管理范围
 - **WHEN** 检查当前版本实际路由与 OpenAPI paths
-- **THEN** 除健康探针外仅新增 `/api/v1/auth/login`、`/api/v1/auth/refresh`、`/api/v1/users` 与 `/api/v1/users/{user_id}/credentials/password` 相关端点，不注册注册、登出、Token 撤销、租户、角色或其他尚未实现的 IAM CRUD
+- **THEN** 除既有健康、认证、用户与凭据端点外，仅新增 `/api/v1/tenants`、`/api/v1/tenants/{tenant_id}/members`、`/api/v1/tenant/members` 下的成员查询、创建、状态更新和显式 restore 端点，不注册租户或成员 DELETE、角色或其他未声明 IAM CRUD
 
 ### Requirement: 统一 Problem Details
 除健康探针错误不含 request_id 外，全部错误 MUST 使用 `application/problem+json`，包含 type、title、status、detail、稳定 MODULE.ERROR_NAME code 与可信 request_id，字段错误含 errors。错误 MUST 使用正确 HTTP 状态，覆盖 400/401/403/404/405/409/412/413/415/422/429/500/503/504；401 按方案携带 WWW-Authenticate，405 保留 Allow。
@@ -50,8 +50,27 @@ Request DTO、Response DTO、领域实体和 SQL Row MUST 分离，凭证模型�
 - **THEN** 非法值返回字段校验错误，不溢出；合法查询以 ID 保持顺序稳定，total 仅统计当前租户的记录
 
 ### Requirement: OpenAPI 与 Header 契约
-OpenAPI 3.1 MUST 覆盖全部实际路由、DTO、错误、分页、安全分类与相关 Header；ID schema 必须为 string。文档 MUST 区分公共和受保护路由，生产 Swagger UI 关闭或独立鉴权，兼容性新增字段不得改变既有语义。
+OpenAPI 3.1 MUST 覆盖全部实际路由、DTO、错误、分页、安全分类与相关 Header；ID schema 必须为 string。文档 MUST 区分公共和受保护路由，标明平台与租户策略、权限、成员状态及显式 restore 语义；生产 Swagger UI 关闭或独立鉴权，兼容性新增字段不得改变既有语义。
 
 #### Scenario: 文档一致性检查
-- **WHEN** 对路由清单与 OpenAPI paths、方法、安全声明进行验收
-- **THEN** 无遗漏或虚构已实现业务路由，Authorization、Content-Type、Accept、Accept-Language、X-Request-ID、X-Tenant-ID、traceparent 的相关语义有明确说明
+- **WHEN** 对路由清单与 OpenAPI paths、方法、security、`x-route-policy`、`x-permission` 进行验收
+- **THEN** 无遗漏或虚构已实现业务路由，租户与成员响应仅含白名单字段，Authorization、Content-Type、Accept、Accept-Language、X-Request-ID、X-Tenant-ID、traceparent 的相关语义有明确说明
+
+#### Scenario: 租户入口不接受作用域覆盖
+- **WHEN** OpenAPI 或请求 DTO 描述 `/api/v1/tenant/members` 及其成员子资源
+- **THEN** 输入 schema 不包含可写 `tenant_id`，文档说明服务端只读取已验证 `TenantContext`，列表使用统一分页 envelope，restore 不要求请求体
+
+### Requirement: 租户隔离错误与 Header 契约
+OpenAPI 与错误契约 MUST 明确：Token 无效返回 401；有效 Token 后先校验 User，`Tenant` 策略下 User 门禁失败返回 403 `TENANT.ACCESS_DENIED` 且优先于非法 `X-Tenant-ID` 的 400，其他策略返回 403 `AUTH.PERMISSION_DENIED`；active 用户提交非法 `X-Tenant-ID` 返回 400 `COMMON.BAD_REQUEST`；租户缺失或非 active、成员非 active 返回 403 `TENANT.ACCESS_DENIED`；授权失败返回 403 `AUTH.PERMISSION_DENIED`。`X-Tenant-ID` 仅在 `Tenant` 策略且 User 校验通过后解析，其他策略 MUST 忽略该 Header。
+
+#### Scenario: Tenant 策略错误优先级
+- **WHEN** 客户端依次以无效 Token、已禁用用户的有效 Token 加非法 `X-Tenant-ID`、active 用户加非法 `X-Tenant-ID`、active 用户加缺失或不可用租户选择发起 `Tenant` 策略请求
+- **THEN** 分别返回 401 `AUTH.AUTHENTICATION_REQUIRED`、403 `TENANT.ACCESS_DENIED`、400 `COMMON.BAD_REQUEST`、403 `TENANT.ACCESS_DENIED`，且均在 Handler 与业务 SQL 前完成拒绝
+
+#### Scenario: 非租户策略忽略选择 Header
+- **WHEN** `Platform`、`Authenticated` 或 `Internal` 策略请求携带格式非法的 `X-Tenant-ID`
+- **THEN** 不因该 Header 返回 400，不构造 `TenantContext`；`Platform` 只使用路径中显式且经授权验证的 `tenant_id`
+
+#### Scenario: 文档与实现一致
+- **WHEN** 检查 OpenAPI 的 `X-Tenant-ID` 参数与安全说明以及 HTTP 安全文档
+- **THEN** 均声明 Token、User、租户选择与 Tenant/Member 的先后顺序、对应错误和授权通过前无业务 SQL 的边界

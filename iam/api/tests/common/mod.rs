@@ -37,6 +37,7 @@ pub struct TestBackend {
     user_id: SnowflakeId,
     allowed: Arc<HashSet<String>>,
     authorized: Arc<Mutex<Vec<String>>>,
+    membership: Option<(SnowflakeId, SnowflakeId)>,
 }
 
 impl TestBackend {
@@ -47,6 +48,22 @@ impl TestBackend {
             user_id: ids.next_id().unwrap(),
             allowed: Arc::new(allowed.iter().map(|value| (*value).to_owned()).collect()),
             authorized: Arc::new(Mutex::new(Vec::new())),
+            membership: None,
+        }
+    }
+
+    fn with_membership(
+        user_id: SnowflakeId,
+        allowed: &[&str],
+        tenant_id: SnowflakeId,
+        member_id: SnowflakeId,
+    ) -> Self {
+        Self {
+            kind: TokenKind::Tenant,
+            user_id,
+            allowed: Arc::new(allowed.iter().map(|value| (*value).to_owned()).collect()),
+            authorized: Arc::new(Mutex::new(Vec::new())),
+            membership: Some((tenant_id, member_id)),
         }
     }
 }
@@ -68,12 +85,20 @@ impl SecurityBackend for TestBackend {
         })
     }
 
+    async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+        Ok(())
+    }
+
     async fn membership(
         &self,
-        _: SnowflakeId,
-        _: SnowflakeId,
+        user: SnowflakeId,
+        tenant: SnowflakeId,
     ) -> Result<SnowflakeId, SecurityError> {
-        Err(SecurityError::TenantDenied)
+        self.membership
+            .filter(|_| user == self.user_id)
+            .filter(|(tenant_id, _)| *tenant_id == tenant)
+            .map(|(_, member_id)| member_id)
+            .ok_or(SecurityError::TenantDenied)
     }
 
     async fn authorize(&self, _: &Principal, permission: &str) -> Result<(), SecurityError> {
@@ -132,6 +157,22 @@ pub fn platform_harness_with_options(
 pub fn tenant_harness(pool: PgPool, ids: Arc<SnowflakeGenerator>, allowed: &[&str]) -> Harness {
     harness(
         TestBackend::new(TokenKind::Tenant, allowed),
+        pool,
+        ids,
+        HttpOptions::default(),
+    )
+}
+
+pub fn tenant_member_harness(
+    pool: PgPool,
+    ids: Arc<SnowflakeGenerator>,
+    allowed: &[&str],
+    user_id: SnowflakeId,
+    tenant_id: SnowflakeId,
+    member_id: SnowflakeId,
+) -> Harness {
+    harness(
+        TestBackend::with_membership(user_id, allowed, tenant_id, member_id),
         pool,
         ids,
         HttpOptions::default(),

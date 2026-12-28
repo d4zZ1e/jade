@@ -1,0 +1,71 @@
+# 租户成员模型与管理
+
+租户成员保存在共享 Schema 的 `tenant_members` 中间关系表，不使用数据库外键指向 `tenants` 或 `users`。成员关系只保存标识、状态和时间，不复制 username、email 或展示名。
+
+## 数据约束
+
+- `id`：正 Snowflake `BIGINT` 主键，API 使用十进制字符串。
+- `tenant_id`、`user_id`：非空正 Snowflake `BIGINT`；契约不提供改变任一字段的更新入口。
+- `status`：仅允许 `active`、`disabled`、`removed`，新成员为 `active`。
+- `created_at`/`updated_at`：UTC `TIMESTAMPTZ`；状态变化只更新 `status` 与 `updated_at`。
+
+`tenant_members_tenant_user_key UNIQUE (tenant_id, user_id)` 保证同一用户在同一租户最多一条关系；`tenant_members_status_valid` 等 CHECK 拒绝非法状态和 ID；`tenant_members_tenant_status_id` 索引支持租户内按状态过滤和稳定分页。表没有指向 `tenants(id)` 或 `users(id)` 的外键；正常应用路径在创建成员的同一事务中调用 `TenantService::lock_existing` 与 `UserService::lock_existing` 验证引用，唯一约束作为并发最终防线。用户、租户和成员均无物理删除路径，运行角色也没有两表的 DELETE、TRUNCATE 或 DDL 权限。
+
+## 成员状态机
+
+| 当前状态 | 请求 | 结果 |
+|---|---|---|
+| 无记录 | `POST members` | 新建 `active`，生成新成员 ID |
+| `active` / `disabled` / `removed` | 再次 `POST members` | 409 `MEMBER.ALREADY_EXISTS`，不隐式恢复 |
+| `active` | PATCH `disabled` 或 `removed` | 更新为目标状态并审计 |
+| `disabled` | PATCH `active` 或 `removed` | 更新为目标状态并审计 |
+| 任意状态 | PATCH 相同状态或空 `{}` | 200 幂等返回，不写入、不产生成功审计 |
+| `removed` | PATCH `active` 或 `disabled` | 409 `MEMBER.INVALID_TRANSITION` |
+| `removed` | `POST .../restore` | 恢复为 `active`，沿用原成员 ID 与 `created_at` |
+| `active` / `disabled` | `POST .../restore` | 409 `MEMBER.INVALID_TRANSITION` |
+
+状态转换在事务内锁定成员行后依据数据库当前状态判断。移除只把 `status` 改为 `removed`；重新加入必须先定位原记录并显式 restore，不能通过普通 PATCH 或再次 POST 绕过。没有成员 DELETE 端点，DELETE 请求返回 405。
+
+## 服务接口
+
+`iam_api::MemberService` 提供两组共享同一状态机、repository 和审计逻辑的入口，repository 始终模块私有：
+
+- 平台入口：`list_for_platform`、`get_for_platform`、`add_for_platform`、`update_for_platform`、`restore_for_platform`；目标 `tenant_id` 来自平台路由路径，写入操作记录 `Platform` actor 与目标租户。
+- 租户入口：`list_for_tenant`、`get_for_tenant`、`add_for_tenant`、`update_for_tenant`、`restore_for_tenant`；接收 `&TenantContext`，只从上下文读取 `tenant_id`、`member_id` 与用户身份，写入操作记录 `Tenant` actor。
+- 上下文解析：`resolve_active(user_id, tenant_id) -> Result<SnowflakeId, MemberError>` 保留完整服务语义，先检查全局 User 为 active，再委托 `pub(crate) resolve_active_membership(user_id, tenant_id)`；后者只检查目标 Tenant 为 active 且 `(tenant_id, user_id)` 存在唯一 active 成员。两条入口任何失败均统一为 `MemberError::TenantAccessDenied`。生产 `JwtSecurityBackend` 在 `validate_user` 已完成 User 门禁后调用 `resolve_active_membership`，不重复查询 User。
+
+平台成员列表先确认目标租户存在，不存在返回 `TENANT.NOT_FOUND`；租户内列表只绑定可信 `TenantContext.tenant_id`。所有读取、计数、分页、更新与恢复 SQL 同时限定租户与成员 ID；成员属于其他租户或不存在的单资源请求统一返回 404 `MEMBER.NOT_FOUND`。排序白名单为 `status`、`created_at`、`updated_at`、`id`，默认并始终追加 `id` 作为最终稳定次序。
+
+## 事务、并发与审计
+
+创建、状态更新与 restore 在单一事务中执行业务写入与 `AuditService::record_success`，成功审计失败会使业务回滚。创建成员在同一事务中先锁定目标租户与全局用户；更新与 restore 先对 `tenant_id + member_id` 作用域内的成员行执行 `FOR UPDATE`，再重新检查状态。并发重复创建由唯一约束收敛为一个成功（另一个返回 `MEMBER.ALREADY_EXISTS`）；并发 restore 或状态转换被行锁串行化，后到请求基于最新已提交状态重新判断。
+
+失败业务操作在回滚后通过独立事务记录失败审计，失败原因只使用固定枚举，不保存原始 SQL 或约束错误。平台成员审计 `actor_type` 为 `platform` 并记录目标 `tenant_id`；租户入口审计 `actor_type` 为 `tenant`、`tenant_id` 来自 `TenantContext`、`actor_id` 为已验证用户 ID。动作固定为 `member.create`、`member.update`、`member.restore`，payload 仅含白名单 `status`。
+
+## HTTP 边界
+
+平台入口全部声明 `Platform` 策略：
+
+| 方法 | 路径 | 权限 | 成功响应 |
+|---|---|---|---|
+| GET | `/api/v1/tenants/{tenant_id}/members` | `platform.members.read` | 200 分页列表 |
+| POST | `/api/v1/tenants/{tenant_id}/members` | `platform.members.write` | 201、`Location` |
+| GET | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform.members.read` | 200 成员 |
+| PATCH | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform.members.write` | 200 成员 |
+| POST | `/api/v1/tenants/{tenant_id}/members/{member_id}/restore` | `platform.members.write` | 200 成员 |
+
+租户内入口全部声明 `Tenant` 策略，按 Access Token → 全局 User active → `X-Tenant-ID` 格式解析 → active Tenant 与唯一 active Member → 可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 的顺序执行：
+
+| 方法 | 路径 | 权限 | 成功响应 |
+|---|---|---|---|
+| GET | `/api/v1/tenant/members` | `tenant.members.read` | 200 分页列表 |
+| POST | `/api/v1/tenant/members` | `tenant.members.write` | 201、`Location` |
+| GET | `/api/v1/tenant/members/{member_id}` | `tenant.members.read` | 200 成员 |
+| PATCH | `/api/v1/tenant/members/{member_id}` | `tenant.members.write` | 200 成员 |
+| POST | `/api/v1/tenant/members/{member_id}/restore` | `tenant.members.write` | 200 成员 |
+
+租户入口的查询、创建和更新 DTO 均 `deny_unknown_fields`，不接受客户端写入 `tenant_id`、`user_id` 修改或状态之外的批量字段；未知输入返回 400 `COMMON.BAD_REQUEST`。restore 无请求体，路径和 Header 中伪造的其他租户 ID 不会覆盖 `TenantContext`；错误作用域的成员 ID 返回 404。未认证返回 401 `AUTH.AUTHENTICATION_REQUIRED`；有效 Token 但全局 User 不存在或 disabled 时，`Tenant` 策略先返回 403 `TENANT.ACCESS_DENIED`（优先于非法 Header 的 400），`Platform` 路由返回 403 `AUTH.PERMISSION_DENIED`。active User 提交非法 `X-Tenant-ID` 返回 400 `COMMON.BAD_REQUEST`；Header 缺失、目标租户不存在或非 active、成员 disabled/removed/不存在返回 403 `TENANT.ACCESS_DENIED`。授权拒绝返回 403 `AUTH.PERMISSION_DENIED`，且授权通过前不执行 Handler 或租户业务 SQL。`Platform` 成员入口忽略 `X-Tenant-ID`，使用路径中的 `tenant_id`。普通登录 Access Token 不自动获得上述具名权限；后续管理权限及归属校验计划在 `SecurityBackend::authorize` 扩展点扩展，当前实现默认拒绝具名权限。
+
+稳定错误码包括 `MEMBER.NOT_FOUND`、`MEMBER.ALREADY_EXISTS`、`MEMBER.INVALID_TRANSITION`、`MEMBER.USER_NOT_FOUND`、`MEMBER.VALIDATION_FAILED` 与 `TENANT.NOT_FOUND`；租户/用户门禁统一为 `TENANT.ACCESS_DENIED`，授权拒绝为 `AUTH.PERMISSION_DENIED`。服务与 HTTP 契约由 `api/tests/members.rs`、`api/tests/isolation.rs` 验证；完整路径、schema 和策略见 `api/openapi.yaml`。
+
+相关约束与实现边界见 [数据库与迁移](database.md)、[HTTP 安全机制](http-security.md)、[审计事件](audit.md) 与 [工程边界](architecture.md)。

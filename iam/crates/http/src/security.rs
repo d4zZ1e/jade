@@ -452,17 +452,24 @@ async fn authorize<B: SecurityBackend>(
             return AppError::from(error).into_response();
         }
     };
-    // Parse a tenant selection only AFTER authentication has succeeded.
-    let tenant = match request.headers().get("x-tenant-id") {
-        None => None,
-        Some(v) => match v
-            .to_str()
-            .ok()
-            .and_then(|s| s.parse::<iam_core::SnowflakeId>().ok())
-        {
-            Some(id) => Some(id),
-            None => return AppError::BadRequest.into_response(),
-        },
+    if let Err(error) = state.security.validate_user(state.policy, &identity).await {
+        tracing::warn!(event = "security.denied", "user validation denied");
+        return AppError::from(error).into_response();
+    }
+    let tenant = if state.policy == RoutePolicy::Tenant {
+        match request.headers().get("x-tenant-id") {
+            None => None,
+            Some(v) => match v
+                .to_str()
+                .ok()
+                .and_then(|s| s.parse::<iam_core::SnowflakeId>().ok())
+            {
+                Some(id) => Some(id),
+                None => return AppError::BadRequest.into_response(),
+            },
+        }
+    } else {
+        None
     };
     let principal = match state
         .security
@@ -485,7 +492,6 @@ async fn authorize<B: SecurityBackend>(
                 .record("tenant_id", tracing::field::display(tenant.tenant_id()));
             tracing::Span::current()
                 .record("member_id", tracing::field::display(tenant.member_id()));
-            request.extensions_mut().insert(tenant.clone());
         }
         let Some(budget) = request.extensions().get::<SubjectBudget>() else {
             return AppError::Internal.into_response();
@@ -496,6 +502,9 @@ async fn authorize<B: SecurityBackend>(
         if let Err(error) = state.security.authorize(&principal, state.permission).await {
             tracing::warn!(event = "security.denied", "authorization denied");
             return AppError::from(error).into_response();
+        }
+        if let Some(tenant) = principal.tenant() {
+            request.extensions_mut().insert(tenant.clone());
         }
         let Some(context) = request.extensions_mut().get_mut::<RequestContext>() else {
             return AppError::Internal.into_response();

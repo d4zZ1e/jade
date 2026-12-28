@@ -412,6 +412,10 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
                 internal: false,
             })
         }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("user");
+            Ok(())
+        }
         async fn membership(
             &self,
             user: SnowflakeId,
@@ -480,7 +484,7 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
         .await
         .unwrap();
     assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(*calls.lock().unwrap(), vec!["authentication"]);
+    assert_eq!(*calls.lock().unwrap(), vec!["authentication", "user"]);
     calls.lock().unwrap().clear();
     let response = router
         .clone()
@@ -490,7 +494,13 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
     assert_eq!(payload(response).await["tenant"], "3");
     assert_eq!(
         *calls.lock().unwrap(),
-        vec!["authentication", "tenant", "authorization", "handler"]
+        vec![
+            "authentication",
+            "user",
+            "tenant",
+            "authorization",
+            "handler"
+        ]
     );
     calls.lock().unwrap().clear();
     let response = router
@@ -499,7 +509,10 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(*calls.lock().unwrap(), vec!["authentication", "tenant"]);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["authentication", "user", "tenant"]
+    );
     let response = router
         .oneshot(req("/b", "Bearer second", "4"))
         .await
@@ -563,4 +576,265 @@ async fn authentication_precedes_tenant_selection_format_errors() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn user_validation_precedes_tenant_selection_and_membership() {
+    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use std::sync::Mutex;
+
+    #[derive(Clone)]
+    struct Backend(Arc<Mutex<Vec<&'static str>>>);
+    impl SecurityBackend for Backend {
+        async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
+            self.0.lock().unwrap().push("authentication");
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                session_id: None,
+                platform: false,
+                internal: false,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("user");
+            Err(SecurityError::Forbidden)
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.0.lock().unwrap().push("tenant");
+            Ok("2".parse().unwrap())
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("authorization");
+            Ok(())
+        }
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let handler_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = handler_calls.clone();
+    let handler = move || {
+        let calls = calls.clone();
+        async move {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            StatusCode::OK
+        }
+    };
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/tenant",
+            policy_route(
+                get(handler),
+                Arc::new(Security::new(Backend(events.clone()))),
+                RoutePolicy::Tenant,
+                "read",
+            ),
+        ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/tenant")
+                .header("authorization", "Bearer token")
+                .header("x-tenant-id", "invalid")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(payload(response).await["code"], "TENANT.ACCESS_DENIED");
+    assert_eq!(*events.lock().unwrap(), vec!["authentication", "user"]);
+    assert_eq!(handler_calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn non_tenant_policies_ignore_malformed_tenant_header() {
+    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use std::sync::Mutex;
+
+    #[derive(Clone)]
+    struct Backend(Arc<Mutex<Vec<&'static str>>>);
+    impl SecurityBackend for Backend {
+        async fn authenticate(
+            &self,
+            bearer: Option<&str>,
+        ) -> Result<IdentityEvidence, SecurityError> {
+            self.0.lock().unwrap().push("authentication");
+            if bearer != Some("token") {
+                return Err(SecurityError::Unauthorized);
+            }
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                session_id: None,
+                platform: true,
+                internal: true,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("user");
+            Ok(())
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.0.lock().unwrap().push("tenant");
+            Err(SecurityError::TenantDenied)
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("authorization");
+            Ok(())
+        }
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let security = Arc::new(Security::new(Backend(events.clone())));
+    let handler = |Extension(context): Extension<RequestContext>| async move {
+        if context
+            .principal
+            .as_ref()
+            .is_some_and(|principal| principal.tenant().is_some())
+        {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            StatusCode::OK
+        }
+    };
+    let router = protect(
+        iam_http::PolicyRouter::new()
+            .route(
+                "/authenticated",
+                policy_route(
+                    get(handler),
+                    security.clone(),
+                    RoutePolicy::Authenticated,
+                    "",
+                ),
+            )
+            .route(
+                "/platform",
+                policy_route(
+                    get(handler),
+                    security.clone(),
+                    RoutePolicy::Platform,
+                    "platform.read",
+                ),
+            )
+            .route(
+                "/internal",
+                policy_route(
+                    get(handler),
+                    security,
+                    RoutePolicy::Internal,
+                    "internal.read",
+                ),
+            ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+
+    for path in ["/authenticated", "/platform", "/internal"] {
+        events.lock().unwrap().clear();
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("authorization", "Bearer token")
+                    .header("x-tenant-id", "invalid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec!["authentication", "user", "authorization"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn authorization_denial_precedes_handler_and_context_exposure() {
+    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use std::sync::{Mutex, atomic::AtomicUsize, atomic::Ordering};
+
+    #[derive(Clone)]
+    struct Backend(Arc<Mutex<Vec<&'static str>>>);
+    impl SecurityBackend for Backend {
+        async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
+            self.0.lock().unwrap().push("authentication");
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                session_id: None,
+                platform: false,
+                internal: false,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("user");
+            Ok(())
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.0.lock().unwrap().push("tenant");
+            Ok("2".parse().unwrap())
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("authorization");
+            Err(SecurityError::Forbidden)
+        }
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let handler_calls = Arc::new(AtomicUsize::new(0));
+    let calls = handler_calls.clone();
+    let handler = move |Extension(_): Extension<iam_core::TenantContext>| {
+        let calls = calls.clone();
+        async move {
+            calls.fetch_add(1, Ordering::Relaxed);
+            StatusCode::OK
+        }
+    };
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/tenant",
+            policy_route(
+                get(handler),
+                Arc::new(Security::new(Backend(events.clone()))),
+                RoutePolicy::Tenant,
+                "read",
+            ),
+        ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/tenant")
+                .header("authorization", "Bearer token")
+                .header("x-tenant-id", "2")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["authentication", "user", "tenant", "authorization"]
+    );
+    assert_eq!(handler_calls.load(Ordering::Relaxed), 0);
 }

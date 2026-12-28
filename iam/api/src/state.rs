@@ -14,6 +14,8 @@ pub struct Services {
     pub audit: crate::AuditService,
     pub user: crate::UserService,
     pub credential: crate::CredentialService,
+    pub tenant: crate::TenantService,
+    pub member: crate::MemberService,
     pub ids: Arc<SnowflakeGenerator>,
     pub(crate) auth: crate::auth::AuthService,
     ready: AtomicBool,
@@ -29,6 +31,14 @@ impl Services {
         let user = crate::UserService::new(pool.clone(), ids.clone(), audit.clone());
         let credential =
             crate::CredentialService::new(pool.clone(), ids.clone(), audit.clone(), user.clone());
+        let tenant = crate::TenantService::new(pool.clone(), ids.clone(), audit.clone());
+        let member = crate::MemberService::new(
+            pool.clone(),
+            ids.clone(),
+            audit.clone(),
+            tenant.clone(),
+            user.clone(),
+        );
         let auth = crate::auth::AuthService::new(
             jwt_secret,
             rate_limit_capacity,
@@ -39,6 +49,8 @@ impl Services {
             audit,
             user,
             credential,
+            tenant,
+            member,
             auth,
             pool,
             ids,

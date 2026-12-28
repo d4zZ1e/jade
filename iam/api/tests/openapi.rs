@@ -67,12 +67,96 @@ fn openapi_matches_registered_routes_and_policies() {
             "Platform",
             Some("platform.credentials.write"),
         ),
+        (
+            "/api/v1/tenants",
+            "get",
+            "Platform",
+            Some("platform.tenants.read"),
+        ),
+        (
+            "/api/v1/tenants",
+            "post",
+            "Platform",
+            Some("platform.tenants.write"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}",
+            "get",
+            "Platform",
+            Some("platform.tenants.read"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}",
+            "patch",
+            "Platform",
+            Some("platform.tenants.write"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}/members",
+            "get",
+            "Platform",
+            Some("platform.members.read"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}/members",
+            "post",
+            "Platform",
+            Some("platform.members.write"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}/members/{member_id}",
+            "get",
+            "Platform",
+            Some("platform.members.read"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}/members/{member_id}",
+            "patch",
+            "Platform",
+            Some("platform.members.write"),
+        ),
+        (
+            "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
+            "post",
+            "Platform",
+            Some("platform.members.write"),
+        ),
+        (
+            "/api/v1/tenant/members",
+            "get",
+            "Tenant",
+            Some("tenant.members.read"),
+        ),
+        (
+            "/api/v1/tenant/members",
+            "post",
+            "Tenant",
+            Some("tenant.members.write"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}",
+            "get",
+            "Tenant",
+            Some("tenant.members.read"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}",
+            "patch",
+            "Tenant",
+            Some("tenant.members.write"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}/restore",
+            "post",
+            "Tenant",
+            Some("tenant.members.write"),
+        ),
     ];
     let operation_count: usize = paths
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 7);
+    assert_eq!(paths.len(), 15);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
@@ -254,6 +338,10 @@ fn openapi_request_id_is_canonical_uuid_v7() {
         "UserSuccess",
         "UserListSuccess",
         "CredentialMetadataSuccess",
+        "TenantSuccess",
+        "TenantListSuccess",
+        "MemberSuccess",
+        "MemberListSuccess",
     ] {
         assert_eq!(
             schemas[schema]["properties"]["request_id"]["$ref"], "#/components/schemas/RequestId",
@@ -388,4 +476,277 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         object_keys(&doc["components"]["securitySchemes"]),
         vec!["BearerAuth"]
     );
+}
+
+#[test]
+fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
+    let doc = openapi();
+    let schemas = &doc["components"]["schemas"];
+
+    assert_eq!(
+        schemas["TenantStatus"]["enum"],
+        serde_json::json!(["active", "disabled"])
+    );
+    assert_eq!(
+        schemas["MemberStatus"]["enum"],
+        serde_json::json!(["active", "disabled", "removed"])
+    );
+
+    let tenant = &schemas["Tenant"];
+    assert_eq!(
+        object_keys(&tenant["properties"]),
+        vec!["code", "created_at", "id", "name", "status", "updated_at"]
+    );
+    assert_eq!(tenant["additionalProperties"], false);
+    assert_eq!(
+        tenant["required"],
+        serde_json::json!(["id", "code", "name", "status", "created_at", "updated_at"])
+    );
+    let create_tenant = &schemas["CreateTenantRequest"];
+    assert_eq!(
+        object_keys(&create_tenant["properties"]),
+        vec!["code", "name"]
+    );
+    assert_eq!(
+        create_tenant["required"],
+        serde_json::json!(["code", "name"])
+    );
+    assert_eq!(create_tenant["additionalProperties"], false);
+    let update_tenant = &schemas["UpdateTenantRequest"];
+    assert_eq!(
+        object_keys(&update_tenant["properties"]),
+        vec!["name", "status"]
+    );
+    assert_eq!(update_tenant["additionalProperties"], false);
+    assert_eq!(update_tenant["properties"]["name"]["type"], "string");
+    assert_eq!(
+        update_tenant["properties"]["status"]["$ref"],
+        "#/components/schemas/TenantStatus"
+    );
+    assert!(update_tenant["properties"].get("code").is_none());
+    assert_eq!(
+        schemas["TenantSuccess"]["properties"]["data"]["$ref"],
+        "#/components/schemas/Tenant"
+    );
+    assert_eq!(
+        schemas["TenantListSuccess"]["properties"]["data"]["items"]["$ref"],
+        "#/components/schemas/Tenant"
+    );
+
+    let member = &schemas["Member"];
+    assert_eq!(
+        object_keys(&member["properties"]),
+        vec![
+            "created_at",
+            "id",
+            "status",
+            "tenant_id",
+            "updated_at",
+            "user_id"
+        ]
+    );
+    assert_eq!(member["additionalProperties"], false);
+    assert_eq!(
+        member["required"],
+        serde_json::json!([
+            "id",
+            "tenant_id",
+            "user_id",
+            "status",
+            "created_at",
+            "updated_at"
+        ])
+    );
+    let create_member = &schemas["CreateMemberRequest"];
+    assert_eq!(object_keys(&create_member["properties"]), vec!["user_id"]);
+    assert_eq!(create_member["required"], serde_json::json!(["user_id"]));
+    assert_eq!(create_member["additionalProperties"], false);
+    assert!(create_member["properties"].get("tenant_id").is_none());
+    assert!(create_member["properties"].get("status").is_none());
+    let update_member = &schemas["UpdateMemberRequest"];
+    assert_eq!(object_keys(&update_member["properties"]), vec!["status"]);
+    assert_eq!(update_member["additionalProperties"], false);
+    assert!(update_member["properties"].get("tenant_id").is_none());
+    assert!(update_member["properties"].get("user_id").is_none());
+    assert_eq!(
+        update_member["properties"]["status"]["$ref"],
+        "#/components/schemas/MemberStatus"
+    );
+    assert_eq!(
+        schemas["MemberSuccess"]["properties"]["data"]["$ref"],
+        "#/components/schemas/Member"
+    );
+    assert_eq!(
+        schemas["MemberListSuccess"]["properties"]["data"]["items"]["$ref"],
+        "#/components/schemas/Member"
+    );
+
+    for (path, path_item) in doc["paths"].as_object().unwrap() {
+        if path.starts_with("/api/v1/tenant") {
+            assert!(path_item.get("delete").is_none(), "{path}");
+        }
+    }
+    for path in [
+        "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
+        "/api/v1/tenant/members/{member_id}/restore",
+    ] {
+        assert!(doc["paths"][path]["post"].get("requestBody").is_none());
+        assert!(doc["paths"][path]["post"]["responses"].get("200").is_some());
+        assert!(doc["paths"][path]["post"]["responses"].get("409").is_some());
+    }
+    for path in ["/api/v1/tenants", "/api/v1/tenants/{tenant_id}/members"] {
+        let create = &doc["paths"][path]["post"];
+        assert!(create["responses"].get("201").is_some());
+        assert!(create["responses"]["201"].get("headers").is_some());
+    }
+    for path in [
+        "/api/v1/tenant/members",
+        "/api/v1/tenant/members/{member_id}",
+        "/api/v1/tenant/members/{member_id}/restore",
+    ] {
+        let item = doc["paths"][path].as_object().unwrap();
+        for operation in item.values() {
+            assert_eq!(operation["x-route-policy"], "Tenant");
+            let parameters = operation["parameters"].as_array().unwrap();
+            assert!(parameters.iter().any(|parameter| {
+                parameter.get("$ref")
+                    == Some(&serde_json::json!(
+                        "#/components/parameters/TenantSelectionHeader"
+                    ))
+            }));
+        }
+    }
+    assert_eq!(
+        doc["components"]["parameters"]["TenantSelectionHeader"]["name"],
+        "X-Tenant-ID"
+    );
+    assert_eq!(
+        doc["components"]["parameters"]["TenantSelectionHeader"]["in"],
+        "header"
+    );
+}
+
+#[test]
+fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
+    let doc = openapi();
+    let info = doc["info"]["description"].as_str().unwrap();
+    let ordered = [
+        "验证固定 HS256 Access Token",
+        "从数据库确认全局 User 为 active",
+        "仅 Tenant 策略解析 X-Tenant-ID",
+        "校验目标 Tenant 为 active 且存在唯一 active 成员",
+        "构造可信 TenantContext",
+        "主体限流",
+        "授权钩子",
+        "Handler 与带 tenant_id 的业务 SQL",
+    ];
+    let mut last = 0;
+    for phrase in ordered {
+        let index = info
+            .find(phrase)
+            .unwrap_or_else(|| panic!("info.description missing: {phrase}"));
+        assert!(index >= last, "info.description out of order: {phrase}");
+        last = index;
+    }
+    for phrase in [
+        "非 Tenant 策略忽略 X-Tenant-ID",
+        "优先于非法 Header 的 400",
+        "任一前置门禁失败均不构造 TenantContext",
+        "授权通过前不执行 Handler 或租户业务 SQL",
+        "默认拒绝具名权限",
+    ] {
+        assert!(info.contains(phrase), "info.description missing: {phrase}");
+    }
+
+    let header = doc["components"]["parameters"]["TenantSelectionHeader"]["description"]
+        .as_str()
+        .unwrap();
+    for phrase in [
+        "仅用于 Tenant 策略",
+        "Access Token 与全局 User 状态校验通过后才解析",
+        "400 COMMON.BAD_REQUEST",
+        "403 TENANT.ACCESS_DENIED",
+        "全局 User 不存在或 disabled 时先返回 403 TENANT.ACCESS_DENIED，不因非法 Header 返回 400",
+        "Platform、Authenticated 与 Internal 策略忽略该 Header",
+        "不能覆盖已验证 TenantContext 中的作用域",
+    ] {
+        assert!(
+            header.contains(phrase),
+            "X-Tenant-ID description missing: {phrase}"
+        );
+    }
+
+    let bearer = doc["components"]["securitySchemes"]["BearerAuth"]["description"]
+        .as_str()
+        .unwrap();
+    for phrase in [
+        "验签成功只得到候选用户 ID",
+        "全局 User 存在且为 active",
+        "Tenant 策略在 User 校验通过后解析 X-Tenant-ID",
+        "Platform、Authenticated、Internal 不解析该 Header",
+        "授权通过前不执行 Handler 或业务 SQL",
+        "默认拒绝具名权限",
+        "Refresh Token、Cookie 或 query Token 不被接受",
+    ] {
+        assert!(
+            bearer.contains(phrase),
+            "BearerAuth description missing: {phrase}"
+        );
+    }
+
+    let forbidden = doc["components"]["responses"]["Forbidden"]["description"]
+        .as_str()
+        .unwrap();
+    for phrase in [
+        "全局 User 不存在/disabled",
+        "TENANT.ACCESS_DENIED",
+        "AUTH.PERMISSION_DENIED",
+        "不泄露",
+        "授权通过前不执行 Handler 或业务 SQL",
+    ] {
+        assert!(
+            forbidden.contains(phrase),
+            "Forbidden response missing: {phrase}"
+        );
+    }
+    let bad_request = doc["components"]["responses"]["BadRequest"]["description"]
+        .as_str()
+        .unwrap();
+    for phrase in [
+        "X-Tenant-ID",
+        "有效 Token 且全局 User 为 active 的 Tenant 策略请求中返回 400",
+        "非 Tenant 策略忽略该 Header",
+    ] {
+        assert!(
+            bad_request.contains(phrase),
+            "BadRequest response missing: {phrase}"
+        );
+    }
+    let unauthorized = doc["components"]["responses"]["Unauthorized"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(unauthorized.contains("在 User 状态校验、租户解析、主体限流、授权与 Handler 前拒绝"));
+
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            if operation["x-route-policy"] == "Tenant" {
+                continue;
+            }
+            let declares_tenant_header = operation
+                .get("parameters")
+                .and_then(Value::as_array)
+                .is_some_and(|parameters| {
+                    parameters.iter().any(|parameter| {
+                        parameter.get("$ref")
+                            == Some(&serde_json::json!(
+                                "#/components/parameters/TenantSelectionHeader"
+                            ))
+                    })
+                });
+            assert!(
+                !declares_tenant_header,
+                "{method} {path} must not declare the Tenant selection header"
+            );
+        }
+    }
 }

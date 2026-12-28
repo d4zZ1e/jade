@@ -126,3 +126,42 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - `make check`（fmt-check、clippy、test、build、sqlx-check、openapi）：退出码 0
 
 收尾：`sh scripts/test-db.sh stop` 清理临时测试数据库容器与匿名卷。
+
+注：以上为身份认证交付时的复验记录；后续 `tenant-member-management` 已将生产 `Tenant` 策略的成员解析接入真实用户/租户/成员状态检查，`tenant-isolation-flow` 进一步将全局 User 状态校验前置于租户 Header 解析并明确非 `Tenant` 策略忽略 `X-Tenant-ID`；具名权限仍默认拒绝，现行边界见后续复验与 `docs/http-security.md`。
+
+## 租户与成员管理复验（2026-12-28，当前实现）
+
+变更 `tenant-member-management` 在 `api/src/tenant/` 与 `api/src/member/` 实现共享 Schema 租户目录、无外键成员关系、`active`/`disabled`/`removed` 状态机、显式 restore 与成员 ID 复用，并在生产 `JwtSecurityBackend::membership` 接入 active 用户/租户/成员解析。平台与租户内成员入口共享 `MemberService`，Handler 仅从已验证 `RequestContext` 或 `TenantContext` 取得可信作用域；仓库通过 OpenAPI、文档与真实 PostgreSQL 测试固定这些契约。新增迁移为 `202612280005_tenant_membership`。
+
+工具准备：`cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked`；因 `openapi-spec-validator` 0.9.0 要求 Python 3.10+，使用 Python 3.12.7 独立虚拟环境安装 `requirements-dev.txt`。测试数据库为 `sh scripts/test-db.sh start` 创建的临时容器 `iam-phase01-test-db`（无持久卷、仅 loopback 55439），迁移到 `202612280005` 后执行下列命令，不涉及生产数据或凭证。
+
+实际通过：
+
+- `cargo fmt --all --check`
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+- `cargo sqlx prepare --workspace`（刷新 `.sqlx`，新增 9 个查询描述，共 19 个）与 `cargo sqlx prepare --workspace --check`
+- `SQLX_OFFLINE=true cargo build --workspace --locked`
+- `DATABASE_URL=... SQLX_OFFLINE=true cargo test --workspace --locked`：137 个测试全部通过（0 失败、0 忽略），包含真实 PostgreSQL 与 compile-fail doctest。新增 `api/tests/tenants.rs` 3 项、`api/tests/members.rs` 7 项、`api/tests/openapi.rs` 7 项；`api/src` 42 项单元测试中，租户领域/DTO/错误测试 6 项、成员领域/DTO/错误测试 8 项、安全编排测试 4 项。既有 `api/tests/isolation.rs` 夹具已改为复用迁移创建的真实 `tenants`/`tenant_members` 表，避免重复建表并继续验证复合外键与跨租户事务隔离。
+- `iam-database` 真实 PostgreSQL 测试 12 项通过，其中 `migration_lifecycle` 覆盖 up/status/down/up，`tenant_membership_constraints_have_no_foreign_keys` 验证两表外键数为 0，`tenant_runtime_role_has_minimal_dml_and_no_ddl` 验证 `iam_runtime` 可执行所需 DML 但无 DELETE、TRUNCATE、ALTER、DROP 或 CREATE TABLE 权限。
+- 直接查询隔离库 catalog 确认迁移版本为 `202612280005`，`tenants`/`tenant_members` 外键数为 0，`iam_runtime` 对两表的 DELETE/TRUNCATE 以及 schema/database CREATE 均为 `f`。
+- `python -m openapi_spec_validator api/openapi.yaml`（Python 3.12 独立虚拟环境，openapi-spec-validator 0.9.0）：`api/openapi.yaml: OK`
+- `openspec validate tenant-member-management --strict`：valid
+
+依赖与边界核对：未修改任何 `Cargo.toml` 或 `Cargo.lock`；`cargo tree -i iam-api --locked` 显示仅 `iam-cli` 依赖 `iam-api`。租户/成员业务类型、状态机、权限与审计编排仅在 `api`；`crates/` 不含 `TenantService`、`MemberService`、租户/成员路由权限或状态枚举实现，`iam-database/tests/postgres.rs` 仅验证迁移后的数据库约束与权限。`tenant`/`member` 的 `repository` 均为模块私有（`mod repository`，其余类型仅 `pub(super)`），无跨模块仓储访问。`tenant_members` 无任何外键，唯一约束、CHECK 与最小运行权限由迁移及真实数据库测试固定。
+
+收尾：`sh scripts/test-db.sh stop` 已清理临时测试数据库容器 `iam-phase01-test-db` 及其匿名卷。
+
+## 租户隔离执行流程复验（2026-12-28，当前实现）
+
+变更 `tenant-isolation-flow` 将受保护请求固定为：验证 HS256 Access Token → 从数据库校验全局 User 为 `active` → 仅 `Tenant` 策略解析 `X-Tenant-ID` → 校验 active Tenant 与唯一 active Member → 构造可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 与带 `tenant_id` 的业务 SQL。`SecurityBackend` 新增显式 `validate_user`；`Tenant` 策略将 User 失败统一收敛为 `TenantDenied`（403 `TENANT.ACCESS_DENIED`，优先于非法 Header 的 400），其他策略透传 `Forbidden`（403 `AUTH.PERMISSION_DENIED`）。生产 `JwtSecurityBackend` 注入 `UserService` 实现 User 门禁，并将 `membership` 改为调用 `MemberService::resolve_active_membership`（仅校验 active Tenant 与唯一 active Member）；`resolve_active` 保留“先查 active User 再委托”的完整服务语义。非 `Tenant` 策略忽略 `X-Tenant-ID`，`TenantContext` 与 `Principal` 仅在授权通过后写入请求 Extension；当前生产授权模型继续默认拒绝具名权限，`SecurityBackend::authorize` 保留为后续管理权限及归属扩展点。本次不新增迁移、依赖或外键，`tenants`/`tenant_members` 外键数保持为 0。
+
+验证使用隔离容器 `iam-phase01-test-db`（`127.0.0.1:55439`，库 `iam_test`，迁移至 `202612280005`）。实际通过：
+
+- `cargo fmt --all` 与 `make fmt-check`
+- `SQLX_OFFLINE=true make clippy`（workspace 全部目标，`-D warnings` 无警告）
+- `DATABASE_URL=... make test`：146 个测试全部通过（0 失败、0 忽略），含真实 PostgreSQL 集成测试与 compile-fail doctest；新增/更新覆盖 `iam-core` User 门禁顺序与错误映射、`api::auth::security` 生产后端、`iam-http` 中间件阶段顺序、`api/tests/auth.rs`、`api/tests/http_api.rs`、`api/tests/members.rs` 生产路由、`api/tests/isolation.rs` SQL 语句捕获断言（disabled User 不读取 `tenants`/`tenant_members`/`roles`/`member_roles`；授权拒绝不执行 Handler 查询且无写入）及 `api/tests/openapi.rs` 语义断言。
+- `make build`：`SQLX_OFFLINE=true cargo build --workspace --locked` 通过
+- `make sqlx-check`：`cargo sqlx prepare --workspace --check` 通过，`.sqlx` 与查询一致
+- `make openapi`：Python 3.12 独立虚拟环境 `openapi-spec-validator 0.9.0` 校验 `api/openapi.yaml: OK`
+- `openspec validate tenant-isolation-flow --strict`：valid
+- 依赖与数据库边界核对：`Cargo.toml`/`Cargo.lock` 无变更；本次未新增迁移；catalog 查询确认 `tenants` 与 `tenant_members` 外键数均为 0

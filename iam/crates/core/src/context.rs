@@ -104,6 +104,10 @@ pub trait SecurityBackend: Send + Sync + 'static {
         &self,
         bearer: Option<&str>,
     ) -> impl Future<Output = Result<IdentityEvidence, SecurityError>> + Send;
+    fn validate_user(
+        &self,
+        user_id: SnowflakeId,
+    ) -> impl Future<Output = Result<(), SecurityError>> + Send;
     fn membership(
         &self,
         user: SnowflakeId,
@@ -141,7 +145,27 @@ impl<B: SecurityBackend> Security<B> {
             return Ok(None);
         }
         let identity = self.authenticate(bearer).await?;
+        self.validate_user(policy, &identity).await?;
         self.establish_verified(policy, identity, tenant).await
+    }
+    pub async fn validate_user(
+        &self,
+        policy: RoutePolicy,
+        identity: &Identity,
+    ) -> Result<(), SecurityError> {
+        if policy == RoutePolicy::Public {
+            return Ok(());
+        }
+        self.backend
+            .validate_user(identity.user_id)
+            .await
+            .map_err(|error| {
+                if policy == RoutePolicy::Tenant {
+                    SecurityError::TenantDenied
+                } else {
+                    error
+                }
+            })
     }
     pub async fn establish_verified(
         &self,
@@ -201,6 +225,9 @@ impl SecurityBackend for DenyAll {
     async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
         Err(SecurityError::Unauthorized)
     }
+    async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+        Err(SecurityError::Forbidden)
+    }
     async fn membership(
         &self,
         _: SnowflakeId,
@@ -216,6 +243,8 @@ impl SecurityBackend for DenyAll {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
     struct Member;
     impl SecurityBackend for Member {
         async fn authenticate(
@@ -231,6 +260,9 @@ mod tests {
                 platform: false,
                 internal: false,
             })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            Ok(())
         }
         async fn membership(
             &self,
@@ -303,5 +335,116 @@ mod tests {
             .unwrap();
         assert_eq!(p.scope(), PrincipalScope::Tenant);
         assert_eq!(p.tenant().unwrap().tenant_id().get(), 2);
+    }
+
+    struct Recording {
+        events: Arc<Mutex<Vec<&'static str>>>,
+        user_ok: bool,
+    }
+    impl SecurityBackend for Recording {
+        async fn authenticate(
+            &self,
+            token: Option<&str>,
+        ) -> Result<IdentityEvidence, SecurityError> {
+            self.events.lock().unwrap().push("authenticate");
+            if token != Some("verified") {
+                return Err(SecurityError::Unauthorized);
+            }
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                session_id: None,
+                platform: false,
+                internal: false,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.events.lock().unwrap().push("validate_user");
+            if self.user_ok {
+                Ok(())
+            } else {
+                Err(SecurityError::Forbidden)
+            }
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.events.lock().unwrap().push("membership");
+            Ok("3".parse().unwrap())
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.events.lock().unwrap().push("authorize");
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn user_gate_precedes_membership_and_maps_errors() {
+        for policy in [
+            RoutePolicy::Authenticated,
+            RoutePolicy::Platform,
+            RoutePolicy::Tenant,
+            RoutePolicy::Internal,
+        ] {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let security = Security::new(Recording {
+                events: events.clone(),
+                user_ok: false,
+            });
+            let error = security
+                .verify(policy, Some("verified"), Some("2".parse().unwrap()), "")
+                .await
+                .unwrap_err();
+            let expected = if policy == RoutePolicy::Tenant {
+                SecurityError::TenantDenied
+            } else {
+                SecurityError::Forbidden
+            };
+            assert_eq!(error, expected);
+            assert_eq!(
+                *events.lock().unwrap(),
+                vec!["authenticate", "validate_user"]
+            );
+        }
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let security = Security::new(Recording {
+            events: events.clone(),
+            user_ok: true,
+        });
+        let principal = security
+            .establish(
+                RoutePolicy::Tenant,
+                Some("verified"),
+                Some("2".parse().unwrap()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(principal.scope(), PrincipalScope::Tenant);
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec!["authenticate", "validate_user", "membership"]
+        );
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let security = Security::new(Recording {
+            events: events.clone(),
+            user_ok: false,
+        });
+        assert!(
+            security
+                .verify(
+                    RoutePolicy::Public,
+                    Some("verified"),
+                    Some("2".parse().unwrap()),
+                    "",
+                )
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(events.lock().unwrap().is_empty());
     }
 }

@@ -1,10 +1,118 @@
+mod common;
+
+use axum::http::{Method, StatusCode};
+use iam_api::{AuditActor, NewMember, NewTenant, NewUser, UserChanges, UserStatus};
 use iam_core::{
-    IdentityEvidence, Principal, RoutePolicy, Security, SecurityBackend, SecurityError,
+    IdentityEvidence, Principal, RequestId, RoutePolicy, Security, SecurityBackend, SecurityError,
     SnowflakeId, TenantContext,
 };
-use iam_database::{DbError, PgPool};
-use iam_http::PageRequest;
-use sqlx::{Postgres, QueryBuilder, Row};
+use iam_database::{DbError, PgPool, PgPoolOptions};
+use iam_http::{HttpOptions, PageRequest};
+use secrecy::SecretString;
+use serde_json::json;
+use sqlx::{ConnectOptions, Postgres, QueryBuilder, Row};
+use std::io;
+use std::sync::{Arc, Mutex};
+use tracing::instrument::WithSubscriber;
+use tracing_subscriber::fmt::MakeWriter;
+
+#[derive(Clone, Default)]
+struct SqlCapture(Arc<Mutex<Vec<u8>>>);
+
+impl SqlCapture {
+    fn take(&self) -> String {
+        let mut buffer = self.0.lock().unwrap();
+        let captured = String::from_utf8_lossy(&buffer).into_owned();
+        buffer.clear();
+        captured
+    }
+}
+
+impl<'a> MakeWriter<'a> for SqlCapture {
+    type Writer = SqlCapture;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+impl io::Write for SqlCapture {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn capture_subscriber(capture: &SqlCapture) -> impl tracing::Subscriber + Send + Sync + 'static {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(capture.clone())
+        .finish()
+}
+
+async fn captured_request(
+    router: &axum::Router,
+    capture: &SqlCapture,
+    method: Method,
+    uri: &str,
+    bearer: &str,
+    body: Option<serde_json::Value>,
+    headers: &[(&str, &str)],
+) -> common::TestResponse {
+    common::request(router, method, uri, Some(bearer), body, headers)
+        .with_subscriber(capture_subscriber(capture))
+        .await
+}
+
+async fn logging_pool(pool: &PgPool) -> PgPool {
+    let options = (*pool.connect_options())
+        .clone()
+        .log_statements(tracing::log::LevelFilter::Debug);
+    PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .unwrap()
+}
+
+async fn table_counts(pool: &PgPool) -> [i64; 6] {
+    [
+        sqlx::query_scalar("SELECT count(*) FROM tenants")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT count(*) FROM users")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT count(*) FROM roles")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT count(*) FROM member_roles")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT count(*) FROM audit_events")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+    ]
+}
+
+fn assert_problem(response: &common::TestResponse, status: StatusCode, code: &str) {
+    assert_eq!(response.status, status);
+    assert_eq!(response.json()["code"], code);
+}
 struct VerifiedFixture {
     tenant: SnowflakeId,
     member: SnowflakeId,
@@ -18,6 +126,9 @@ impl SecurityBackend for VerifiedFixture {
             platform: false,
             internal: false,
         })
+    }
+    async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+        Ok(())
     }
     async fn membership(
         &self,
@@ -83,7 +194,10 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
     let role_a = g.next_id().unwrap();
     let role_b = g.next_id().unwrap();
     let member = g.next_id().unwrap();
-    sqlx::query("INSERT INTO tenants VALUES($1),($2)")
+    let user = g.next_id().unwrap();
+    sqlx::query(
+        "INSERT INTO tenants(id,code,name) VALUES($1,'tenant-a','Tenant A'),($2,'tenant-b','Tenant B')",
+    )
         .bind(a.get())
         .bind(b.get())
         .execute(&pool)
@@ -97,16 +211,17 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
             .await
             .unwrap();
     }
-    sqlx::query("INSERT INTO tenant_members(id,tenant_id) VALUES($1,$2)")
+    sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES($1,$2,$3)")
         .bind(member.get())
         .bind(a.get())
+        .bind(user.get())
         .execute(&pool)
         .await
         .unwrap();
     let verifier = Security::new(VerifiedFixture {
         tenant: a,
         member,
-        user: g.next_id().unwrap(),
+        user,
     });
     let p = verifier
         .verify(RoutePolicy::Tenant, Some("fixture"), Some(a), "read")
@@ -320,4 +435,292 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
     let (data, count) = list(&pool, context, &ties).await;
     assert_eq!(data, vec![first.get(), second.get()]);
     assert_eq!(count, 2);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) {
+    sqlx::raw_sql(include_str!("fixtures/tenant-model.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ids = common::ids();
+    let application_pool = logging_pool(&pool).await;
+    let state = common::state(application_pool.clone(), ids.clone());
+    let actor = || AuditActor {
+        request_id: RequestId::now_v7(),
+        actor_id: ids.next_id().unwrap(),
+    };
+    let tenant = state
+        .services
+        .tenant
+        .create(
+            NewTenant {
+                code: "gate.isolation".into(),
+                name: "Gate Isolation".into(),
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let user = state
+        .services
+        .user
+        .create(
+            NewUser {
+                username: "gate.isolation".into(),
+                email: "gate.isolation@example.com".into(),
+                display_name: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let target = state
+        .services
+        .user
+        .create(
+            NewUser {
+                username: "gate.target".into(),
+                email: "gate.target@example.com".into(),
+                display_name: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let member = state
+        .services
+        .member
+        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
+        .await
+        .unwrap();
+    let password = "gate-isolation-password";
+    state
+        .services
+        .credential
+        .set_password(user.id, SecretString::from(password.to_owned()), actor())
+        .await
+        .unwrap();
+    let role_id = ids.next_id().unwrap();
+    sqlx::query("INSERT INTO roles(id, tenant_id, code, name) VALUES($1, $2, 'admin', 'Admin')")
+        .bind(role_id.get())
+        .bind(tenant.id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let member_role_id = ids.next_id().unwrap();
+    sqlx::query(
+        "INSERT INTO member_roles(id, tenant_id, member_id, role_id) VALUES($1, $2, $3, $4)",
+    )
+    .bind(member_role_id.get())
+    .bind(tenant.id.get())
+    .bind(member.id.get())
+    .bind(role_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+    let login = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({"username": user.username, "password": password})),
+        &[],
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::OK);
+    let access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tenant_header = tenant.id.to_string();
+    let target_header = target.id.to_string();
+
+    state
+        .services
+        .user
+        .update(
+            user.id,
+            UserChanges {
+                status: Some(UserStatus::Disabled),
+                ..Default::default()
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let disabled_counts = table_counts(&pool).await;
+    let disabled_tenant_updated_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT updated_at FROM tenants WHERE id = $1")
+            .bind(tenant.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let capture = SqlCapture::default();
+
+    for headers in [
+        vec![("x-tenant-id", "not-an-id")],
+        vec![("x-tenant-id", "-1")],
+        vec![],
+    ] {
+        let response = captured_request(
+            &router,
+            &capture,
+            Method::GET,
+            "/api/v1/tenant/members",
+            &access,
+            None,
+            &headers,
+        )
+        .await;
+        assert_problem(&response, StatusCode::FORBIDDEN, "TENANT.ACCESS_DENIED");
+        let sql = capture.take();
+        assert!(
+            sql.contains("FROM users"),
+            "expected global user validation query, got: {sql}"
+        );
+        for table in [
+            "FROM tenants",
+            "FROM tenant_members",
+            "FROM roles",
+            "FROM member_roles",
+        ] {
+            assert!(
+                !sql.contains(table),
+                "disabled user request must not read {table}: {sql}"
+            );
+        }
+        for write in ["INSERT INTO", "UPDATE ", "DELETE FROM"] {
+            assert!(
+                !sql.contains(write),
+                "disabled user request must not write via {write}: {sql}"
+            );
+        }
+    }
+    assert_eq!(table_counts(&pool).await, disabled_counts);
+    assert_eq!(
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "SELECT updated_at FROM tenants WHERE id = $1"
+        )
+        .bind(tenant.id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        disabled_tenant_updated_at
+    );
+
+    state
+        .services
+        .user
+        .update(
+            user.id,
+            UserChanges {
+                status: Some(UserStatus::Active),
+                ..Default::default()
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let authorized_counts = table_counts(&pool).await;
+    let authorized_tenant_updated_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT updated_at FROM tenants WHERE id = $1")
+            .bind(tenant.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    let create_response = captured_request(
+        &router,
+        &capture,
+        Method::POST,
+        "/api/v1/tenant/members",
+        &access,
+        Some(json!({"user_id": target_header})),
+        &[("x-tenant-id", &tenant_header)],
+    )
+    .await;
+    assert_problem(
+        &create_response,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    let create_sql = capture.take();
+    assert!(
+        create_sql.contains("FROM tenants") && create_sql.contains("FROM tenant_members"),
+        "expected tenant/member gate queries, got: {create_sql}"
+    );
+    for table in ["FROM roles", "FROM member_roles"] {
+        assert!(
+            !create_sql.contains(table),
+            "authorization denial must not read {table}: {create_sql}"
+        );
+    }
+    for write in ["INSERT INTO", "UPDATE ", "DELETE FROM"] {
+        assert!(
+            !create_sql.contains(write),
+            "authorization denial must not write via {write}: {create_sql}"
+        );
+    }
+
+    let list_response = captured_request(
+        &router,
+        &capture,
+        Method::GET,
+        "/api/v1/tenant/members",
+        &access,
+        None,
+        &[("x-tenant-id", &tenant_header)],
+    )
+    .await;
+    assert_problem(
+        &list_response,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    let list_sql = capture.take();
+    assert!(
+        list_sql.contains("FROM tenants") && list_sql.contains("FROM tenant_members"),
+        "expected tenant/member gate queries, got: {list_sql}"
+    );
+    for fragment in ["FROM roles", "FROM member_roles", "ORDER BY", "LIMIT"] {
+        assert!(
+            !list_sql.contains(fragment),
+            "authorization denial must not run handler query ({fragment}): {list_sql}"
+        );
+    }
+    for write in ["INSERT INTO", "UPDATE ", "DELETE FROM"] {
+        assert!(
+            !list_sql.contains(write),
+            "authorization denial must not write via {write}: {list_sql}"
+        );
+    }
+
+    assert_eq!(table_counts(&pool).await, authorized_counts);
+    assert_eq!(
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "SELECT updated_at FROM tenants WHERE id = $1"
+        )
+        .bind(tenant.id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        authorized_tenant_updated_at
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM tenant_members WHERE tenant_id = $1 AND user_id = $2"
+        )
+        .bind(tenant.id.get())
+        .bind(target.id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+
+    drop(router);
+    application_pool.close().await;
 }

@@ -876,3 +876,188 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_effects(
+    pool: PgPool,
+) {
+    use iam_api::{AuditActor, NewUser, UserChanges, UserStatus};
+    use iam_core::RequestId;
+    use iam_http::HttpOptions;
+    use secrecy::SecretString;
+
+    let ids = common::ids();
+    let state = common::state(pool.clone(), ids.clone());
+    let actor = || AuditActor {
+        request_id: RequestId::now_v7(),
+        actor_id: ids.next_id().unwrap(),
+    };
+    let user = state
+        .services
+        .user
+        .create(
+            NewUser {
+                username: "production.platform".into(),
+                email: "production.platform@example.com".into(),
+                display_name: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let password = "production-platform-password";
+    state
+        .services
+        .credential
+        .set_password(user.id, SecretString::from(password.to_owned()), actor())
+        .await
+        .unwrap();
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+    let login = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({"username": user.username, "password": password})),
+        &[],
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::OK);
+    let access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let users_before: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let tenants_before: i64 = sqlx::query_scalar("SELECT count(*) FROM tenants")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let audit_before: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let create_denied = request(
+        &router,
+        Method::POST,
+        "/api/v1/users",
+        Some(&access),
+        Some(json!({
+            "username": "denied.by.gate",
+            "email": "denied.by.gate@example.com"
+        })),
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &create_denied,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    let list_denied = request(
+        &router,
+        Method::GET,
+        "/api/v1/users",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &list_denied,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    let tenant_list_denied = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenants",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &tenant_list_denied,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        users_before
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tenants")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        tenants_before
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        audit_before
+    );
+
+    state
+        .services
+        .user
+        .update(
+            user.id,
+            UserChanges {
+                status: Some(UserStatus::Disabled),
+                ..Default::default()
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let users_after_disable: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let audit_after_disable: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let disabled_denied = request(
+        &router,
+        Method::POST,
+        "/api/v1/users",
+        Some(&access),
+        Some(json!({
+            "username": "disabled.by.gate",
+            "email": "disabled.by.gate@example.com"
+        })),
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &disabled_denied,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        users_after_disable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        audit_after_disable
+    );
+}

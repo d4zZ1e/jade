@@ -23,4 +23,10 @@ pub use credential::{
     CredentialError, CredentialMetadata, CredentialService, CredentialType, PASSWORD_MAX_BYTES,
     PASSWORD_MIN_BYTES,
 };
+pub use member::{
+    Member, MemberChanges, MemberError, MemberFilter, MemberService, MemberStatus, NewMember,
+};
+pub use tenant::{
+    NewTenant, Tenant, TenantChanges, TenantError, TenantFilter, TenantService, TenantStatus,
+};
 pub use user::{NewUser, User, UserChanges, UserError, UserFilter, UserService, UserStatus};

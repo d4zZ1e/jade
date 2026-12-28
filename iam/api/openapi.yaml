@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "IAM API Server — Authentication, Users and Credentials",
+    "title": "IAM API Server — Authentication, Users, Credentials, Tenants and Members",
     "version": "0.1.0",
-    "description": "提供健康端点、账号密码登录与 JWT 刷新、Bearer Access Token 验证，以及受 Platform 策略保护的用户和凭据管理端点。用户资料与凭据独立存储；密码只写，响应只返回凭据元数据。生产安全后端验证固定 HS256 Access Token 并只建立普通 Authenticated 主体；Platform、Tenant 与 Internal 权限仍需独立授权。健康探针之外统一使用 UUID v7 请求 ID、成功 envelope 与 Problem Details，破坏性变更升级 API 版本。"
+    "description": "提供健康端点、账号密码登录与 JWT 刷新、Bearer Access Token 验证，以及受 Platform 策略保护的用户、凭据、租户和成员管理端点，另提供受 Tenant 策略保护的租户内成员端点。用户、凭据、租户与成员关系使用共享 Schema；成员关系不使用外键，以显式状态保留移除历史并复用成员 ID 恢复。受保护请求严格按以下顺序执行：验证固定 HS256 Access Token → 从数据库确认全局 User 为 active → 仅 Tenant 策略解析 X-Tenant-ID 候选租户 → 校验目标 Tenant 为 active 且存在唯一 active 成员 → 构造可信 TenantContext → 主体限流 → 授权钩子（含后续管理权限及归属扩展点）→ Handler 与带 tenant_id 的业务 SQL。非 Tenant 策略忽略 X-Tenant-ID。错误优先级：Token 无效 401 AUTH.AUTHENTICATION_REQUIRED；有效 Token 但全局 User 不存在或 disabled 时，Tenant 策略 403 TENANT.ACCESS_DENIED（优先于非法 Header 的 400），其他策略 403 AUTH.PERMISSION_DENIED；active 用户提交非法 X-Tenant-ID 400 COMMON.BAD_REQUEST；租户缺失/disabled 或成员 disabled/removed 403 TENANT.ACCESS_DENIED；授权拒绝 403 AUTH.PERMISSION_DENIED。任一前置门禁失败均不构造 TenantContext；授权通过前不执行 Handler 或租户业务 SQL；当前生产授权模型默认拒绝具名权限，登录 Token 不自动获得权限。健康探针之外统一使用 UUID v7 请求 ID、成功 envelope 与 Problem Details，破坏性变更升级 API 版本。Authorization 使用 Bearer Access Token；JSON 请求使用 application/json，成功使用 application/json，错误使用 application/problem+json；Accept、Accept-Language、X-Request-ID 与 traceparent 仅用于内容协商或脱敏追踪，X-Request-ID 不被回信，X-Tenant-ID 仅是 Tenant 策略的候选选择输入。"
   },
   "paths": {
     "/health/live": {
@@ -566,6 +566,794 @@
           }
         }
       }
+    },
+    "/api/v1/tenants": {
+      "get": {
+        "operationId": "tenants_list",
+        "summary": "分页查询租户",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.tenants.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/TenantSort"
+          },
+          {
+            "$ref": "#/components/parameters/TenantStatusFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "租户分页列表，仅包含白名单字段",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantListSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "post": {
+        "operationId": "tenants_create",
+        "summary": "创建共享 Schema 租户",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.tenants.write",
+        "description": "code 会 trim 并转 ASCII 小写后校验和去重；name 会 trim。创建状态固定为 active，成功与审计同事务提交。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "租户已创建",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}": {
+      "get": {
+        "operationId": "tenants_get",
+        "summary": "查询租户详情",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.tenants.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "租户详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "tenants_update",
+        "summary": "更新租户名称或启停状态",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.tenants.write",
+        "description": "仅可写 name 与 status；code 不可变。name 缺失保持原值，显式 null 或非法 status 返回 422；未知字段返回 400。停用不会改写成员状态，也不存在 DELETE 路由。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "租户已更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/members": {
+      "get": {
+        "operationId": "platform_members_list",
+        "summary": "平台分页查询目标租户成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.members.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/MemberSort"
+          },
+          {
+            "$ref": "#/components/parameters/MemberStatusFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "目标租户成员分页列表；total 只统计该租户",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberListSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "post": {
+        "operationId": "platform_members_create",
+        "summary": "平台向目标租户添加成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.members.write",
+        "description": "仅接受 user_id。同一事务验证租户与全局用户存在并写入 active 成员；重复 (tenant_id,user_id) 返回 409，不隐式恢复 removed/disabled 记录。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成员关系已创建",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/members/{member_id}": {
+      "get": {
+        "operationId": "platform_members_get",
+        "summary": "平台查询目标租户成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.members.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成员详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "platform_members_update",
+        "summary": "平台更新成员状态",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.members.write",
+        "description": "仅接受 status。同状态或空对象幂等返回且不写入审计；removed 不能通过 PATCH 变为 active/disabled。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成员状态已更新或幂等未变",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/members/{member_id}/restore": {
+      "post": {
+        "operationId": "platform_members_restore",
+        "summary": "平台显式恢复已移除成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.members.write",
+        "description": "无请求体。仅 removed 可恢复为 active，沿用原成员 ID、tenant_id、user_id 与 created_at；active/disabled 返回 409。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成员已恢复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenant/members": {
+      "get": {
+        "operationId": "tenant_members_list",
+        "summary": "租户内分页查询成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "tenant.members.read",
+        "description": "作用域只来自已验证 TenantContext；查询不接受 tenant_id 覆盖。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantSelectionHeader"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/MemberSort"
+          },
+          {
+            "$ref": "#/components/parameters/MemberStatusFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前可信租户的成员分页列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberListSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "post": {
+        "operationId": "tenant_members_create",
+        "summary": "租户内向当前租户添加成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "tenant.members.write",
+        "description": "仅接受 user_id，不接受 tenant_id；租户作用域只来自 TenantContext。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantSelectionHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成员关系已创建",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenant/members/{member_id}": {
+      "get": {
+        "operationId": "tenant_members_get",
+        "summary": "租户内查询成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "tenant.members.read",
+        "description": "只能读取 TenantContext.tenant_id 作用域内的成员；其他租户成员 ID 返回 404。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantSelectionHeader"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成员详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "tenant_members_update",
+        "summary": "租户内更新成员状态",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "tenant.members.write",
+        "description": "仅接受 status；作用域只来自 TenantContext。同状态幂等、removed 不可经 PATCH 恢复。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantSelectionHeader"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成员状态已更新或幂等未变",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/tenant/members/{member_id}/restore": {
+      "post": {
+        "operationId": "tenant_members_restore",
+        "summary": "租户内显式恢复已移除成员",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "tenant.members.write",
+        "description": "无请求体。只在 TenantContext 作用域内将 removed 恢复为 active，保留原成员 ID 与 created_at；其他状态返回 409。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantSelectionHeader"
+          },
+          {
+            "$ref": "#/components/parameters/MemberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成员已恢复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1070,11 +1858,238 @@
           }
         },
         "additionalProperties": false
+      },
+      "TenantStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "disabled"
+        ]
+      },
+      "Tenant": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateTenantRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "description": "服务会 trim 并转 ASCII 小写，再校验长度 3～64 和 ^[a-z0-9][a-z0-9._-]{2,63}$；创建后不可修改。"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "服务会 trim 后校验 1～128 字符。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTenantRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "缺失保持原值；服务会 trim，显式 null 返回 422。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantStatus"
+          }
+        },
+        "additionalProperties": false,
+        "description": "仅可写 name 与 status；code、id 与未知字段不可写。显式 null 或非法 status 返回 422。"
+      },
+      "TenantSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Tenant"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TenantListSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tenant"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "disabled",
+          "removed"
+        ]
+      },
+      "Member": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "user_id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemberStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateMemberRequest": {
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "properties": {
+          "user_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          }
+        },
+        "additionalProperties": false,
+        "description": "仅接受 user_id；不接受可写 tenant_id 或成员状态。已有 (tenant_id,user_id) 无论当前状态如何均返回 409，不隐式恢复。"
+      },
+      "UpdateMemberRequest": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/MemberStatus"
+          }
+        },
+        "additionalProperties": false,
+        "description": "仅可写 status；不接受 tenant_id、user_id 或其他字段。缺失或同状态幂等返回且不审计；removed 不能经 PATCH 恢复为 active/disabled。"
+      },
+      "MemberSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Member"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MemberListSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "responses": {
       "BadRequest": {
-        "description": "请求 JSON、路径或字段不符合可写 schema",
+        "description": "请求 JSON、路径、字段或 Tenant 策略的 X-Tenant-ID 不符合可写 schema/格式；其中非法 X-Tenant-ID 仅在有效 Token 且全局 User 为 active 的 Tenant 策略请求中返回 400 COMMON.BAD_REQUEST，非 Tenant 策略忽略该 Header",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1084,7 +2099,7 @@
         }
       },
       "Unauthorized": {
-        "description": "缺少有效身份认证，Problem.code 为 AUTH.AUTHENTICATION_REQUIRED",
+        "description": "缺少有效 Access Token（缺失、格式、签名、issuer、受众、过期或 token_type 不符），Problem.code 为 AUTH.AUTHENTICATION_REQUIRED；在 User 状态校验、租户解析、主体限流、授权与 Handler 前拒绝",
         "headers": {
           "WWW-Authenticate": {
             "schema": {
@@ -1163,7 +2178,7 @@
         }
       },
       "Forbidden": {
-        "description": "已验证主体缺少 Platform 资格或所需权限",
+        "description": "Token 已通过但全局 User 不存在/disabled（Tenant 策略 403 TENANT.ACCESS_DENIED，其他策略 403 AUTH.PERMISSION_DENIED），或租户选择缺失/不可用或成员非 active（403 TENANT.ACCESS_DENIED），或所需权限/归属拒绝（403 AUTH.PERMISSION_DENIED）；不泄露 disabled、removed 或不存在等细节，且授权通过前不执行 Handler 或业务 SQL",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1173,7 +2188,7 @@
         }
       },
       "NotFound": {
-        "description": "用户或凭据不存在",
+        "description": "资源不存在或对当前作用域不可见；Problem.code 可为 USER.NOT_FOUND、CREDENTIAL.NOT_FOUND、TENANT.NOT_FOUND、MEMBER.NOT_FOUND 或 MEMBER.USER_NOT_FOUND",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1183,7 +2198,7 @@
         }
       },
       "Conflict": {
-        "description": "规范化 username 或 email 已存在",
+        "description": "唯一约束或成员状态机冲突；Problem.code 可为 USER.USERNAME_CONFLICT、USER.EMAIL_CONFLICT、TENANT.CODE_CONFLICT、MEMBER.ALREADY_EXISTS 或 MEMBER.INVALID_TRANSITION",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1232,6 +2247,31 @@
           "$ref": "#/components/schemas/SnowflakeId"
         }
       },
+      "TenantId": {
+        "name": "tenant_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SnowflakeId"
+        }
+      },
+      "MemberId": {
+        "name": "member_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SnowflakeId"
+        }
+      },
+      "TenantSelectionHeader": {
+        "name": "X-Tenant-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SnowflakeId"
+        },
+        "description": "仅用于 Tenant 策略的候选选择输入，在 Access Token 与全局 User 状态校验通过后才解析。格式必须为正十进制 Snowflake ID；User 已通过而 Header 格式非法返回 400 COMMON.BAD_REQUEST；缺失、指向不存在/disabled 租户或对应成员 disabled/removed 均返回 403 TENANT.ACCESS_DENIED。Token 无效时先返回 401；全局 User 不存在或 disabled 时先返回 403 TENANT.ACCESS_DENIED，不因非法 Header 返回 400。Platform、Authenticated 与 Internal 策略忽略该 Header，不构造 TenantContext；不能替代 Authorization，也不能覆盖已验证 TenantContext 中的作用域。"
+      },
       "Page": {
         "name": "page",
         "in": "query",
@@ -1270,13 +2310,49 @@
         "schema": {
           "$ref": "#/components/schemas/UserStatus"
         }
+      },
+      "TenantSort": {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "default": "id"
+        },
+        "description": "逗号分隔白名单排序；前缀 - 表示降序。允许 code、name、status、created_at、updated_at、id，始终追加 id。"
+      },
+      "TenantStatusFilter": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/TenantStatus"
+        }
+      },
+      "MemberSort": {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "default": "id"
+        },
+        "description": "逗号分隔白名单排序；前缀 - 表示降序。允许 status、created_at、updated_at、id，始终追加 id。"
+      },
+      "MemberStatusFilter": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/MemberStatus"
+        }
       }
     },
     "securitySchemes": {
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "提交登录签发的 HS256 Access Token，由认证中间件验证签名、issuer、Access 受众、过期时间与 token_type: access。成功只建立普通 Authenticated 主体；Platform、Tenant 与 Internal 仍须独立授权。Refresh Token、Cookie 或 query Token 不被接受。"
+        "description": "提交登录签发的 HS256 Access Token，由认证中间件固定验证签名、issuer、Access 受众、过期时间与 token_type: access；验签成功只得到候选用户 ID。受保护请求随后必须从数据库确认全局 User 存在且为 active，再按路由策略建立主体：Tenant 策略在 User 校验通过后解析 X-Tenant-ID，并确认 active 租户与唯一 active 成员后才构造可信 TenantContext；Platform、Authenticated、Internal 不解析该 Header。授权钩子在可信上下文构造后、主体限流之后执行，授权通过前不执行 Handler 或业务 SQL；Platform、Tenant、Internal 与具名权限仍须独立授权，当前生产授权模型默认拒绝具名权限，登录不自动授予。Refresh Token、Cookie 或 query Token 不被接受。"
       }
     }
   }

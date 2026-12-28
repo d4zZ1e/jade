@@ -38,7 +38,9 @@ curl -i http://127.0.0.1:8080/api/v1/users \
   -H 'Authorization: Bearer <signed-access-jwt>'
 ```
 
-缺少、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，Authentication 阶段返回 401 `AUTH.AUTHENTICATION_REQUIRED`，Handler 不执行。有效 Access Token 只建立普通 `Authenticated` 用户身份，不自动授予 Platform、Tenant、Internal 或具名权限；当前用户和凭据路由均为 Platform 策略，所以仅携带登录 Access Token 访问上述示例仍返回 403 `AUTH.PERMISSION_DENIED`，需由独立授权后端授予相应权限。
+缺少、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，Authentication 阶段返回 401 `AUTH.AUTHENTICATION_REQUIRED`，不查询 User、不解析租户，Handler 不执行。验签成功只得到候选用户 ID，不直接等同于 active 主体：受保护路由随后从数据库确认全局 User 存在且为 `active`；不存在或 disabled 时，`Tenant` 策略返回 403 `TENANT.ACCESS_DENIED`（优先于非法 `X-Tenant-ID` 的 400），`Platform`、`Authenticated` 与 `Internal` 策略返回 403 `AUTH.PERMISSION_DENIED`。User 校验通过后，`Tenant` 策略才解析 `X-Tenant-ID` 并校验 active 租户与唯一 active 成员以建立可信 `TenantContext`；其他策略忽略该 Header。主体限流与授权钩子在可信上下文构造之后执行，授权通过前不执行 Handler 或租户业务 SQL。
+
+有效 Access Token 本身不自动授予 Platform、Tenant、Internal 或具名权限；当前用户和凭据路由均为 Platform 策略，所以仅携带登录 Access Token 访问上述示例仍返回 403 `AUTH.PERMISSION_DENIED`，需由独立授权后端授予相应权限。当前授权模型默认拒绝具名权限，后续管理权限及归属校验仍由 `SecurityBackend::authorize` 扩展点承担。
 
 ## 刷新
 
@@ -93,4 +95,4 @@ Token 不包含 email、display_name、password、验证器或其他资料。成
 
 `auth.jwt_secret` 必须通过 `APP_AUTH__JWT_SECRET` 或只读配置注入，原始长度为至少 32 字节；生成方式和配置优先级见 [配置与命令](configuration.md)。密钥在启动前校验，不进入默认配置、日志、Problem Details、审计或公开 DTO。更换密钥会使所有已签发 Token 失效，多实例必须共享同一密钥。
 
-当前没有注册、邮箱登录、Cookie 会话、登出、Refresh Token 轮换或服务端撤销。Access Token 是自包含凭证，验证时不查询用户状态：停用用户不能再次登录或刷新，但此前签发的 Access Token 在最多 1 天内仍可能通过认证。若需要即时停用、改密失效或登出，必须另行设计撤销或版本状态，不能把当前 JWT 行为描述为即时失效。
+当前没有注册、邮箱登录、Cookie 会话、登出、Refresh Token 轮换或服务端撤销。Access Token 仍是无状态 JWT，服务端不维护撤销列表；验签本身不查询数据库，但每个受保护请求都会在认证后从数据库重新确认全局 User 仍为 active，`Tenant` 策略还会重新校验目标租户与唯一 active 成员。因此停用用户、禁用租户或移除成员后，已签发但未过期的 Access Token 会在后续受保护请求的 Handler 前被拒绝；已经在途的请求不会被中断。这仍不是对在途请求的即时撤销或全局 Token 吊销；若需要中断在途请求、改密失效或登出，必须另行设计撤销或版本状态。

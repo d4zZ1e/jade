@@ -655,6 +655,111 @@ async fn protected_routes_require_valid_access_tokens_and_keep_default_deny(pool
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ignore_header(
+    pool: PgPool,
+) {
+    let ids = common::ids();
+    let state = common::state(pool, ids.clone());
+    let user = create_user(&state, &ids, "gated.user", Some(LOGIN_SECRET)).await;
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+    let (access, _) = login_tokens(&router, "gated.user", LOGIN_SECRET).await;
+
+    let invalid_token = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some("forged-token"),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &invalid_token,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
+    );
+
+    let malformed_header = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &malformed_header,
+        StatusCode::BAD_REQUEST,
+        "COMMON.BAD_REQUEST",
+    );
+
+    let platform_with_header = request(
+        &router,
+        Method::GET,
+        "/api/v1/users",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &platform_with_header,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+
+    disable_user(&state, &ids, &user).await;
+    let disabled_malformed = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &disabled_malformed,
+        StatusCode::FORBIDDEN,
+        "TENANT.ACCESS_DENIED",
+    );
+    let disabled_missing = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &[],
+    )
+    .await;
+    assert_problem(
+        &disabled_missing,
+        StatusCode::FORBIDDEN,
+        "TENANT.ACCESS_DENIED",
+    );
+    let disabled_platform = request(
+        &router,
+        Method::GET,
+        "/api/v1/users",
+        Some(&access),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_problem(
+        &disabled_platform,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&state.services.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn subject_limit_precedes_authorization_and_invalid_auth_does_not_consume_it(pool: PgPool) {
     let ids = common::ids();
     let harness = platform_harness_with_options(
