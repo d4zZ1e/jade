@@ -1,0 +1,31 @@
+[server]
+host = "0.0.0.0"
+port = 8080
+shutdown_timeout_secs = 15
+
+[database]
+max_connections = 25
+min_connections = 0
+acquire_timeout_secs = 5
+idle_timeout_secs = 300
+max_lifetime_secs = 1800
+statement_timeout_ms = 25000
+ssl_mode = "disable"
+
+[snowflake]
+# APP_SNOWFLAKE__WORKER_ID must be assigned explicitly per process.
+
+[log]
+level = "info"
+format = "json"
+
+[http]
+timeout_secs = 30
+body_limit_bytes = 2097152
+requests_per_second = 100
+ip_requests_per_second = 100
+rate_limit_capacity = 10000
+max_offset = 100000
+cors_origins = []
+trusted_proxies = []
+https_proxy = false

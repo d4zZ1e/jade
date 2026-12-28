@@ -1,0 +1,61 @@
+name: iam-phase01
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+x-application: &application
+  image: iam-api:phase01
+  build: .
+  read_only: true
+  tmpfs: [/tmp]
+  init: false
+  logging: *logging
+  mem_limit: 256m
+  cpus: 1.0
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_DB: iam
+      POSTGRES_USER: iam_admin
+      POSTGRES_PASSWORD: ${IAM_ADMIN_PASSWORD:?set IAM_ADMIN_PASSWORD}
+      IAM_MIGRATOR_PASSWORD: ${IAM_MIGRATOR_PASSWORD:?set IAM_MIGRATOR_PASSWORD}
+      IAM_RUNTIME_PASSWORD: ${IAM_RUNTIME_PASSWORD:?set IAM_RUNTIME_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/10-iam.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U iam_admin -d iam]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    logging: *logging
+    mem_limit: 512m
+    cpus: 1.0
+  migrate:
+    <<: *application
+    command: [migrate, up]
+    environment:
+      APP_DATABASE__URL: postgres://iam_migrator:${IAM_MIGRATOR_PASSWORD}@postgres/iam
+      APP_LOG__FORMAT: json
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  api:
+    <<: *application
+    command: [serve]
+    environment:
+      APP_DATABASE__URL: postgres://iam_runtime:${IAM_RUNTIME_PASSWORD}@postgres/iam
+      APP_SNOWFLAKE__WORKER_ID: ${APP_SNOWFLAKE__WORKER_ID:?assign a unique worker ID}
+      APP_LOG__FORMAT: json
+    ports: [127.0.0.1:8080:8080]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 25s
+volumes:
+  postgres-data:

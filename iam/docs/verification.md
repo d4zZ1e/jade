@@ -1,0 +1,81 @@
+# Phase 01 验收记录
+
+日期：2026-12-28。环境：macOS arm64、Rust/Cargo 1.100.0，Docker Linux arm64、PostgreSQL 17。Rust 依赖以 Cargo.lock 为准，SQLx/sqlx-cli 0.9.1，OpenAPI 校验器 0.9.0。前面的基础建设验收与首次库替换属于历史记录；当前实现的结果以文末“单实例简化复验”为准。生产环境部署和 P1 托管 CI/CD 不在本次范围。
+
+## 命令门禁
+
+`make check` 已通过，包含：
+
+- cargo fmt --all --check
+- cargo clippy --workspace --all-targets --all-features -- -D warnings
+- SQLX_OFFLINE=true cargo test --workspace（真实 PostgreSQL，包括子进程、事务及编译失败测试）
+- SQLX_OFFLINE=true cargo build --workspace --locked
+- cargo sqlx prepare --workspace --check（当前迁移生成的独立 prepare 数据库）
+- python3 -m openapi_spec_validator api/openapi.yaml
+
+开发工具准备：`cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked`；在独立 Python 虚拟环境安装 requirements-dev.txt。完整门禁需要专用测试 DATABASE_URL，不需要生产凭证。缺 DATABASE_URL 的数据库测试已验证明确失败，未当作 skip 或成功。
+
+## P0 Checklist 与证据
+
+| 验收项 | 证据 |
+|---|---|
+| Workspace、唯一二进制及依赖边界 | Cargo metadata/tree、locked build；crates 六成员与 iam-api，core 无业务依赖，http 不依赖 api/database |
+| 单业务 crate、模块私有与仓储边界 | api/src 模块入口；audit/domain 的 AuditWriter 不含 SQLx 类型，repository 实现该接口；docs/architecture.md |
+| Figment 优先级、嵌套环境变量、启动校验 | crates/config 单元测试、crates/cli/tests/process.rs 离线检查及 help |
+| Snowflake 并发、跨 worker、时钟异常、重启与精度 | crates/core/src/id.rs 单元测试；crates/database/tests/postgres.rs 的 BIGINT、互斥、接管、持久化失败、预留到期及未来高水位有界失败 |
+| Docker 非 root、迁移门禁、SIGTERM | 多阶段 release 离线构建通过；容器 UID/GID 10001；exec ENTRYPOINT；25s grace；失败迁移退出 1 且 API 未启动 |
+| PostgreSQL 开发环境与持久卷 | iam-phase01-verify 从空卷启动；重建 postgres/api 容器后 1024 个 worker 状态保留且 ready |
+| 健康检查和优雅关闭 | api/tests/health.rs；cli/tests/lifecycle.rs 终止真实 worker 连接后 live=200/ready=503；cli/tests/drain.rs 验证短请求完成与长请求限时退出 |
+| 迁移、锁、失败检测、Seed 与恢复 | up/status/up/down/up、并发锁、dirty/校验和/失败 SQL；不可逆和非法步数拒绝；生产 down 确认；Seed 重复 no-op 且不创建业务账号；scripts/verify-restore.sh |
+| SQLx 离线元数据 | .sqlx 查询描述；新建 iam_phase01_prepare 应用当前迁移后 prepare --check；Docker 构建 SQLX_OFFLINE=true 且不连接数据库 |
+| 事务提交、回滚、错误与 HTTP 取消 | api/tests/audit.rs、api/tests/isolation.rs；真实 HTTP timeout 丢弃未提交事务，第二连接验证无副作用 |
+| 租户缺失及全操作隔离 | core 验证边界测试；api/tests/isolation.rs 跨租户读/更新/删除/关联/批量/统计与稳定排序；复合外键/唯一约束由真实 PostgreSQL 拒绝非法写入 |
+| 最小权限、敏感配置 | 独立迁移/运行账号；运行角色 CREATE/ALTER/DROP、删除/降低 worker 状态均拒绝；TLS VerifyFull 覆盖 URL 降级参数；.env 被 Git/Docker 排除 |
+| Request ID、CORS、限流、超时、Body Limit、Panic | crates/http/tests/contracts.rs 覆盖正常/404/405/Panic/超时/固定和流式 body、预检、429、响应头与体 ID 一致 |
+| 未声明策略及未实现鉴权默认拒绝 | PolicyRouter/PolicyMethodRouter 私有字段，普通 MethodRouter 无法注册（compile-fail）；四类受保护路由 DenyAll，Handler 不执行 |
+| 客户端不能伪造主体与租户 | 私有 TenantContext/Principal，构造/反序列化 compile-fail；伪造 Bearer、非成员租户、平台/租户混用拒绝；跨请求上下文隔离 |
+| JSON 日志、脱敏、审计持久化 | observability JSON 白名单及 Panic 哨兵测试；CLI 真实请求日志不含 URL Token；audit 事务/失败持久化/白名单前后数据 |
+| 成功、错误、rejection、404/405 统一 | HTTP 契约测试覆盖 200/201/202/204、Problem Details、400/401/403/404/405/413/415/422/429/500/503/504 机制及必要 Header |
+| 分页、排序、PATCH、DTO | HTTP 分页/三态单元测试，数据库 tie 排序/count 条件一致测试，api/tests/dto.rs 的 ID/UTC/枚举及凭证白名单 |
+| OpenAPI 与实际路由 | api/tests/openapi.rs 比对 paths、方法、安全声明；OpenAPI 3.1 规范校验通过，生产无公开 Swagger UI |
+| 格式、lint、单元及集成测试 | make check 全量通过，Rust unsafe_code=forbid |
+
+## 原编号追踪
+
+源需求全部 84 个 P0 保持原编号及优先级：INIT-001～015、DB-001～013、MIG-001～011、MW-001～016、LOG-001～012、API-001～017。具体规格/任务组映射见变更 design.md 第 9 节；任务进度见 tasks.md，不将 P1～P3 或 IAM CRUD 记为本阶段完成。
+
+## 容器与恢复
+
+固定基础镜像：
+
+- rust:1.100-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86
+- debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+- postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+
+Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-failure-verify 使用另一新卷验证失败门禁，不触碰现有用户数据库或生产卷。备份恢复保留 owner/grant、迁移记录及 worker 高水位，恢复后再执行同镜像 migrate up 成功；恢复副本不启动发号器。
+
+健康探针是用户明确确认的唯一 Request ID 例外：不发号、不走依赖型限流/认证，仍有安全 Header、Recovery 和短超时。其他请求无法安全生成 ID 时关闭响应流，不降级为伪造标识。
+
+本阶段不部署生产 HTTPS 代理或真实生产数据库；生产需按配置和恢复文档提供可信代理网段、数据库证书验证、独立凭证与唯一 worker。开发 Compose 使用内部数据库网络，数据库不发布宿主端口。
+
+最终全量门禁包含 54 个通过的 Rust 测试（含编译失败 doctest）。最终本地镜像 ID：sha256:2c3dd479c27731cd45918252182245db521799ab45f01d38cc5412b6990e0454。原需求快照文件当前未保留在工作树，编号追踪以用户提供的需求和 OpenSpec 实施契约为基线；未重建已移除的文件。
+
+收尾：临时 Compose 验证项目及专用 PostgreSQL 测试容器/测试卷已清理；保留本地镜像与被 Git 排除的 .env，便于按 README 启动开发环境。未操作其他容器或生产数据。
+
+## Snowflake 库替换复验（2026-12-28）
+
+按用户要求改用 flakemint 0.1.0，删除本地 last_ms、sequence、位拼装及回拨算法；保留字符串 ID 适配、worker advisory lock 和已提交时间预留保护。库配置为 2026-01-01 UTC epoch、41/10/12 位、ClockDriftStrategy::Error，使用非等待 try_next_id。生成后的时间戳仍通过库解码验证预留区间，防止调用中跨越到期边界；无随机或 IP 推导降级。
+
+本次实际通过 cargo fmt --all --check、cargo clippy --workspace --all-targets --all-features --locked -- -D warnings、SQLX_OFFLINE=true cargo test --workspace --locked（55 个测试，含真实 PostgreSQL 及 compile-fail doctest）和 SQLX_OFFLINE=true cargo build --workspace --locked。确定性时钟测试覆盖库的回拨/耗尽、跨 worker 并发、epoch 前时间、溢出、重启区间隔离及生成中跨过预留上限。PostgreSQL 测试覆盖互斥、接管、续租提交失败、过期拒绝及 BIGINT 往返。临时数据库容器与卷已清理。
+
+以上容器镜像 ID 和 Compose 演练记录属于替换前的基础建设验收；本次未重建 Docker 镜像，部署新实现须重新构建。
+
+## 单实例简化复验（2026-12-28，当前实现）
+
+按用户最新部署范围删除 WorkerGuard、worker 专用连接、数据库锁、预留区间和续租任务；没有增加其他持久化协调机制。发号器直接使用显式 worker 配置初始化，进程内时钟错误停用发号器并使 ready 失败。部署负责单实例、worker 唯一与安全重启时钟，不再保证跨重启回拨自动保护；同 worker 同毫秒重建可能重复，确定性测试明确验证该限制，见 docs/snowflake.md。
+
+保留 foundation 迁移原文，增加 202612280002 清理 worker 表和保护函数；测试验证旧 schema 的清理、down 恢复结构及再次 up。serve 增加只读 SQLx 版本检查，未迁移数据库不会创建迁移表或开始监听。真实进程测试切断测试数据库连接后 live=200、ready=503，数据库断开不影响本地发号。database 运行时依赖仅 SQLx 与 thiserror；core 仅作为数据库测试依赖。
+
+实际通过：cargo fmt --all --check、cargo clippy --workspace --all-targets --all-features --locked -- -D warnings、SQLX_OFFLINE=true cargo test --workspace（53 个 Rust 测试，含真实 PostgreSQL 及 compile-fail doctest）、SQLX_OFFLINE=true cargo build --workspace --locked、最新迁移后 cargo sqlx prepare --workspace --check，以及 openspec validate phase-01-iam-foundation --strict。测试使用本次专用 PostgreSQL 容器；未操作生产数据库。
+
+更新后的恢复脚本通过 sh -n 检查；本次未重建 Docker 镜像或重新执行 Compose 备份恢复演练，前面镜像与恢复结果属于历史版本。使用当前实现部署时须重新构建镜像、先停止旧版服务，再以迁移账号执行 migrate up。临时测试容器和卷已清理。

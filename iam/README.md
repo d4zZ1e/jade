@@ -1,0 +1,55 @@
+# IAM API Server — Phase 01
+
+Rust stable edition 2024 模块化单体工程。业务集中于 api/src，crates 仅提供基础设施与 CLI。Phase 01 不开放 IAM CRUD 或登录，鉴权接口默认拒绝。当前实施进度见 openspec/changes/archive/2026-12-28-phase-01-iam-foundation/tasks.md，未勾选项不代表已验证。
+
+## 开发
+
+首次分配独立 worker，并生成不入 Git 的本地 Compose 配置；已有本地 .env 时跳过生成命令：
+
+```sh
+python3 scripts/dev-env.py 1
+docker compose build
+docker compose up -d
+docker compose ps
+docker compose logs -f api
+curl --fail http://127.0.0.1:8080/health/live
+curl --fail http://127.0.0.1:8080/health/ready
+```
+
+worker 1 仅是本机显式分配示例，多实例不得复制。Snowflake 算法使用 flakemint 库；当前仅支持单实例，由部署保证 worker 唯一；不使用数据库锁、续租或持久化发号状态。重启前需确认旧进程退出且时钟晚于最后发号时间，不保证跨重启时钟回拨安全，详见 [Snowflake 部署约定](docs/snowflake.md)。健康探针独立于发号。数据库默认不暴露宿主端口，API 只监听 loopback。Compose 为开发环境；生产必须提供 HTTPS/可信代理、verify_full 数据库 TLS、独立账号及唯一 worker。
+
+## 命令
+
+```sh
+cargo run -p iam-cli -- --help
+api-server --env production serve
+api-server --env production migrate up
+api-server --env production migrate status
+api-server --env production migrate down --steps 1 --confirm-production --recovery-plan docs/recovery-plan.md
+api-server --env production seed
+api-server --env production config check
+docker compose run --rm migrate
+# Phase 01 seed 无业务数据；未来发号 Seed 必须独立 worker。
+docker compose run --rm -e APP_SNOWFLAKE__WORKER_ID=2 api seed
+```
+
+生产环境配置需只读挂载 configs/production.toml 或通过 APP_ 注入必填字段。serve 不迁移。迁移失败阻止新服务启动，运行账号无 DDL 权限；down 前必须停止服务并准备备份；回退旧 WorkerGuard 版本须恢复其历史高水位，见 docs/recovery-plan.md。脚本不自动执行破坏性恢复。
+
+## 验证
+
+```sh
+sh scripts/test-db.sh start
+sh scripts/test-db.sh ready
+export DATABASE_URL=postgres://iam_test:iam_test_only@127.0.0.1:55439/iam_test
+APP_DATABASE__URL="$DATABASE_URL" SQLX_OFFLINE=true cargo run -p iam-cli -- migrate up
+# Activate a Python venv with requirements-dev.txt installed; install sqlx-cli 0.9.1.
+make check
+```
+
+执行完整门禁前，在独立 Python venv 安装 requirements-dev.txt，并按 docs/verification.md 安装 sqlx-cli。父测试数据库也要先迁移，供在线 prepare --check 校验；SQLx 集成测试会另建隔离数据库。
+
+本地测试凭证只适用于专用隔离容器。真实数据库集成测试缺依赖时失败，不以 skip 冒充通过。SQLx CLI 使用与 Cargo.lock 一致的 0.9.1；提交 .sqlx 让构建可使用 SQLX_OFFLINE=true，更新查询后对已迁移数据库重新 prepare。
+
+更多约束见 docs/architecture.md、docs/configuration.md、docs/database.md、docs/http-security.md、docs/logging.md、docs/audit.md 和 docs/toolchain.md。验收证据见 docs/verification.md。
+
+OpenAPI 文件使用 JSON 格式（合法 YAML 子集），可直接供 OpenAPI 工具读取。规范验证：在独立 Python 虚拟环境安装 requirements-dev.txt 后执行 `make openapi`；Rust 测试同时比对实际路径/方法/安全声明。

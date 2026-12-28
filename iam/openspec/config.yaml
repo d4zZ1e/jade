@@ -1,0 +1,69 @@
+schema: spec-driven
+
+context: |
+  This is a Rust project.
+
+  Development conventions:
+  - Use stable Rust edition 2024 unless the project specifies otherwise.
+  - Follow Rust ownership, borrowing and lifetime best practices.
+  - Prefer idiomatic Rust and avoid unnecessary cloning.
+  - Use Result and ? for error handling.
+  - Use thiserror for library-level error definitions when appropriate.
+  - Use anyhow for application-level error handling when appropriate.
+  - Use tokio for asynchronous programming when needed.
+  - Use tracing for structured logging when appropriate.
+  - Keep modules small and responsibilities clear.
+  - Add unit tests and integration tests for new functionality.
+  - Maintain backward compatibility unless explicitly requested otherwise.
+
+  Project conventions:
+  - Follow the existing Cargo workspace structure.
+  - Do not introduce unnecessary dependencies.
+  - Run cargo fmt before completing changes.
+  - Run cargo clippy to check code quality.
+  - Run cargo test to verify functionality.
+
+  Design principles:
+  - Standard Library First, Simplicity First, Abstraction Only When Necessary.
+  - Prefer standard Rust types over custom wrapper types.
+  - Do not introduce newtypes such as struct XXX(String) unless there is a clear and necessary benefit.
+  - If String, &str, Vec<T>, HashMap<K, V>, Option<T>, Result<T, E> or other standard types can express the requirement adequately, use them directly.
+  - Avoid creating custom structs, enums, traits or type aliases solely for wrapping existing types.
+  - Do not introduce unnecessary abstractions, layers, interfaces or design patterns.
+  - Prefer the simplest implementation that satisfies the requirements.
+  - Do not add dependencies when existing Rust standard library functionality is sufficient.
+  - Avoid over-engineering and speculative extensibility.
+  - Only introduce custom types when they provide meaningful domain semantics, enforce invariants, improve type safety or encapsulate substantial behavior.
+  - Before introducing a custom type, evaluate whether an existing standard type can solve the problem.
+  - Keep the public API simple and minimize unnecessary type definitions.
+
+
+  Write all OpenSpec artifacts in Chinese.
+  Keep technical identifiers, Rust code and API names in English.
+
+rules:
+  proposal:
+    - Describe the problem and expected behavior clearly.
+    - Explain the impact on existing Rust modules.
+
+  design:
+    - Explain module responsibilities and dependencies.
+    - Include important Rust types, traits and public interfaces.
+    - Explain error handling and concurrency considerations when relevant.
+    - Prefer standard library types over custom types.
+    - Do not introduce newtype wrappers without explicit justification.
+    - Every newly introduced struct, enum, trait or type alias must have a clear purpose.
+    - Explain why standard Rust types are insufficient when introducing custom types.
+    - Avoid unnecessary abstraction and premature generalization.
+
+  tasks:
+    - Break implementation into small, verifiable tasks.
+    - Include unit tests and integration tests.
+    - Include cargo fmt, cargo clippy and cargo test verification steps.
+
+operations:
+  apply:
+    guidance:
+      - Follow the existing project architecture.
+      - Run cargo fmt and cargo test after implementation.
+      - Do not mark tasks complete before verification.

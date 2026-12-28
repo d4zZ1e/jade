@@ -1,0 +1,4 @@
+services:
+  migrate:
+    # Empty isolated database has no applied version to undo: must fail.
+    command: [migrate, down, --steps, "1"]

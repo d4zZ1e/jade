@@ -1,1 +1,10 @@
-/target
+/target/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.venv/
+__pycache__/
+configs/production.toml
+configs/*.local.toml

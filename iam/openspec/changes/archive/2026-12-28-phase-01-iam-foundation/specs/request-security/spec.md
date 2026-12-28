@@ -1,0 +1,49 @@
+# Spec Delta
+
+## Purpose
+
+为所有 HTTP 请求提供默认拒绝且可验证的身份、租户与授权边界，避免客户端 Header 被当作可信身份。统一请求保护机制及错误路径，使未实现业务鉴权的工程底座仍具备明确的安全行为。
+
+## ADDED Requirements
+
+### Requirement: 路由显式安全声明
+每条路由 MUST 声明 Public、Authenticated、Platform、Tenant 或 Internal 策略；未声明路由不得开放，鉴权未实现的受保护路由 MUST 默认拒绝。Internal 不得仅凭路径或私网地址免认证。健康检查 MUST 显式为 Public，未匹配路由仍返回统一 404。
+
+#### Scenario: 默认拒绝与无副作用
+- **WHEN** 测试装配受保护或未声明策略的路由，并提供伪造 Bearer 与 X-Tenant-ID
+- **THEN** 受保护路由拒绝且 Handler 不执行，未声明路由构建失败或不可访问，不产生业务副作用
+
+### Requirement: 可信请求上下文
+系统 MUST 在服务端完成身份校验后才能构造可信主体和租户上下文。上下文 MUST 仅存在于请求内，含 request_id、可选 trace_id、主体、租户、成员、会话、scope、client_ip、started_at；平台与租户主体必须可区分。普通业务不得直接构造可信主体或 TenantContext。
+
+#### Scenario: 租户选择不等于授权
+- **WHEN** 已验证用户选择不属于自己的租户，或未认证请求携带租户/主体 Header
+- **THEN** 不生成可信 TenantContext，分别按租户拒绝或未认证处理，后续仓储不可执行
+
+### Requirement: 中间件顺序及错误装饰
+入站逻辑顺序 MUST 为 Request ID、Access Log、Panic Recovery、Trusted Proxy、Security Headers、CORS、Body Limit、Timeout、IP 限流、Authentication、Tenant Context、主体限流、Authorization、Handler。Access Log MUST 包裹 Recovery；除独立健康探针外，正常及错误响应 MUST 含服务端 Snowflake Request ID 与必要安全 Header，回显输入不得覆盖可信 ID。
+
+#### Scenario: 异常路径及实际顺序
+- **WHEN** 测试正常、404、405、Panic、超时和过大 body 请求
+- **THEN** 观测到声明的顺序，每个响应携带一致 Request ID、安全 Header 及统一错误格式，Panic 响应不包含堆栈或敏感 payload
+
+### Requirement: 超时与请求体限制
+普通请求默认 MUST 限时 30 秒，JSON body 最大 2 MiB；超时返回 504，超限返回 413。HTTP 取消不得被当作数据库副作用已回滚的保证。
+
+#### Scenario: 已知与流式 body 超限
+- **WHEN** Content-Length 声明超限或 chunked body 实际超过上限
+- **THEN** 都返回 413 且不调用业务服务，不因仅检查声明长度而绕过限制
+
+### Requirement: CORS 与可信代理
+CORS MUST 默认不允许跨域，仅允许显式配置的来源、方法和 Header；有效预检 MUST 在业务鉴权前处理。client_ip MUST 默认取连接对端，只在明确可信代理链规则下解析转发头。生产 MUST 使用 HTTPS 与 HSTS；启用 Cookie 认证时 MUST 提供 CSRF 防护。
+
+#### Scenario: 预检和代理伪造
+- **WHEN** 允许来源发送预检，或不可信对端伪造 X-Forwarded-For
+- **THEN** 预检按配置响应且不要求业务身份，伪造头不改变实际 client_ip，未允许来源不获得跨域许可
+
+### Requirement: 有界限流
+系统 MUST 在认证前按可信 client_ip 限流、认证后按主体限流，普通 API 默认每主体每秒 100 次；限流返回 429 和适当 Retry-After。内存实现 MUST 限制状态数量并清理过期项；多实例部署 MUST 明示其非全局保证。后续登录路由 MUST 增加账号与 IP 双维度限流。
+
+#### Scenario: 限流隔离与恢复
+- **WHEN** 某主体或 IP 耗尽额度，另一个主体或 IP 发起请求，随后窗口恢复
+- **THEN** 超额者收到统一 429，其余请求不错误共享主体额度，窗口恢复后可继续访问且状态内存有界

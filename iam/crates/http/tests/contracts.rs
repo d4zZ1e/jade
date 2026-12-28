@@ -1,0 +1,578 @@
+use axum::{
+    Extension, Json, Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+    routing::{get, post},
+};
+use iam_core::{DenyAll, RequestContext, RoutePolicy, Security, SnowflakeGenerator};
+use iam_http::{ApiJson, ApiPath, ApiQuery, AppError, HttpOptions, Success, policy_route, protect};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+use tower::ServiceExt;
+
+fn ids() -> Arc<SnowflakeGenerator> {
+    Arc::new(SnowflakeGenerator::new(8).unwrap())
+}
+async fn payload(response: axum::response::Response) -> Value {
+    serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap()
+}
+#[derive(Deserialize)]
+struct Input {
+    name: String,
+}
+fn app(options: HttpOptions) -> Router {
+    let security = Arc::new(Security::new(DenyAll));
+    let route = policy_route(
+        get(|| async {
+            panic!("SECRET_PANIC_SENTINEL");
+            #[allow(unreachable_code)]
+            StatusCode::OK
+        }),
+        security.clone(),
+        RoutePolicy::Public,
+        "",
+    );
+    let router =
+        iam_http::PolicyRouter::new()
+            .route("/panic", route)
+            .route(
+                "/ok",
+                policy_route(
+                    get(|Extension(context): Extension<RequestContext>| async move {
+                        Json(Success {
+                            data: json!({"ok":true}),
+                            request_id: context.request_id,
+                        })
+                    }),
+                    security.clone(),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            )
+            .route(
+                "/json",
+                policy_route(
+                    post(|ApiJson(input): ApiJson<Input>| async move {
+                        Json(json!({"name":input.name}))
+                    }),
+                    security.clone(),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            )
+            .route(
+                "/query",
+                policy_route(
+                    get(|ApiQuery(input): ApiQuery<Input>| async move { input.name }),
+                    security.clone(),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            )
+            .route(
+                "/path/{id}",
+                policy_route(
+                    get(|ApiPath(_): ApiPath<u64>| async { StatusCode::NO_CONTENT }),
+                    security.clone(),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            )
+            .route(
+                "/slow",
+                policy_route(
+                    get(|| async {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        StatusCode::OK
+                    }),
+                    security.clone(),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            )
+            .route(
+                "/private",
+                policy_route(
+                    get(|| async {
+                        panic!("protected handler executed");
+                        #[allow(unreachable_code)]
+                        StatusCode::OK
+                    }),
+                    security,
+                    RoutePolicy::Tenant,
+                    "test.read",
+                ),
+            );
+    protect(router, ids(), options).unwrap()
+}
+#[tokio::test]
+async fn errors_ids_and_headers() {
+    let router = app(HttpOptions {
+        timeout: Duration::from_millis(10),
+        ..HttpOptions::default()
+    });
+    for (path, method, status) in [
+        ("/missing", "GET", 404),
+        ("/ok", "POST", 405),
+        ("/panic", "GET", 500),
+        ("/slow", "GET", 504),
+        ("/private", "GET", 401),
+        ("/query", "GET", 400),
+        ("/path/nope", "GET", 400),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .method(method)
+                    .header("x-request-id", "forged")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), status, "{path}");
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/problem+json"
+        );
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        let id = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_ne!(id, "forged");
+        if status == 405 {
+            assert!(response.headers().contains_key("allow"));
+        }
+        let body = payload(response).await;
+        assert_eq!(body["request_id"], id);
+        assert!(!body.to_string().contains("SECRET_PANIC_SENTINEL"));
+    }
+    let response = router
+        .oneshot(Request::builder().uri("/ok").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let id = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(payload(response).await["request_id"], id);
+}
+
+#[tokio::test]
+async fn json_rejections_limits_and_preflight() {
+    let router = app(HttpOptions {
+        body_limit: 32,
+        cors_origins: vec!["https://client.example".into()],
+        ..HttpOptions::default()
+    });
+    for (body, content_type, status) in [
+        ("{}", "text/plain", 415),
+        ("{", "application/json", 400),
+        (
+            "{\"name\":\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\"}",
+            "application/json",
+            413,
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/json")
+                    .method("POST")
+                    .header("content-type", content_type)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), status);
+    }
+    let stream = futures_util::stream::iter([
+        Ok::<_, std::io::Error>("{\"name\":\""),
+        Ok("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\"}"),
+    ]);
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/json")
+                .method("POST")
+                .header("content-type", "application/json")
+                .body(Body::from_stream(stream))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/private")
+                .method("OPTIONS")
+                .header("origin", "https://client.example")
+                .header("access-control-request-method", "GET")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["access-control-allow-origin"],
+        "https://client.example"
+    );
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/ok")
+                .header("origin", "https://evil.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !response
+            .headers()
+            .contains_key("access-control-allow-origin")
+    );
+}
+#[tokio::test]
+async fn rate_limit_is_problem_with_retry_after() {
+    let router = app(HttpOptions {
+        ip_rate: 1,
+        ..HttpOptions::default()
+    });
+    let req = || Request::builder().uri("/ok").body(Body::empty()).unwrap();
+    assert_eq!(
+        router.clone().oneshot(req()).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let response = router.oneshot(req()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "1");
+    assert_eq!(payload(response).await["code"], "COMMON.RATE_LIMITED");
+}
+#[tokio::test]
+async fn response_status_and_patch_contract() {
+    let id = "9007199254740993".parse().unwrap();
+    let e = AppError::Validation(vec![iam_http::FieldError {
+        field: "name".into(),
+        code: "REQUIRED".into(),
+        message: "Name is required".into(),
+    }])
+    .with_request_id(Some(id));
+    assert_eq!(e.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(payload(e).await["errors"][0]["field"], "name");
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/empty",
+            policy_route(
+                get(|| async { StatusCode::NO_CONTENT }),
+                Arc::new(Security::new(DenyAll)),
+                RoutePolicy::Public,
+                "",
+            ),
+        ),
+        ids(),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let r = router
+        .oneshot(
+            Request::builder()
+                .uri("/empty")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert!(to_bytes(r.into_body(), 1024).await.unwrap().is_empty());
+}
+#[tokio::test]
+async fn all_protected_classes_deny_and_public_is_explicit() {
+    for policy in [
+        RoutePolicy::Authenticated,
+        RoutePolicy::Platform,
+        RoutePolicy::Tenant,
+        RoutePolicy::Internal,
+    ] {
+        let router = protect(
+            iam_http::PolicyRouter::new().route(
+                "/route",
+                policy_route(
+                    get(|| async { StatusCode::OK }),
+                    Arc::new(Security::new(DenyAll)),
+                    policy,
+                    "test.read",
+                ),
+            ),
+            ids(),
+            HttpOptions::default(),
+        )
+        .unwrap();
+        let r = router
+            .oneshot(
+                Request::builder()
+                    .uri("/route")
+                    .header("authorization", "Bearer forged")
+                    .header("x-tenant-id", "1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(r.headers()["www-authenticate"], "Bearer");
+    }
+}
+#[tokio::test]
+async fn concurrent_ids_and_fail_closed_generator() {
+    let generator = ids();
+    let called = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = called.clone();
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/route",
+            policy_route(
+                get(move || {
+                    let counter = counter.clone();
+                    async move {
+                        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        StatusCode::OK
+                    }
+                }),
+                Arc::new(Security::new(DenyAll)),
+                RoutePolicy::Public,
+                "",
+            ),
+        ),
+        generator.clone(),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let requests = (0..20).map(|_| {
+        let r = router.clone();
+        async move {
+            let response = r
+                .oneshot(
+                    Request::builder()
+                        .uri("/route")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            response.headers()["x-request-id"]
+                .to_str()
+                .unwrap()
+                .to_owned()
+        }
+    });
+    let values = futures_util::future::join_all(requests).await;
+    assert_eq!(
+        values
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        20
+    );
+    generator.invalidate();
+    let r = router
+        .oneshot(
+            Request::builder()
+                .uri("/route")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(to_bytes(r.into_body(), 1024).await.is_err());
+    assert_eq!(called.load(std::sync::atomic::Ordering::Relaxed), 20);
+}
+#[tokio::test]
+async fn verified_contexts_subject_budget_and_authorization_order() {
+    use iam_core::{
+        IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId, TenantContext,
+    };
+    use std::sync::Mutex;
+    struct Backend(Arc<Mutex<Vec<&'static str>>>);
+    impl SecurityBackend for Backend {
+        async fn authenticate(
+            &self,
+            bearer: Option<&str>,
+        ) -> Result<IdentityEvidence, SecurityError> {
+            self.0.lock().unwrap().push("authentication");
+            let id = match bearer {
+                Some("first") => "1",
+                Some("second") => "2",
+                _ => return Err(SecurityError::Unauthorized),
+            };
+            Ok(IdentityEvidence {
+                user_id: id.parse().unwrap(),
+                session_id: None,
+                platform: false,
+                internal: false,
+            })
+        }
+        async fn membership(
+            &self,
+            user: SnowflakeId,
+            tenant: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.0.lock().unwrap().push("tenant");
+            if tenant.get() != user.get() + 2 {
+                return Err(SecurityError::TenantDenied);
+            }
+            SnowflakeId::try_from(user.get() + 10).map_err(|_| SecurityError::TenantDenied)
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("authorization");
+            Ok(())
+        }
+    }
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let verifier = Arc::new(Security::new(Backend(calls.clone())));
+    let handler_calls = calls.clone();
+    let handler = move |Extension(ctx): Extension<TenantContext>| {
+        let calls = handler_calls.clone();
+        async move {
+            calls.lock().unwrap().push("handler");
+            Json(json!({"tenant":ctx.tenant_id(),"user":ctx.identity().user_id()}))
+        }
+    };
+    let router = protect(
+        iam_http::PolicyRouter::new()
+            .route(
+                "/a",
+                policy_route(
+                    get(handler.clone()),
+                    verifier.clone(),
+                    RoutePolicy::Tenant,
+                    "read",
+                ),
+            )
+            .route(
+                "/b",
+                policy_route(get(handler), verifier, RoutePolicy::Tenant, "read"),
+            ),
+        ids(),
+        HttpOptions {
+            subject_rate: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let req = |path, token, tenant| {
+        Request::builder()
+            .uri(path)
+            .header("authorization", token)
+            .header("x-tenant-id", tenant)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let denied = router
+        .clone()
+        .oneshot(req("/a", "Bearer first", "4"))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    calls.lock().unwrap().clear();
+    let malformed = router
+        .clone()
+        .oneshot(req("/a", "Bearer first", "invalid"))
+        .await
+        .unwrap();
+    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(*calls.lock().unwrap(), vec!["authentication"]);
+    calls.lock().unwrap().clear();
+    let response = router
+        .clone()
+        .oneshot(req("/a", "Bearer first", "3"))
+        .await
+        .unwrap();
+    assert_eq!(payload(response).await["tenant"], "3");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["authentication", "tenant", "authorization", "handler"]
+    );
+    calls.lock().unwrap().clear();
+    let response = router
+        .clone()
+        .oneshot(req("/b", "Bearer first", "3"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(*calls.lock().unwrap(), vec!["authentication", "tenant"]);
+    let response = router
+        .oneshot(req("/b", "Bearer second", "4"))
+        .await
+        .unwrap();
+    let body = payload(response).await;
+    assert_eq!(body["tenant"], "4");
+    assert_eq!(body["user"], "2");
+}
+#[tokio::test]
+async fn creation_and_async_statuses_use_success_envelopes() {
+    for status in [StatusCode::CREATED, StatusCode::ACCEPTED] {
+        let router = protect(
+            iam_http::PolicyRouter::new().route(
+                "/action",
+                policy_route(
+                    post(
+                        move |Extension(ctx): Extension<RequestContext>| async move {
+                            (
+                                status,
+                                Json(Success {
+                                    data: json!({"accepted":true}),
+                                    request_id: ctx.request_id,
+                                }),
+                            )
+                        },
+                    ),
+                    Arc::new(Security::new(DenyAll)),
+                    RoutePolicy::Public,
+                    "",
+                ),
+            ),
+            ids(),
+            HttpOptions::default(),
+        )
+        .unwrap();
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .uri("/action")
+                    .method("POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert!(payload(response).await.get("data").is_some());
+    }
+}
+
+#[tokio::test]
+async fn authentication_precedes_tenant_selection_format_errors() {
+    let router = app(HttpOptions::default());
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/private")
+                .header("x-tenant-id", "invalid")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}

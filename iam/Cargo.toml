@@ -1,6 +1,41 @@
-[package]
-name = "iam"
+[workspace]
+members = ["crates/*", "api"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+publish = false
 
-[dependencies]
+[workspace.dependencies]
+iam-api = { path = "api" }
+iam-config = { path = "crates/config" }
+iam-core = { path = "crates/core" }
+iam-database = { path = "crates/database" }
+iam-http = { path = "crates/http" }
+iam-observability = { path = "crates/observability" }
+
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "io-util"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "chrono", "migrate", "macros", "json"] }
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tower = { version = "0.5", features = ["util", "timeout"] }
+tower-http = { version = "0.7", features = ["cors", "catch-panic", "limit", "set-header"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+figment = { version = "0.10", features = ["toml", "env", "test"] }
+clap = { version = "4", features = ["derive"] }
+ipnet = { version = "2", features = ["serde"] }
+url = "2.5"
+http-body-util = "0.1"
+futures-util = "0.3"
+flakemint = { version = "0.1", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
