@@ -23,6 +23,8 @@ fn openapi_matches_registered_routes_and_policies() {
     let routes = [
         ("/health/live", "get", "Public", None),
         ("/health/ready", "get", "Public", None),
+        ("/api/v1/auth/login", "post", "Public", None),
+        ("/api/v1/auth/refresh", "post", "Public", None),
         (
             "/api/v1/users",
             "get",
@@ -70,7 +72,7 @@ fn openapi_matches_registered_routes_and_policies() {
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 5);
+    assert_eq!(paths.len(), 7);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
@@ -247,6 +249,8 @@ fn openapi_request_id_is_canonical_uuid_v7() {
     );
     for schema in [
         "Problem",
+        "LoginSuccess",
+        "RefreshSuccess",
         "UserSuccess",
         "UserListSuccess",
         "CredentialMetadataSuccess",
@@ -259,5 +263,129 @@ fn openapi_request_id_is_canonical_uuid_v7() {
     assert_eq!(
         schemas["User"]["properties"]["id"]["$ref"],
         "#/components/schemas/SnowflakeId"
+    );
+}
+
+#[test]
+fn openapi_authentication_contract_is_public_and_write_only() {
+    let doc = openapi();
+    let schemas = &doc["components"]["schemas"];
+    let login = &doc["paths"]["/api/v1/auth/login"]["post"];
+    let refresh = &doc["paths"]["/api/v1/auth/refresh"]["post"];
+
+    for operation in [login, refresh] {
+        assert_eq!(operation["security"], serde_json::json!([]));
+        assert_eq!(operation["x-route-policy"], "Public");
+        assert!(operation.get("x-permission").is_none());
+        assert!(operation.get("parameters").is_none());
+        for status in ["200", "400", "401", "429", "500", "503"] {
+            assert!(
+                operation["responses"].get(status).is_some(),
+                "missing {status} response"
+            );
+        }
+        assert_eq!(
+            operation["responses"]["200"]["headers"]["Cache-Control"]["schema"]["enum"],
+            serde_json::json!(["no-store"])
+        );
+    }
+    assert_eq!(
+        login["responses"]["401"]["$ref"],
+        "#/components/responses/InvalidCredentials"
+    );
+    assert_eq!(
+        refresh["responses"]["401"]["$ref"],
+        "#/components/responses/InvalidRefreshToken"
+    );
+
+    for response in ["Unauthorized", "InvalidCredentials", "InvalidRefreshToken"] {
+        assert_eq!(
+            doc["components"]["responses"][response]["headers"]["WWW-Authenticate"]["schema"]["enum"],
+            serde_json::json!(["Bearer"]),
+            "{response}"
+        );
+    }
+    assert_eq!(
+        doc["components"]["responses"]["TooManyRequests"]["headers"]["Retry-After"]["schema"]["minimum"],
+        1
+    );
+    assert_eq!(
+        doc["components"]["responses"]["TooManyRequests"]["headers"]["Retry-After"]["schema"]["maximum"],
+        60
+    );
+
+    let login_request = &schemas["LoginRequest"];
+    assert_eq!(
+        object_keys(&login_request["properties"]),
+        vec!["password", "username"]
+    );
+    assert_eq!(
+        login_request["required"],
+        serde_json::json!(["username", "password"])
+    );
+    assert_eq!(login_request["additionalProperties"], false);
+    assert_eq!(login_request["properties"]["password"]["writeOnly"], true);
+    assert!(
+        login_request["properties"]["password"]
+            .get("minLength")
+            .is_none()
+    );
+
+    let refresh_request = &schemas["RefreshRequest"];
+    assert_eq!(
+        object_keys(&refresh_request["properties"]),
+        vec!["refresh_token"]
+    );
+    assert_eq!(
+        refresh_request["required"],
+        serde_json::json!(["refresh_token"])
+    );
+    assert_eq!(refresh_request["additionalProperties"], false);
+    assert_eq!(
+        refresh_request["properties"]["refresh_token"]["writeOnly"],
+        true
+    );
+
+    let login_response = &schemas["LoginResponse"];
+    assert_eq!(
+        object_keys(&login_response["properties"]),
+        vec![
+            "access_token",
+            "expires_in",
+            "refresh_expires_in",
+            "refresh_token",
+            "token_type",
+        ]
+    );
+    assert_eq!(login_response["additionalProperties"], false);
+    assert_eq!(
+        login_response["properties"]["token_type"]["enum"],
+        serde_json::json!(["Bearer"])
+    );
+    assert_eq!(
+        login_response["properties"]["expires_in"]["enum"],
+        serde_json::json!([86400])
+    );
+    assert_eq!(
+        login_response["properties"]["refresh_expires_in"]["enum"],
+        serde_json::json!([1296000])
+    );
+
+    let refresh_response = &schemas["RefreshResponse"];
+    assert_eq!(
+        object_keys(&refresh_response["properties"]),
+        vec!["access_token", "expires_in", "token_type"]
+    );
+    assert_eq!(refresh_response["additionalProperties"], false);
+    for schema in ["LoginSuccess", "RefreshSuccess"] {
+        assert_eq!(
+            object_keys(&schemas[schema]["properties"]),
+            vec!["data", "request_id"]
+        );
+        assert_eq!(schemas[schema]["additionalProperties"], false);
+    }
+    assert_eq!(
+        object_keys(&doc["components"]["securitySchemes"]),
+        vec!["BearerAuth"]
     );
 }

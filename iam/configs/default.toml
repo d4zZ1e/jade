@@ -15,6 +15,10 @@ ssl_mode = "disable"
 [snowflake]
 # APP_SNOWFLAKE__WORKER_ID must be assigned explicitly per process.
 
+[auth]
+# APP_AUTH__JWT_SECRET must be injected for serve and config check (>= 32 bytes).
+# Never commit a real signing secret.
+
 [log]
 level = "info"
 format = "json"

@@ -12,7 +12,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 
 业务测试位于 api/src 对应模块及 api/tests；基础设施测试位于各自 crate。数据库集成测试必须连接真实隔离 PostgreSQL，测试 fixture 不进入生产迁移。缺测试数据库不得伪报通过。
 
-原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。用户与凭据管理服务已按本文件边界实现；其他业务模块仍为占位，生产鉴权继续默认拒绝。
+原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。认证、用户与凭据管理服务已按本文件边界实现；其他业务模块仍为占位。生产认证验证 Access Token，但仍要求独立的 Platform、Tenant 或 Internal 授权依据，未声明的权限继续默认拒绝。
 
 已知 SQLSTATE/约束名称到错误类别的规则由拥有该表的 api repository 提供；database 只提供通用 map_known_constraints 机制，未知约束默认内部错误，不内置 IAM 表名或权限规则。
 
@@ -21,7 +21,18 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 两个模块按默认扁平文件组织，不创建空的 `domain/`、`app/`、`infrastructure/`、`http/` 目录：当前每个文件职责单一、规模仍小，直接使用 `domain.rs`、`service.rs`、`repository.rs`、`dto.rs`、`handler.rs`、`router.rs`、`error.rs`、`mod.rs` 更易导航；若后续按子域增长，再在模块内拆分为对应目录而不改变模块对外接口。
 
 - `api/src/user/`：全局用户模型、规范化与校验在 `domain.rs`；`service.rs` 暴露公开的 `UserService`（create/list/get/update/lock_existing）；`repository.rs` 为模块私有，不导出 SQL Row 或 SQLx 类型。
-- `api/src/credential/`：凭据类型、密码字节长度与验证器记录在 `domain.rs`；`service.rs` 暴露 `CredentialService`（get_password_metadata、set_password、revoke_password 及仅内部使用的 verify_password）；`repository.rs` 私有。
+- `api/src/credential/`：凭据类型、密码字节长度与验证器记录在 `domain.rs`；`service.rs` 暴露 `CredentialService`（get_password_metadata、set_password、revoke_password、凭据验证入口 `verify_password`，以及仅 crate 内认证可用的 `verify_login_password`）；`repository.rs` 私有。
 - 跨模块协作只经公开服务接口：凭据设置在同一 `PgConnection`/事务上调用 `UserService::lock_existing` 锁住用户行，随后调用本模块 repository 与 `AuditService::record_success`，不直接访问 `users` 表。
 - 可信身份与租户上下文由 api 控制：`AuditActor` 只能从未经客户端伪造的已验证 `RequestContext` 构造；`crates/http` 提供通用提取器、策略路由与中间件机制，不依赖 api，也不包含用户或凭据业务；`crates/core` 只提供 `SnowflakeId`、`RequestId`（UUID v7）等通用类型。实体主键仍为 Snowflake BIGINT，`request_id` 独立采用 UUID v7 字符串。
-- `build_router_with_security<B: SecurityBackend>` 供启动装配与测试注入安全后端；生产 `build_router` 固定使用 `DenyAll`，新端点默认不可公网访问。
+- `build_router_with_security<B: SecurityBackend>` 供启动装配与测试注入安全后端；生产 `build_router` 使用从 `Services` 私有认证组件构造的 `JwtSecurityBackend`。
+
+## 身份认证模块
+
+`api/src/auth/` 采用同样的扁平布局，不新增数据库表或迁移：
+
+- `domain.rs` 与 `token.rs` 定义 Token 用途、声明和固定有效期（Access 86400 秒、Refresh 1296000 秒），调用 `jsonwebtoken` 完成 HS256 编码、签名、验签及标准时间/受众校验；不手写 JWT、Base64URL、HMAC、签名比较或过期判断。
+- `service.rs` 编排登录、刷新和 Access Token 验证；登录复用 `UserService` 的规范化 username 查询与 `CredentialService` 的内部验证入口，刷新重新确认用户仍为 active。Access Token 验证不查询数据库，因此用户被停用后，此前签发的 Access Token 在最多 1 天内仍可能通过认证；该边界见 [身份认证](authentication.md)。
+- `limiter.rs` 持有进程内、有界的账号/IP 双维度固定窗口状态；容量来自 `http.rate_limit_capacity`，仅提供单实例额度，不承诺跨副本共享。`security.rs` 仅将有效 Access Token 映射为普通 Authenticated 用户，其他主体范围继续拒绝。
+- `dto.rs`、`handler.rs`、`router.rs` 与 `error.rs` 维持 Public 登录/刷新接口、`Success<T>`/Problem Details、敏感字段 `SecretString`、401 `WWW-Authenticate` 与 429 `Retry-After` 契约。
+
+`crates/config` 的 `auth.jwt_secret` 必须由环境变量 `APP_AUTH__JWT_SECRET` 或只读配置注入，`serve` 与 `config check` 在启动前要求原始长度至少 32 字节；CLI 只把 `SecretString` 移入 `Services::new`，不通过 `AppState` 或公开 DTO 暴露原值。密钥配置与生成见 [配置与命令](configuration.md)。认证成功与失败使用脱敏安全日志，不新增持久化认证审计或服务端 Token 状态。

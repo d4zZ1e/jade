@@ -113,7 +113,7 @@ impl User {
     }
 }
 
-fn normalize_username(raw: &str) -> Result<String, ValidationIssue> {
+pub(crate) fn normalize_username(raw: &str) -> Result<String, ValidationIssue> {
     let normalized = raw.trim().to_ascii_lowercase();
     let bytes = normalized.as_bytes();
     let valid = (3..=32).contains(&bytes.len())

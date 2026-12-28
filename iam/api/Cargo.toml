@@ -23,6 +23,8 @@ iam-core.workspace = true
 iam-database.workspace = true
 argon2.workspace = true
 secrecy.workspace = true
+jsonwebtoken.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

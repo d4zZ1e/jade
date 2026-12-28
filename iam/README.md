@@ -1,8 +1,8 @@
 # IAM API Server — Phase 01
 
-Rust stable edition 2024 模块化单体工程。业务集中于 api/src，crates 仅提供基础设施与 CLI。当前已实现全局用户管理与独立凭据存储（`/api/v1/users` 系列平台接口），不包含登录、会话、Token 或自助改密；受信任认证适配器尚未接入，生产路由组合 `DenyAll`，所有受保护接口默认拒绝，测试通过 `build_router_with_security` 注入安全后端验证权限矩阵。Phase 01 基础设施验收见 openspec/changes/archive/2026-12-28-phase-01-iam-foundation/tasks.md，用户与凭据变更见 openspec/changes/user-credential-management/tasks.md，未勾选项不代表已验证。
+Rust stable edition 2024 模块化单体工程。业务集中于 api/src，crates 仅提供基础设施与 CLI。当前已实现账号密码登录、JWT Access/Refresh Token 签发与刷新、Bearer Access Token 验证、全局用户管理与独立凭据存储。登录和刷新是 Public 接口，Access Token 用于受保护路由；生产 `JwtSecurityBackend` 只建立普通 Authenticated 用户，Platform、Tenant 与 Internal 权限仍由独立授权决定，因此当前用户/凭据平台接口不会仅因登录自动开放。Token 为无状态设计，不提供登出、Refresh Token 轮换、服务端撤销或分布式限流。Phase 01 基础设施验收见 openspec/changes/archive/2026-12-28-phase-01-iam-foundation/tasks.md，用户与凭据变更见 openspec/changes/user-credential-management/tasks.md，认证实现见 openspec/changes/identity-authentication/tasks.md，未勾选项不代表已验证。
 
-用户模型、服务接口与审计边界见 [用户模型与平台管理](docs/users.md)；凭据存储、密码验证器与生命周期见 [凭据管理](docs/credentials.md)；模块边界与扁平布局理由见 [工程边界](docs/architecture.md)。
+用户模型、服务接口与审计边界见 [用户模型与平台管理](docs/users.md)；凭据存储、密码验证器与生命周期见 [凭据管理](docs/credentials.md)；登录、刷新、Bearer 与 Token 边界见 [身份认证](docs/authentication.md)；密钥注入见 [配置与命令](docs/configuration.md)；HTTP 策略与限流见 [HTTP 安全机制](docs/http-security.md)；模块边界与扁平布局理由见 [工程边界](docs/architecture.md)。
 
 ## 开发
 
@@ -19,6 +19,15 @@ curl --fail http://127.0.0.1:8080/health/ready
 ```
 
 worker 1 仅是本机显式分配示例，多实例不得复制。Snowflake 算法使用 flakemint 库；当前仅支持单实例，由部署保证 worker 唯一；不使用数据库锁、续租或持久化发号状态。重启前需确认旧进程退出且时钟晚于最后发号时间，不保证跨重启时钟回拨安全，详见 [Snowflake 部署约定](docs/snowflake.md)。健康探针独立于发号。数据库默认不暴露宿主端口，API 只监听 loopback。Compose 为开发环境；生产必须提供 HTTPS/可信代理、verify_full 数据库 TLS、独立账号及唯一 worker。
+
+`scripts/dev-env.py` 同时生成仅本机使用、权限为 0600 的 `APP_AUTH__JWT_SECRET`。登录请求与刷新示例见 [身份认证](docs/authentication.md)；`auth.jwt_secret` 必须至少 32 字节，`serve` 与 `config check` 在连接数据库或监听前拒绝缺失或过短值：
+
+```sh
+APP_DATABASE__URL='postgres://unused@127.0.0.1:1/offline' \
+APP_SNOWFLAKE__WORKER_ID=1 \
+APP_AUTH__JWT_SECRET="$(openssl rand -hex 32)" \
+cargo run -p iam-cli -- config check
+```
 
 ## 命令
 

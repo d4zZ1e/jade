@@ -1,5 +1,5 @@
 use super::{
-    domain::{NewUser, User, UserChanges, UserFilter, UserStatus},
+    domain::{NewUser, User, UserChanges, UserFilter, UserStatus, normalize_username},
     error::UserError,
     repository,
 };
@@ -131,6 +131,20 @@ impl UserService {
         repository::find_by_id(&mut connection, id)
             .await?
             .ok_or(UserError::NotFound)
+    }
+
+    pub(crate) fn normalize_authentication_username(raw: &str) -> Result<String, UserError> {
+        normalize_username(raw).map_err(UserError::from)
+    }
+
+    pub(crate) async fn find_by_normalized_username(
+        &self,
+        username: &str,
+    ) -> Result<Option<User>, UserError> {
+        let mut connection = self.pool.acquire().await.map_err(|_| UserError::Internal)?;
+        repository::find_by_username(&mut connection, username)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn list(
@@ -346,5 +360,73 @@ impl UserService {
             created_at: Utc::now(),
         };
         let _ = self.audit.record_failure(&event).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AuditService;
+    use iam_core::RequestId;
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn normalized_lookup_finds_active_disabled_and_missing_users(pool: PgPool) {
+        let ids = Arc::new(SnowflakeGenerator::new(61).unwrap());
+        let audit = AuditService::new(pool.clone());
+        let service = UserService::new(pool, ids.clone(), audit);
+        let actor = AuditActor {
+            request_id: RequestId::now_v7(),
+            actor_id: ids.next_id().unwrap(),
+        };
+        let created = service
+            .create(
+                NewUser {
+                    username: " Alice.Authentication ".into(),
+                    email: "alice.authentication@example.com".into(),
+                    display_name: None,
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let normalized =
+            UserService::normalize_authentication_username("  ALICE.AUTHENTICATION ").unwrap();
+        assert_eq!(normalized, "alice.authentication");
+        assert_eq!(
+            service
+                .find_by_normalized_username(&normalized)
+                .await
+                .unwrap()
+                .unwrap(),
+            created
+        );
+        let disabled = service
+            .update(
+                created.id,
+                UserChanges {
+                    status: Some(UserStatus::Disabled),
+                    ..Default::default()
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        assert_eq!(disabled.status, UserStatus::Disabled);
+        assert_eq!(
+            service
+                .find_by_normalized_username(&normalized)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            UserStatus::Disabled
+        );
+        assert!(
+            service
+                .find_by_normalized_username("nobody.here")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

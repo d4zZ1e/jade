@@ -4,6 +4,7 @@ use figment::{
     Figment,
     providers::{Env, Format, Serialized, Toml},
 };
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, path::Path};
 
@@ -15,6 +16,14 @@ pub struct AppConfig {
     pub snowflake: SnowflakeConfig,
     pub log: LogConfig,
     pub http: HttpConfig,
+    pub auth: AuthConfig,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthConfig {
+    #[serde(skip_serializing)]
+    pub jwt_secret: Option<SecretString>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -201,6 +210,16 @@ impl AppConfig {
         if self.snowflake.worker_id.is_some_and(|w| w > 1023) {
             return Err(invalid("snowflake.worker_id"));
         }
+        if matches!(purpose, Purpose::Serve | Purpose::Check) {
+            let valid_secret = self
+                .auth
+                .jwt_secret
+                .as_ref()
+                .is_some_and(|secret| secret.expose_secret().len() >= 32);
+            if !valid_secret {
+                return Err(invalid("auth.jwt_secret"));
+            }
+        }
         if !["json", "pretty"].contains(&self.log.format.as_str()) || self.log.level.is_empty() {
             return Err(invalid("log"));
         }
@@ -253,12 +272,16 @@ mod tests {
     #[test]
     fn priority_and_nested_environment() {
         figment::Jail::expect_with(|jail| {
-            jail.create_file("default.toml", "[database]\nurl='postgres://unused'\nmax_connections=20\n[snowflake]\nworker_id=1\n[server]\nport=8000")?;
+            jail.create_file("default.toml", "[database]\nurl='postgres://unused'\nmax_connections=20\n[snowflake]\nworker_id=1\n[server]\nport=8000\n[auth]\njwt_secret='file-secret-0123456789abcdef0123456789'")?;
             jail.create_file(
                 "development.toml",
                 "[database]\nmax_connections=30\n[server]\nport=8001",
             )?;
             jail.set_env("APP_DATABASE__MAX_CONNECTIONS", 40);
+            jail.set_env(
+                "APP_AUTH__JWT_SECRET",
+                "environment-secret-0123456789abcdef0123",
+            );
             let c = load(
                 Path::new("."),
                 "development",
@@ -268,6 +291,10 @@ mod tests {
             .unwrap();
             assert_eq!(c.database.max_connections, 40);
             assert_eq!(c.server.port, 8001);
+            assert_eq!(
+                c.auth.jwt_secret.as_ref().unwrap().expose_secret(),
+                "environment-secret-0123456789abcdef0123"
+            );
             let c = load(
                 Path::new("."),
                 "development",
@@ -297,6 +324,9 @@ mod tests {
         c.snowflake.worker_id = Some(1024);
         assert!(c.validate("development", Purpose::Serve).is_err());
         c.snowflake.worker_id = Some(2);
+        c.auth.jwt_secret = Some(SecretString::from(
+            "0123456789abcdef0123456789abcdef".to_owned(),
+        ));
         c.database.min_connections = 26;
         assert!(c.validate("development", Purpose::Serve).is_err());
         c.database.min_connections = 0;
@@ -334,6 +364,9 @@ mod tests {
         let mut c = AppConfig::default();
         c.database.url = Some("postgres://offline".into());
         c.snowflake.worker_id = Some(1);
+        c.auth.jwt_secret = Some(SecretString::from(
+            "0123456789abcdef0123456789abcdef".to_owned(),
+        ));
         assert!(c.validate("development", Purpose::Serve).is_ok());
         c.server.port = 0;
         assert!(c.validate("development", Purpose::Serve).is_err());
@@ -358,6 +391,33 @@ mod tests {
         assert!(c.validate("production", Purpose::Serve).is_ok());
         c.log.format = "pretty".into();
         assert!(c.validate("production", Purpose::Serve).is_err());
+    }
+    #[test]
+    fn jwt_secret_is_required_for_serving_and_redacted() {
+        let mut c = AppConfig::default();
+        c.database.url = Some("postgres://offline".into());
+        c.snowflake.worker_id = Some(1);
+        assert_eq!(
+            c.validate("development", Purpose::Check).unwrap_err().field,
+            "auth.jwt_secret"
+        );
+        assert_eq!(
+            c.validate("development", Purpose::Serve).unwrap_err().field,
+            "auth.jwt_secret"
+        );
+        assert!(c.validate("development", Purpose::Migrate).is_ok());
+        c.auth.jwt_secret = Some(SecretString::from("short".to_owned()));
+        assert_eq!(
+            c.validate("development", Purpose::Check).unwrap_err().field,
+            "auth.jwt_secret"
+        );
+        let sentinel = "sentinel-0123456789abcdef0123456789abcdef";
+        c.auth.jwt_secret = Some(SecretString::from(sentinel.to_owned()));
+        assert!(c.validate("development", Purpose::Check).is_ok());
+        let debug = format!("{:?}", c.auth.jwt_secret);
+        let serialized = serde_json::to_string(&c.auth).unwrap();
+        assert!(!debug.contains(sentinel));
+        assert!(!serialized.contains(sentinel));
     }
     #[test]
     fn required_files_are_not_optional() {

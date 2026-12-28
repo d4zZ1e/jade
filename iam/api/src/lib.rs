@@ -18,6 +18,7 @@ pub use router::{build_router, build_router_with_security};
 pub use state::{AppState, Services};
 
 pub use audit::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService, FailureReason};
+pub use auth::AuthError;
 pub use credential::{
     CredentialError, CredentialMetadata, CredentialService, CredentialType, PASSWORD_MAX_BYTES,
     PASSWORD_MIN_BYTES,

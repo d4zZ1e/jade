@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use iam_api::{AuditActor, CredentialError, NewUser, Services};
+use iam_api::{AuditActor, CredentialError, NewUser};
 use iam_core::{DenyAll, RequestId, RoutePolicy, Security, SnowflakeGenerator};
 use iam_database::PgPool;
 use iam_http::{HttpOptions, PolicyRouter, policy_route, protect};
@@ -35,7 +35,7 @@ fn secret(value: &str) -> SecretString {
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn credential_lifecycle_hashing_rotation_revocation_and_missing(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(13).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
     let credentials = services.credential.clone();
     let user = users
@@ -181,7 +181,7 @@ async fn credential_lifecycle_hashing_rotation_revocation_and_missing(pool: PgPo
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn concurrent_set_serializes_and_audit_failure_rolls_back(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(14).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
     let credentials = services.credential.clone();
     let first_user = users
@@ -407,7 +407,7 @@ impl io::Write for Capture {
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn unique_sensitive_sentinel_never_escapes_success_invalid_conflict_or_panic(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(15).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
     let credentials = services.credential.clone();
     let sentinel = "UNIQUE-CREDENTIAL-SENTINEL-77F2";

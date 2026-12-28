@@ -1,2 +1,5 @@
 [log]
 format = "pretty"
+
+# Inject APP_AUTH__JWT_SECRET for serve/config check; local development has no
+# committed signing secret.

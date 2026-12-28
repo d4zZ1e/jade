@@ -1,5 +1,6 @@
 use iam_core::SnowflakeGenerator;
 use iam_database::PgPool;
+use secrecy::SecretString;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -14,18 +15,31 @@ pub struct Services {
     pub user: crate::UserService,
     pub credential: crate::CredentialService,
     pub ids: Arc<SnowflakeGenerator>,
+    pub(crate) auth: crate::auth::AuthService,
     ready: AtomicBool,
 }
 impl Services {
-    pub fn new(pool: PgPool, ids: Arc<SnowflakeGenerator>) -> Self {
+    pub fn new(
+        pool: PgPool,
+        ids: Arc<SnowflakeGenerator>,
+        jwt_secret: SecretString,
+        rate_limit_capacity: usize,
+    ) -> Self {
         let audit = crate::AuditService::new(pool.clone());
         let user = crate::UserService::new(pool.clone(), ids.clone(), audit.clone());
         let credential =
             crate::CredentialService::new(pool.clone(), ids.clone(), audit.clone(), user.clone());
+        let auth = crate::auth::AuthService::new(
+            jwt_secret,
+            rate_limit_capacity,
+            user.clone(),
+            credential.clone(),
+        );
         Self {
             audit,
             user,
             credential,
+            auth,
             pool,
             ids,
             ready: AtomicBool::new(false),

@@ -69,6 +69,22 @@ pub(super) async fn find_by_id(
     row.map(UserRow::into_domain).transpose()
 }
 
+pub(super) async fn find_by_username(
+    connection: &mut PgConnection,
+    username: &str,
+) -> Result<Option<User>, RepositoryError> {
+    let row = sqlx::query_as!(
+        UserRow,
+        r#"SELECT id, username, email, display_name, status, created_at, updated_at
+           FROM users WHERE username = $1"#,
+        username
+    )
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| RepositoryError::Db(error.into()))?;
+    row.map(UserRow::into_domain).transpose()
+}
+
 pub(super) async fn lock_by_id(
     connection: &mut PgConnection,
     id: SnowflakeId,

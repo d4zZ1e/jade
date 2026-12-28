@@ -107,3 +107,22 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 新增迁移 `202612280004_request_id_uuid`：`audit_events.request_id` 从 `BIGINT NOT NULL CHECK (request_id > 0)` 改为 `UUID NOT NULL`；已有 BIGINT 值按固定命名空间 `iam:legacy-request-id:<十进制值>` 的 UUIDv5 形状确定性映射，保留同一旧请求的事件分组但不等于原数字，运行时新写入均为 UUID v7。down 仅为结构兼容，按 UUID 文本哈希回填正 BIGINT，无法还原原 Snowflake 值（配合 `--steps 2` 回退 003 与 004 时仍为破坏性操作，见 docs/database.md）。
 
 实际通过：`cargo fmt --all --check`、`SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`SQLX_OFFLINE=true cargo build --workspace --locked`、`DATABASE_URL=... SQLX_OFFLINE=true cargo test --workspace --locked`（82 个测试通过，0 失败：新增 `iam-core` RequestId 单元测试、`iam-database` 迁移 004 旧值映射/回退与约束测试、OpenAPI UUID v7 契约断言，HTTP 并发请求 ID 唯一性校验改为 UUID v7）、刷新后的 `cargo sqlx prepare --workspace --check`、`python -m openapi_spec_validator api/openapi.yaml`（OK）。测试使用 `sh scripts/test-db.sh start` 创建的临时容器并迁移至 004，结束后以 `sh scripts/test-db.sh stop` 清理临时容器与匿名卷。
+
+## 身份认证复验（2026-12-28，当前实现）
+
+变更 `identity-authentication` 在 `api/src/auth/` 以模块化单体扁平布局实现账号密码登录与 JWT Access/Refresh Token 签发；使用 `jsonwebtoken` 9.3.1（固定 HS256），不手写 JWT、HMAC、Base64URL、签名比较或过期判断。Access Token 有效期 86400 秒、Refresh Token 1296000 秒；`APP_AUTH__JWT_SECRET` 由 `AuthConfig` 配置且至少 32 字节，仓库不含可用 secret，错误与日志脱敏。登录复用 `UserService` 规范化查询与 `CredentialService` 的 Argon2 验证（未知、停用、缺凭据走固定 dummy PHC，阻塞验证保留在 `spawn_blocking`），并实施账号 10 次/分钟、可信 IP 30 次/分钟固定窗口限流，429 带 `Retry-After`。
+
+生产 `build_router` 装配 `JwtSecurityBackend`：仅验证 Access Token，失败在 Handler 前返回 401 与 `WWW-Authenticate: Bearer`；成功只产生普通 Authenticated 主体，Platform/Tenant/Internal 无独立授权仍为 403。Refresh 只接受 Refresh Token 并确认用户仍为 active 后签发新的 Access Token；原 Refresh Token 可重复使用至 15 天到期，不轮换。Token 为无状态、不可撤销、无登出，本次未新增迁移、Token 表或会话表。契约与边界见 `docs/authentication.md` 与 `api/openapi.yaml`。
+
+测试数据库为 `sh scripts/test-db.sh start` 创建的临时容器 `iam-phase01-test-db`（无持久卷、仅 loopback 55439），已应用 `202612280001`～`202612280004` 四个迁移，不涉及生产数据。实际通过：
+
+- `cargo fmt --all --check`
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+- `SQLX_OFFLINE=true cargo build --workspace --locked`
+- `DATABASE_URL=... SQLX_OFFLINE=true cargo test --workspace --locked`：108 个测试全部通过（0 失败、0 忽略），含真实 PostgreSQL 测试。新增 `api/tests/auth.rs` 7 项登录/刷新/限流/脱敏集成测试；`api/tests/openapi.rs` 扩展为 6 项；`api/src` 单元测试 26 项覆盖声明 TTL、签发/验证、错误映射与限流；CLI `tests/process.rs` 6 项含短 secret 配置与启动前失败且无泄露。
+- `cargo sqlx prepare --workspace --check`：通过（`.sqlx` 与查询一致）
+- `APP_DATABASE__URL=... SQLX_OFFLINE=true cargo run -p iam-cli --locked -- migrate status`：4 个迁移全部 `applied`
+- `python -m openapi_spec_validator api/openapi.yaml`：OK（独立虚拟环境，openapi-spec-validator 0.9.0）
+- `make check`（fmt-check、clippy、test、build、sqlx-check、openapi）：退出码 0
+
+收尾：`sh scripts/test-db.sh stop` 清理临时测试数据库容器与匿名卷。

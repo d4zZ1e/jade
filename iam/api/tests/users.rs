@@ -1,6 +1,6 @@
 mod common;
 
-use iam_api::{AuditActor, NewUser, Services, UserChanges, UserError, UserFilter, UserStatus};
+use iam_api::{AuditActor, NewUser, UserChanges, UserError, UserFilter, UserStatus};
 use iam_core::{RequestId, SnowflakeGenerator};
 use iam_database::PgPool;
 use iam_http::PageRequest;
@@ -26,7 +26,7 @@ fn actor(ids: &SnowflakeGenerator) -> AuditActor {
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(11).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
     let alice = users
         .create(
@@ -302,7 +302,7 @@ async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn audit_failure_rolls_back_user_writes_and_persists_failed_audit(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(12).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
     let baseline = users
         .create(

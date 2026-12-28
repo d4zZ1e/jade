@@ -27,7 +27,7 @@
 
 创建、更新和启停成功后，用户 SQL 与 `AuditService::record_success` 复用同一 `PgConnection`/事务并一起提交；审计失败必须回滚业务变更。失败操作在回滚后通过独立事务写入失败审计，失败原因仅使用固定白名单枚举。审计 payload 只保留 `status` 等白名单标量，以及事件自身的 `resource_id`/动作，不写入 username、email、display_name 或任何凭据。
 
-可信操作者信息由 Handler 从中间件构造的已验证 `RequestContext` 提取；DTO、查询参数或客户端 Header 不能创建主体。生产路由继续绑定 `DenyAll`，认证尚未实现前不会开放用户管理。
+可信操作者信息由 Handler 从中间件构造的已验证 `RequestContext` 提取；DTO、查询参数或客户端 Header 不能创建主体。生产 `build_router` 通过 `JwtSecurityBackend` 验证 Access Token，但用户管理路由仍要求 `Platform` 资格和具体权限；仅持登录 Access Token 返回 403，详见 [身份认证](authentication.md) 与 [HTTP 安全机制](http-security.md)。
 
 ## HTTP 边界
 

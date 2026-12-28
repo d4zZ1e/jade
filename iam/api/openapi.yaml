@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "IAM API Server — User Credentials",
+    "title": "IAM API Server — Authentication, Users and Credentials",
     "version": "0.1.0",
-    "description": "提供健康端点以及受 Platform 策略保护的用户和凭据管理端点。用户资料与凭据独立存储；密码只写，响应只返回凭据元数据。生产安全后端当前固定为 DenyAll，认证实现前新路由默认拒绝。健康探针之外统一使用 Snowflake 请求 ID、成功 envelope 与 Problem Details，破坏性变更升级 API 版本。"
+    "description": "提供健康端点、账号密码登录与 JWT 刷新、Bearer Access Token 验证，以及受 Platform 策略保护的用户和凭据管理端点。用户资料与凭据独立存储；密码只写，响应只返回凭据元数据。生产安全后端验证固定 HS256 Access Token 并只建立普通 Authenticated 主体；Platform、Tenant 与 Internal 权限仍需独立授权。健康探针之外统一使用 UUID v7 请求 ID、成功 envelope 与 Problem Details，破坏性变更升级 API 版本。"
   },
   "paths": {
     "/health/live": {
@@ -88,6 +88,118 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "auth_login",
+        "summary": "账号密码登录并签发 JWT",
+        "security": [],
+        "x-route-policy": "Public",
+        "description": "按既有用户规则规范化 username 并验证 active 用户的独立密码凭据。字段缺失、未知或 JSON 格式错误返回 400；未知账号、停用账号、缺失凭据、错误密码或邮箱代替 username 统一返回 401 AUTH.INVALID_CREDENTIALS，不返回 422 凭据规则提示。不读取 Cookie 或 query Token。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功，返回 Access Token 与 Refresh Token",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidCredentials"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "auth_refresh",
+        "summary": "使用 Refresh Token 换取新的 Access Token",
+        "security": [],
+        "x-route-policy": "Public",
+        "description": "只接受 refresh_token。Refresh Token 必须签名有效、用途和受众为 refresh 且对应用户仍为 active；原 Refresh Token 不消费、不轮换，可重复使用直到 15 天到期。不读取 Cookie 或 query Token。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "刷新成功，只返回新的 Access Token",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidRefreshToken"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -470,6 +582,137 @@
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
         "description": "服务端生成的 RFC 9562 UUID v7 请求关联标识，规范小写；同时作为 x-request-id 响应头返回，客户端提供的值被忽略。"
       },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "服务按用户创建规则 trim 并转 ASCII 小写；不存在、停用或使用 email 登录统一返回 401，不提前泄露账号状态。"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "只写密码。登录不返回 422 长度提示；缺失或错误凭据统一返回 401，响应、日志和审计不回显。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "token_type",
+          "access_token",
+          "expires_in",
+          "refresh_token",
+          "refresh_expires_in"
+        ],
+        "properties": {
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string",
+            "description": "86400 秒有效的 HS256 Access JWT，仅用于 Authorization: Bearer。"
+          },
+          "expires_in": {
+            "type": "integer",
+            "enum": [
+              86400
+            ]
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "1296000 秒有效的 HS256 Refresh JWT，仅用于 /api/v1/auth/refresh。"
+          },
+          "refresh_expires_in": {
+            "type": "integer",
+            "enum": [
+              1296000
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LoginSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LoginResponse"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "只写 Refresh JWT；Access Token、过期、篡改、未知或停用用户统一返回 401 AUTH.INVALID_REFRESH_TOKEN。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RefreshResponse": {
+        "type": "object",
+        "required": [
+          "token_type",
+          "access_token",
+          "expires_in"
+        ],
+        "properties": {
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string",
+            "description": "新的 86400 秒 Access JWT；Refresh Token 不返回也不轮换。"
+          },
+          "expires_in": {
+            "type": "integer",
+            "enum": [
+              86400
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RefreshSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RefreshResponse"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
       "FieldError": {
         "type": "object",
         "required": [
@@ -841,7 +1084,76 @@
         }
       },
       "Unauthorized": {
-        "description": "缺少有效身份认证",
+        "description": "缺少有效身份认证，Problem.code 为 AUTH.AUTHENTICATION_REQUIRED",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "InvalidCredentials": {
+        "description": "账号密码登录失败，Problem.code 为 AUTH.INVALID_CREDENTIALS；不区分未知、停用、缺失凭据或错误凭据",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "InvalidRefreshToken": {
+        "description": "Refresh Token 不可用，Problem.code 为 AUTH.INVALID_REFRESH_TOKEN；不区分内部失败原因",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "登录专用账号/IP 限流或 HTTP IP 限流拒绝，Problem.code 为 COMMON.RATE_LIMITED",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          }
+        },
         "content": {
           "application/problem+json": {
             "schema": {
@@ -892,6 +1204,16 @@
       },
       "Internal": {
         "description": "内部错误，不回显 SQL、约束、密码或验证器",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "认证依赖暂不可用，Problem.code 为 COMMON.UNAVAILABLE，不回显内部失败原因",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -954,7 +1276,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "由认证中间件验证，再建立 Platform 主体并校验权限；客户端 Header 不能替代已验证主体。生产默认拒绝。"
+        "description": "提交登录签发的 HS256 Access Token，由认证中间件验证签名、issuer、Access 受众、过期时间与 token_type: access。成功只建立普通 Authenticated 主体；Platform、Tenant 与 Internal 仍须独立授权。Refresh Token、Cookie 或 query Token 不被接受。"
       }
     }
   }

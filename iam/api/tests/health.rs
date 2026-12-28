@@ -1,8 +1,10 @@
+mod common;
+
 use axum::{
     body::{Body, to_bytes},
     http::Request,
 };
-use iam_api::{AppState, Services, build_router};
+use iam_api::{AppState, build_router};
 use iam_core::SnowflakeGenerator;
 use iam_database::PgPoolOptions;
 use iam_http::HttpOptions;
@@ -14,7 +16,7 @@ async fn assembly_and_health_do_not_require_network() {
         .connect_lazy("postgres://unused@127.0.0.1:1/offline")
         .unwrap();
     let ids = Arc::new(SnowflakeGenerator::new(12).unwrap());
-    let services = Arc::new(Services::new(pool.clone(), ids.clone()));
+    let services = common::services(pool.clone(), ids.clone());
     let app = build_router(
         AppState {
             services: services.clone(),

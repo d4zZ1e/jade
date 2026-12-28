@@ -24,11 +24,12 @@
 - `get_password_metadata(user_id) -> Result<CredentialMetadata, CredentialError>`
 - `set_password(user_id, SecretString, AuditActor) -> Result<(CredentialMetadata, bool), CredentialError>`：第二项表示创建（`true`）或轮换（`false`）。
 - `revoke_password(user_id, AuditActor) -> Result<(), CredentialError>`
-- `verify_password(user_id, SecretString) -> Result<Option<bool>, CredentialError>`：仅供认证模块内部验证，`None` 表示无凭据，不注册 HTTP 路由。
+- `verify_password(user_id, SecretString) -> Result<Option<bool>, CredentialError>`：凭据验证入口，`None` 表示无凭据，不注册 HTTP 路由。
+- `verify_login_password(eligible_user_id, SecretString) -> Result<bool, CredentialError>`：仅 crate 内认证服务使用；eligible 用户验证真实 Argon2 PHC，未知、停用或缺凭据路径验证固定 dummy PHC，再在 `spawn_blocking` 返回结果，避免通过响应或主要计算成本区分账号状态。
 
 设置流程先在事务外完成长度校验和哈希，再开启事务并通过公开接口 `UserService::lock_existing` 锁定用户行；同一用户的并发设置因此串行化，`UNIQUE(user_id, credential_type)` 是数据库最终防线。存在记录时原地轮换并保留 id，不存在时生成新 Snowflake id 插入。凭据写入与成功审计共享同一 SQLx 连接/事务；任一步失败全部回滚，随后以独立事务写入失败审计。审计只保留动作、资源 id、用户 id 的 `code` 标量与 `created`/`rotated`/`revoked`/`failed` 等 status，不包含明文字段或验证器。
 
-撤销在事务中删除凭据行并写入成功审计；用户不存在或凭据不存在均返回 `CREDENTIAL.NOT_FOUND`。停用用户不会删除或修改凭据；用户无硬删除，清理凭据只能通过显式撤销。当前不包含登录、会话、Token、自助改密或找回流程。
+撤销在事务中删除凭据行并写入成功审计；用户不存在或凭据不存在均返回 `CREDENTIAL.NOT_FOUND`。停用用户不会删除或修改凭据；用户无硬删除，清理凭据只能通过显式撤销。凭据模块自身不实现登录、会话、Token、自助改密或找回流程；账号密码登录由 `api/src/auth/` 编排并复用上述内部验证入口，凭据哈希不出现在登录响应、日志或错误中。完整流程与无状态 Token 边界见 [身份认证](authentication.md)。
 
 ## HTTP 与权限
 
@@ -38,6 +39,6 @@
 - `PUT`：创建返回 201，轮换返回 200，要求 `Platform` + `platform.credentials.write`。
 - `DELETE`：成功返回 204 空 body，要求 `Platform` + `platform.credentials.write`。
 
-请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产安全后端保持 `DenyAll`，新端点暂不可由外网使用。
+请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，但这些凭据管理路由仍声明 `Platform` 并要求对应权限；仅持登录 Access Token 仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
 
 实现位于 `api/src/credential/`，真实 PostgreSQL 与敏感哨兵测试位于 `api/tests/credentials.rs`、`api/tests/http_api.rs`。

@@ -12,6 +12,7 @@ use iam_core::{
 };
 use iam_database::PgPool;
 use iam_http::HttpOptions;
+use secrecy::SecretString;
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -22,6 +23,7 @@ use tower::ServiceExt;
 pub const PLATFORM_TOKEN: &str = "TEST-PLATFORM-TOKEN";
 pub const TENANT_TOKEN: &str = "TEST-TENANT-TOKEN";
 pub const CREDENTIAL_SEGMENT: &str = "credentials/password";
+pub const TEST_JWT_SECRET: &str = "unit-test-only-jwt-secret-7f58c83ae0d34f0fa1a834aa4e625035";
 
 #[derive(Clone, Copy)]
 enum TokenKind {
@@ -96,24 +98,56 @@ pub fn ids() -> Arc<SnowflakeGenerator> {
 
 pub fn state(pool: PgPool, ids: Arc<SnowflakeGenerator>) -> AppState {
     AppState {
-        services: Arc::new(Services::new(pool, ids)),
+        services: services(pool, ids),
     }
 }
 
+pub fn services(pool: PgPool, ids: Arc<SnowflakeGenerator>) -> Arc<Services> {
+    Arc::new(Services::new(
+        pool,
+        ids,
+        SecretString::from(TEST_JWT_SECRET.to_owned()),
+        10_000,
+    ))
+}
+
 pub fn platform_harness(pool: PgPool, ids: Arc<SnowflakeGenerator>, allowed: &[&str]) -> Harness {
-    harness(TestBackend::new(TokenKind::Platform, allowed), pool, ids)
+    platform_harness_with_options(pool, ids, allowed, HttpOptions::default())
+}
+
+pub fn platform_harness_with_options(
+    pool: PgPool,
+    ids: Arc<SnowflakeGenerator>,
+    allowed: &[&str],
+    options: HttpOptions,
+) -> Harness {
+    harness(
+        TestBackend::new(TokenKind::Platform, allowed),
+        pool,
+        ids,
+        options,
+    )
 }
 
 pub fn tenant_harness(pool: PgPool, ids: Arc<SnowflakeGenerator>, allowed: &[&str]) -> Harness {
-    harness(TestBackend::new(TokenKind::Tenant, allowed), pool, ids)
+    harness(
+        TestBackend::new(TokenKind::Tenant, allowed),
+        pool,
+        ids,
+        HttpOptions::default(),
+    )
 }
 
-fn harness(backend: TestBackend, pool: PgPool, ids: Arc<SnowflakeGenerator>) -> Harness {
+fn harness(
+    backend: TestBackend,
+    pool: PgPool,
+    ids: Arc<SnowflakeGenerator>,
+    options: HttpOptions,
+) -> Harness {
     let authorized = backend.authorized.clone();
     let security = Arc::new(Security::new(backend));
     let state = state(pool, ids);
-    let router =
-        build_router_with_security(state.clone(), HttpOptions::default(), security).unwrap();
+    let router = build_router_with_security(state.clone(), options, security).unwrap();
     Harness {
         state,
         router,

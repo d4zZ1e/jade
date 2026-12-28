@@ -11,6 +11,8 @@ use secrecy::SecretString;
 use serde_json::json;
 use std::sync::Arc;
 
+const LOGIN_DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$ZHVtbXktYXV0aC1zYWx0LTE2$F3jRrLeYGtu9l/Fu47Z7NtCb647xyycte8QErSbymjo";
+
 #[derive(Clone)]
 pub struct CredentialService {
     pool: PgPool,
@@ -352,6 +354,29 @@ impl CredentialService {
             .map_err(Into::into)
     }
 
+    pub(crate) async fn verify_login_password(
+        &self,
+        eligible_user_id: Option<SnowflakeId>,
+        secret: SecretString,
+    ) -> Result<bool, CredentialError> {
+        let credential_hash = if let Some(user_id) = eligible_user_id {
+            let mut connection = self
+                .pool
+                .acquire()
+                .await
+                .map_err(|_| CredentialError::Internal)?;
+            repository::find_by_user_and_type(&mut connection, user_id, CredentialType::Password)
+                .await?
+                .map(|credential| credential.credential_hash)
+        } else {
+            None
+        };
+        let has_credential = credential_hash.is_some();
+        let verifier = credential_hash.unwrap_or_else(|| LOGIN_DUMMY_PASSWORD_HASH.to_owned());
+        let matched = repository::verify_password(verifier, secret).await?;
+        Ok(has_credential && matched)
+    }
+
     fn next_id(&self) -> Result<SnowflakeId, CredentialError> {
         self.ids.next_id().map_err(|_| CredentialError::Internal)
     }
@@ -415,5 +440,75 @@ impl CredentialService {
             created_at: Utc::now(),
         };
         let _ = self.audit.record_failure(&event).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{NewUser, UserService};
+    use iam_core::{RequestId, SnowflakeGenerator};
+
+    fn actor(ids: &SnowflakeGenerator) -> AuditActor {
+        AuditActor {
+            request_id: RequestId::now_v7(),
+            actor_id: ids.next_id().unwrap(),
+        }
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn login_verification_uses_real_or_dummy_hash(pool: PgPool) {
+        let ids = Arc::new(SnowflakeGenerator::new(62).unwrap());
+        let audit = AuditService::new(pool.clone());
+        let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
+        let credentials = CredentialService::new(pool.clone(), ids.clone(), audit, users.clone());
+        let password = "login-verifier-password";
+        let user = users
+            .create(
+                NewUser {
+                    username: "login.verifier".into(),
+                    email: "login.verifier@example.com".into(),
+                    display_name: None,
+                },
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+
+        assert!(
+            !credentials
+                .verify_login_password(Some(user.id), SecretString::from(password.to_owned()),)
+                .await
+                .unwrap()
+        );
+        credentials
+            .set_password(
+                user.id,
+                SecretString::from(password.to_owned()),
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        assert!(
+            credentials
+                .verify_login_password(Some(user.id), SecretString::from(password.to_owned()),)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !credentials
+                .verify_login_password(
+                    Some(user.id),
+                    SecretString::from("wrong-login-password".to_owned()),
+                )
+                .await
+                .unwrap()
+        );
+        assert!(
+            !credentials
+                .verify_login_password(None, SecretString::from(password.to_owned()),)
+                .await
+                .unwrap()
+        );
     }
 }

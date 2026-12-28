@@ -128,7 +128,17 @@ async fn serve(config: &iam_config::AppConfig, pool: iam_database::PgPool) -> Re
         iam_core::SnowflakeGenerator::new(config.snowflake.worker_id.ok_or("missing worker")?)
             .map_err(|e| e.to_string())?,
     );
-    let services = Arc::new(iam_api::Services::new(pool.clone(), ids));
+    let jwt_secret = config
+        .auth
+        .jwt_secret
+        .clone()
+        .ok_or("missing auth.jwt_secret")?;
+    let services = Arc::new(iam_api::Services::new(
+        pool.clone(),
+        ids,
+        jwt_secret,
+        config.http.rate_limit_capacity,
+    ));
     let http = &config.http;
     let router = iam_api::build_router(
         iam_api::AppState {

@@ -1,4 +1,7 @@
 use std::process::Command;
+
+const TEST_JWT_SECRET: &str = "test-cli-jwt-secret-20261228-abcdefghijklmnop";
+
 #[test]
 fn help_is_configuration_independent() {
     let result = Command::new(env!("CARGO_BIN_EXE_api-server"))
@@ -16,12 +19,38 @@ fn config_check_is_offline_and_redacted() {
             "postgres://secret:SECRET_SENTINEL@127.0.0.1:1/offline",
         )
         .env("APP_SNOWFLAKE__WORKER_ID", "7")
+        .env("APP_AUTH__JWT_SECRET", TEST_JWT_SECRET)
         .args(["config", "check"])
         .output()
         .unwrap();
     assert!(result.status.success());
     assert!(!String::from_utf8_lossy(&result.stdout).contains("SECRET_SENTINEL"));
     assert!(!String::from_utf8_lossy(&result.stderr).contains("SECRET_SENTINEL"));
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(TEST_JWT_SECRET));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(TEST_JWT_SECRET));
+}
+#[test]
+fn short_jwt_secret_fails_config_and_serve_before_network() {
+    let sentinel = "short-jwt-secret-sentinel";
+    for command in [
+        vec!["config", "check"],
+        vec!["serve", "--host", "127.0.0.1", "--port", "1"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .env("APP_DATABASE__URL", "postgres://unused@127.0.0.1:1/offline")
+            .env("APP_SNOWFLAKE__WORKER_ID", "7")
+            .env("APP_AUTH__JWT_SECRET", sentinel)
+            .args(command)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("auth.jwt_secret"));
+        assert!(!stdout.contains(sentinel));
+        assert!(!stderr.contains(sentinel));
+    }
 }
 #[test]
 fn configuration_failure_is_nonzero() {

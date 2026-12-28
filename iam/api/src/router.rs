@@ -1,11 +1,12 @@
-use crate::state::AppState;
+use crate::{auth::JwtSecurityBackend, state::AppState};
 use axum::Router;
-use iam_core::{DenyAll, Security, SecurityBackend};
+use iam_core::{Security, SecurityBackend};
 use iam_http::{AppError, HttpOptions, PolicyRouter};
 use std::sync::Arc;
 
 pub fn build_router(state: AppState, options: HttpOptions) -> Result<Router, AppError> {
-    build_router_with_security(state, options, Arc::new(Security::new(DenyAll)))
+    let backend = JwtSecurityBackend::new(state.services.auth.clone());
+    build_router_with_security(state, options, Arc::new(Security::new(backend)))
 }
 
 pub fn build_router_with_security<B: SecurityBackend>(
@@ -15,6 +16,7 @@ pub fn build_router_with_security<B: SecurityBackend>(
 ) -> Result<Router, AppError> {
     let https = options.https;
     let business = PolicyRouter::new();
+    let business = crate::auth::routes(business, state.clone(), security.clone());
     let business = crate::user::routes(business, state.clone(), security.clone());
     let business = crate::credential::routes(business, state.clone(), security);
     let business = iam_http::protect(business, options)?;

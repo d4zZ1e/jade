@@ -5,6 +5,9 @@ use std::{
     time::Duration,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const TEST_JWT_SECRET: &str = "lifecycle-cli-jwt-secret-20261228-abcdefghijkl";
+
 struct ChildGuard(Child);
 impl Drop for ChildGuard {
     fn drop(&mut self) {
@@ -42,6 +45,7 @@ async fn serve_health_and_sigterm(pool: PgPool) {
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .env("APP_DATABASE__URL", url.as_str())
             .env("APP_SNOWFLAKE__WORKER_ID", "31")
+            .env("APP_AUTH__JWT_SECRET", TEST_JWT_SECRET)
             .env("APP_LOG__FORMAT", "json")
             .env("APP_SERVER__SHUTDOWN_TIMEOUT_SECS", "2")
             .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
@@ -129,6 +133,7 @@ async fn serve_health_and_sigterm(pool: PgPool) {
     let mut logs = String::new();
     std::io::Read::read_to_string(&mut child.0.stdout.take().unwrap(), &mut logs).unwrap();
     assert!(!logs.contains("SECRET_SENTINEL"));
+    assert!(!logs.contains(TEST_JWT_SECRET));
     let events: Vec<serde_json::Value> = logs
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -164,6 +169,7 @@ async fn serve_on_empty_database_fails_without_ddl_or_listener(pool: PgPool) {
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .env("APP_DATABASE__URL", url.as_str())
             .env("APP_SNOWFLAKE__WORKER_ID", "32")
+            .env("APP_AUTH__JWT_SECRET", TEST_JWT_SECRET)
             .env("APP_LOG__FORMAT", "json")
             .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
             .stdout(Stdio::piped())

@@ -49,6 +49,7 @@ services:
     environment:
       APP_DATABASE__URL: postgres://iam_runtime:${IAM_RUNTIME_PASSWORD}@postgres/iam
       APP_SNOWFLAKE__WORKER_ID: ${APP_SNOWFLAKE__WORKER_ID:?assign a unique worker ID}
+      APP_AUTH__JWT_SECRET: ${APP_AUTH__JWT_SECRET:?set APP_AUTH__JWT_SECRET}
       APP_LOG__FORMAT: json
     ports: [127.0.0.1:8080:8080]
     depends_on:
