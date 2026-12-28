@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode},
     routing::get,
 };
-use iam_core::{DenyAll, RoutePolicy, Security, SnowflakeGenerator};
+use iam_core::{DenyAll, RoutePolicy, Security};
 use iam_http::{HttpOptions, policy_route, protect};
 use serde_json::Value;
 use std::{
@@ -64,7 +64,6 @@ async fn records_one_final_template_event_without_query() {
                 "",
             ),
         ),
-        Arc::new(SnowflakeGenerator::new(8).unwrap()),
         HttpOptions::default(),
     )
     .unwrap();

@@ -4,16 +4,13 @@ use axum::{
     http::{Request, StatusCode},
     routing::{get, post},
 };
-use iam_core::{DenyAll, RequestContext, RoutePolicy, Security, SnowflakeGenerator};
+use iam_core::{DenyAll, RequestContext, RequestId, RoutePolicy, Security};
 use iam_http::{ApiJson, ApiPath, ApiQuery, AppError, HttpOptions, Success, policy_route, protect};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tower::ServiceExt;
 
-fn ids() -> Arc<SnowflakeGenerator> {
-    Arc::new(SnowflakeGenerator::new(8).unwrap())
-}
 async fn payload(response: axum::response::Response) -> Value {
     serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap()
 }
@@ -104,7 +101,7 @@ fn app(options: HttpOptions) -> Router {
                     "test.read",
                 ),
             );
-    protect(router, ids(), options).unwrap()
+    protect(router, options).unwrap()
 }
 #[tokio::test]
 async fn errors_ids_and_headers() {
@@ -144,6 +141,10 @@ async fn errors_ids_and_headers() {
             .unwrap()
             .to_owned();
         assert_ne!(id, "forged");
+        assert_eq!(
+            id.parse::<RequestId>().unwrap().as_uuid().get_version_num(),
+            7
+        );
         if status == 405 {
             assert!(response.headers().contains_key("allow"));
         }
@@ -261,7 +262,7 @@ async fn rate_limit_is_problem_with_retry_after() {
 }
 #[tokio::test]
 async fn response_status_and_patch_contract() {
-    let id = "9007199254740993".parse().unwrap();
+    let id = "0190f5b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b".parse().unwrap();
     let e = AppError::Validation(vec![iam_http::FieldError {
         field: "name".into(),
         code: "REQUIRED".into(),
@@ -280,7 +281,6 @@ async fn response_status_and_patch_contract() {
                 "",
             ),
         ),
-        ids(),
         HttpOptions::default(),
     )
     .unwrap();
@@ -314,7 +314,6 @@ async fn all_protected_classes_deny_and_public_is_explicit() {
                     "test.read",
                 ),
             ),
-            ids(),
             HttpOptions::default(),
         )
         .unwrap();
@@ -334,8 +333,7 @@ async fn all_protected_classes_deny_and_public_is_explicit() {
     }
 }
 #[tokio::test]
-async fn concurrent_ids_and_fail_closed_generator() {
-    let generator = ids();
+async fn concurrent_request_ids_are_unique_uuid_v7() {
     let called = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = called.clone();
     let router = protect(
@@ -354,7 +352,6 @@ async fn concurrent_ids_and_fail_closed_generator() {
                 "",
             ),
         ),
-        generator.clone(),
         HttpOptions::default(),
     )
     .unwrap();
@@ -377,6 +374,10 @@ async fn concurrent_ids_and_fail_closed_generator() {
         }
     });
     let values = futures_util::future::join_all(requests).await;
+    assert!(values.iter().all(|id| {
+        id.parse::<RequestId>()
+            .is_ok_and(|parsed| parsed.as_uuid().get_version_num() == 7)
+    }));
     assert_eq!(
         values
             .into_iter()
@@ -384,17 +385,6 @@ async fn concurrent_ids_and_fail_closed_generator() {
             .len(),
         20
     );
-    generator.invalidate();
-    let r = router
-        .oneshot(
-            Request::builder()
-                .uri("/route")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(to_bytes(r.into_body(), 1024).await.is_err());
     assert_eq!(called.load(std::sync::atomic::Ordering::Relaxed), 20);
 }
 #[tokio::test]
@@ -463,7 +453,6 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
                 "/b",
                 policy_route(get(handler), verifier, RoutePolicy::Tenant, "read"),
             ),
-        ids(),
         HttpOptions {
             subject_rate: 1,
             ..Default::default()
@@ -542,7 +531,6 @@ async fn creation_and_async_statuses_use_success_envelopes() {
                     "",
                 ),
             ),
-            ids(),
             HttpOptions::default(),
         )
         .unwrap();

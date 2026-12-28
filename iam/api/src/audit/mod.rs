@@ -2,5 +2,5 @@
 mod domain;
 mod repository;
 mod service;
-pub use domain::{ActorType, AuditEvent, AuditResult, FailureReason};
+pub use domain::{ActorType, AuditActor, AuditEvent, AuditResult, FailureReason};
 pub use service::AuditService;

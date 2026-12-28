@@ -1,6 +1,8 @@
 # IAM API Server — Phase 01
 
-Rust stable edition 2024 模块化单体工程。业务集中于 api/src，crates 仅提供基础设施与 CLI。Phase 01 不开放 IAM CRUD 或登录，鉴权接口默认拒绝。当前实施进度见 openspec/changes/archive/2026-12-28-phase-01-iam-foundation/tasks.md，未勾选项不代表已验证。
+Rust stable edition 2024 模块化单体工程。业务集中于 api/src，crates 仅提供基础设施与 CLI。当前已实现全局用户管理与独立凭据存储（`/api/v1/users` 系列平台接口），不包含登录、会话、Token 或自助改密；受信任认证适配器尚未接入，生产路由组合 `DenyAll`，所有受保护接口默认拒绝，测试通过 `build_router_with_security` 注入安全后端验证权限矩阵。Phase 01 基础设施验收见 openspec/changes/archive/2026-12-28-phase-01-iam-foundation/tasks.md，用户与凭据变更见 openspec/changes/user-credential-management/tasks.md，未勾选项不代表已验证。
+
+用户模型、服务接口与审计边界见 [用户模型与平台管理](docs/users.md)；凭据存储、密码验证器与生命周期见 [凭据管理](docs/credentials.md)；模块边界与扁平布局理由见 [工程边界](docs/architecture.md)。
 
 ## 开发
 
@@ -50,6 +52,6 @@ make check
 
 本地测试凭证只适用于专用隔离容器。真实数据库集成测试缺依赖时失败，不以 skip 冒充通过。SQLx CLI 使用与 Cargo.lock 一致的 0.9.1；提交 .sqlx 让构建可使用 SQLX_OFFLINE=true，更新查询后对已迁移数据库重新 prepare。
 
-更多约束见 docs/architecture.md、docs/configuration.md、docs/database.md、docs/http-security.md、docs/logging.md、docs/audit.md 和 docs/toolchain.md。验收证据见 docs/verification.md。
+更多约束见 docs/architecture.md、docs/configuration.md、docs/database.md、docs/http-security.md、docs/logging.md、docs/audit.md 和 docs/toolchain.md；用户/凭据接口契约见 api/openapi.yaml。验收证据见 docs/verification.md。
 
 OpenAPI 文件使用 JSON 格式（合法 YAML 子集），可直接供 OpenAPI 工具读取。规范验证：在独立 Python 虚拟环境安装 requirements-dev.txt 后执行 `make openapi`；Rust 测试同时比对实际路径/方法/安全声明。

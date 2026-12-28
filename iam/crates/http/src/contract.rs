@@ -3,13 +3,13 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use iam_core::SnowflakeId;
+use iam_core::RequestId;
 use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Serialize)]
 pub struct Success<T> {
     pub data: T,
-    pub request_id: SnowflakeId,
+    pub request_id: RequestId,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FieldError {
@@ -59,7 +59,7 @@ pub struct Problem {
     pub detail: String,
     pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<SnowflakeId>,
+    pub request_id: Option<RequestId>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub errors: Vec<FieldError>,
 }
@@ -101,7 +101,7 @@ impl AppError {
             Self::Timeout => "COMMON.TIMEOUT",
         }
     }
-    pub fn problem(&self, id: Option<SnowflakeId>) -> Problem {
+    pub fn problem(&self, id: Option<RequestId>) -> Problem {
         Problem {
             problem_type: format!(
                 "urn:problem:{}",
@@ -118,7 +118,7 @@ impl AppError {
             },
         }
     }
-    pub fn with_request_id(self, id: Option<SnowflakeId>) -> Response {
+    pub fn with_request_id(self, id: Option<RequestId>) -> Response {
         let mut response = (self.status(), Json(self.problem(id))).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
@@ -196,10 +196,11 @@ mod tests {
     }
     #[test]
     fn problem_contract() {
-        let p = AppError::Internal.problem(Some("9007199254740993".parse().unwrap()));
+        let fixed = "0190f5b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b";
+        let p = AppError::Internal.problem(Some(fixed.parse().unwrap()));
         let json = serde_json::to_value(p).unwrap();
         assert_eq!(json["status"], 500);
-        assert_eq!(json["request_id"], "9007199254740993");
+        assert_eq!(json["request_id"], fixed);
         assert_eq!(json["code"], "COMMON.INTERNAL_ERROR");
     }
 }

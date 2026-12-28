@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn migration_lifecycle(pool: PgPool) {
-    assert_eq!(migration_status(&pool).await.unwrap().len(), 2);
+    assert_eq!(migration_status(&pool).await.unwrap().len(), 4);
     verify_schema(&pool).await.unwrap();
     let removed: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('public.snowflake_workers')::text")
@@ -14,8 +14,45 @@ async fn migration_lifecycle(pool: PgPool) {
             .await
             .unwrap();
     assert!(removed.is_none());
+    let users: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.users')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let credentials: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.user_credentials')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(users.is_some());
+    assert!(credentials.is_some());
+    assert_eq!(audit_request_id_type(&pool).await, "uuid");
     migrate_down(&pool, 1).await.unwrap();
     assert_eq!(verify_schema(&pool).await, Err(DbError::Migration));
+    assert_eq!(audit_request_id_type(&pool).await, "bigint");
+    let users: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.users')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let credentials: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.user_credentials')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(users.is_some());
+    assert!(credentials.is_some());
+    migrate_down(&pool, 1).await.unwrap();
+    let users: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.users')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let credentials: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.user_credentials')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(users.is_none());
+    assert!(credentials.is_none());
+    migrate_down(&pool, 1).await.unwrap();
     let restored: i64 = sqlx::query_scalar("SELECT count(*) FROM snowflake_workers")
         .fetch_one(&pool)
         .await
@@ -25,7 +62,7 @@ async fn migration_lifecycle(pool: PgPool) {
     let (a, b) = tokio::join!(migrate_up(&pool), migrate_up(&pool));
     a.unwrap();
     b.unwrap();
-    migrate_down(&pool, 2).await.unwrap();
+    migrate_down(&pool, 4).await.unwrap();
     assert!(
         migration_status(&pool)
             .await
@@ -50,6 +87,362 @@ async fn migration_lifecycle(pool: PgPool) {
         .unwrap();
     assert_eq!(migrate_up(&pool).await, Err(DbError::Migration));
     assert_eq!(migration_status(&pool).await, Err(DbError::Migration));
+}
+
+async fn audit_request_id_type(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT data_type FROM information_schema.columns \
+         WHERE table_schema='public' AND table_name='audit_events' AND column_name='request_id'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn audit_request_id_uuid_migration_keeps_legacy_grouping(pool: PgPool) {
+    for sql in [
+        include_str!("../../../migrations/202612280001_foundation.up.sql"),
+        include_str!("../../../migrations/202612280002_remove_worker_coordination.up.sql"),
+        include_str!("../../../migrations/202612280003_user_credentials.up.sql"),
+    ] {
+        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO audit_events (id, request_id, actor_type, action, resource_type, result) VALUES \
+         (1, 9007199254740993, 'system', 'user.create', 'user', 'success'), \
+         (2, 9007199254740993, 'system', 'user.update', 'user', 'success'), \
+         (3, 9007199254740994, 'system', 'user.lock', 'user', 'success')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/202612280004_request_id_uuid.up.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(audit_request_id_type(&pool).await, "uuid");
+    let nullable: String = sqlx::query_scalar(
+        "SELECT is_nullable FROM information_schema.columns \
+         WHERE table_schema='public' AND table_name='audit_events' AND column_name='request_id'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(nullable, "NO");
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, request_id::text FROM audit_events ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].1, rows[1].1);
+    assert_ne!(rows[0].1, rows[2].1);
+    for (_, request_id) in &rows {
+        let bytes = request_id.as_bytes();
+        assert_eq!(bytes.len(), 36);
+        assert_eq!(bytes[8], b'-');
+        assert_eq!(bytes[13], b'-');
+        assert_eq!(bytes[14], b'5');
+        assert_eq!(bytes[18], b'-');
+        assert!(b"89ab".contains(&bytes[19]));
+        assert_eq!(bytes[23], b'-');
+    }
+    sqlx::query(
+        "INSERT INTO audit_events (id, request_id, actor_type, action, resource_type, result) \
+         VALUES (4, '0190f5b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b'::uuid, 'system', 'user.create', 'user', 'success')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for invalid in [
+        "INSERT INTO audit_events (id, request_id, actor_type, action, resource_type, result) VALUES (5, 'not-a-uuid'::uuid, 'system', 'user.create', 'user', 'success')",
+        "INSERT INTO audit_events (id, request_id, actor_type, action, resource_type, result) VALUES (6, NULL, 'system', 'user.create', 'user', 'success')",
+    ] {
+        assert!(sqlx::query(invalid).execute(&pool).await.is_err());
+    }
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/202612280004_request_id_uuid.down.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_request_id_type(&pool).await, "bigint");
+    let positive: Option<bool> =
+        sqlx::query_scalar("SELECT bool_and(request_id > 0) FROM audit_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(positive, Some(true));
+}
+
+fn constraint_name(error: sqlx::Error) -> Option<String> {
+    match error {
+        sqlx::Error::Database(database) => database.constraint().map(str::to_owned),
+        _ => None,
+    }
+}
+
+fn fixture_hash() -> String {
+    ["$", "argon2id$", "fixture"].concat()
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn user_credentials_constraints(pool: PgPool) {
+    let user_id = 9007199254740993_i64;
+    let credential_id = user_id + 1_000;
+    let hash = fixture_hash();
+
+    for id in [0_i64, -1_i64] {
+        assert_eq!(
+            constraint_name(
+                sqlx::query(
+                    "INSERT INTO users(id,username,email,status) VALUES($1,'validname','valid@example.com','active')",
+                )
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+            )
+            .as_deref(),
+            Some("users_id_positive")
+        );
+    }
+    sqlx::query(
+        "INSERT INTO users(id,username,email,status) VALUES($1,'validname','valid@example.com','active')",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO users(id,username,email,status) VALUES($1,'validname','other@example.com','active')",
+            )
+            .bind(user_id + 10)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("users_username_key")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO users(id,username,email,status) VALUES($1,'othername','valid@example.com','active')",
+            )
+            .bind(user_id + 11)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("users_email_key")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO users(id,username,email,status) VALUES($1,' Mixed ','mixed@example.com','active')",
+            )
+            .bind(user_id + 12)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("users_username_format")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO users(id,username,email,status) VALUES($1,'mixedname',' MIXED@Example.COM ','active')",
+            )
+            .bind(user_id + 13)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("users_email_format")
+    );
+
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES($1,$2,'unknown',$3)",
+            )
+            .bind(credential_id)
+            .bind(user_id)
+            .bind(&hash)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("user_credentials_type_valid")
+    );
+    sqlx::query(
+        "INSERT INTO users(id,username,email,status) VALUES($1,'secondname','second@example.com','active')",
+    )
+    .bind(user_id + 1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES($1,$2,'password','plaintext')",
+            )
+            .bind(credential_id + 2)
+            .bind(user_id + 1)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("user_credentials_hash_format")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES($1,$2,'password',$3)",
+            )
+            .bind(credential_id)
+            .bind(user_id + 100)
+            .bind(&hash)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("user_credentials_user_id_fkey")
+    );
+    sqlx::query(
+        "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES($1,$2,'password',$3)",
+    )
+    .bind(credential_id)
+    .bind(user_id)
+    .bind(&hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        constraint_name(
+            sqlx::query(
+                "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES($1,$2,'password',$3)",
+            )
+            .bind(credential_id + 1)
+            .bind(user_id)
+            .bind(&hash)
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+        )
+        .as_deref(),
+        Some("user_credentials_user_type_key")
+    );
+    assert_eq!(
+        constraint_name(
+            sqlx::query("DELETE FROM users WHERE id=$1")
+                .bind(user_id)
+                .execute(&pool)
+                .await
+                .unwrap_err(),
+        )
+        .as_deref(),
+        Some("user_credentials_user_id_fkey")
+    );
+    let credential_columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name IN ('password','credential_hash')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(credential_columns, 0);
+    let tenant_columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('users','user_credentials') AND column_name='tenant_id'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tenant_columns, 0);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn runtime_role_has_dml_but_no_ddl_on_user_tables(pool: PgPool) {
+    sqlx::query("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='iam_user_credential_runtime_test') THEN CREATE ROLE iam_user_credential_runtime_test NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; END IF; END $$")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+         GRANT USAGE ON SCHEMA public TO iam_user_credential_runtime_test;
+         GRANT SELECT, INSERT ON users TO iam_user_credential_runtime_test;
+         GRANT UPDATE (email, display_name, status, updated_at) ON users TO iam_user_credential_runtime_test;
+         GRANT SELECT, INSERT, DELETE ON user_credentials TO iam_user_credential_runtime_test;
+         GRANT UPDATE (credential_hash, updated_at) ON user_credentials TO iam_user_credential_runtime_test;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+    sqlx::query("SET ROLE iam_user_credential_runtime_test")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    for statement in [
+        "CREATE TABLE denied(id BIGINT)",
+        "ALTER TABLE users ADD COLUMN denied INT",
+        "DROP TABLE user_credentials",
+        "DELETE FROM users WHERE id=1",
+        "UPDATE users SET username='changed' WHERE id=1",
+    ] {
+        assert!(
+            sqlx::query(statement)
+                .execute(&mut *connection)
+                .await
+                .is_err(),
+            "{statement}"
+        );
+    }
+    sqlx::query("RESET ROLE")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO users(id,username,email,status) VALUES(1,'validname','valid@example.com','active')",
+    )
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE users SET display_name='Display',updated_at=NOW() WHERE id=1")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO user_credentials(id,user_id,credential_type,credential_hash) VALUES(2,1,'password',$1)",
+    )
+    .bind(fixture_hash())
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE user_credentials SET credential_hash=$1,updated_at=NOW() WHERE id=2")
+        .bind(["$", "argon2id$", "updated"].concat())
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM user_credentials WHERE id=2")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
 }
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn identifier_roundtrip_without_worker_database_state(pool: PgPool) {

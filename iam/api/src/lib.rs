@@ -5,6 +5,7 @@ pub mod state;
 
 mod audit;
 mod auth;
+mod credential;
 mod health;
 mod member;
 mod permission;
@@ -13,7 +14,12 @@ mod role;
 mod tenant;
 mod user;
 
-pub use router::build_router;
+pub use router::{build_router, build_router_with_security};
 pub use state::{AppState, Services};
 
-pub use audit::{ActorType, AuditEvent, AuditResult, AuditService, FailureReason};
+pub use audit::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService, FailureReason};
+pub use credential::{
+    CredentialError, CredentialMetadata, CredentialService, CredentialType, PASSWORD_MAX_BYTES,
+    PASSWORD_MIN_BYTES,
+};
+pub use user::{NewUser, User, UserChanges, UserError, UserFilter, UserService, UserStatus};

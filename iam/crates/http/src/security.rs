@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
-use iam_core::{RequestContext, RoutePolicy, Security, SecurityBackend, SnowflakeGenerator};
+use iam_core::{RequestContext, RequestId, RoutePolicy, Security, SecurityBackend};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
@@ -93,7 +93,6 @@ impl RateLimiter {
 #[derive(Clone)]
 struct SubjectBudget(Arc<RateLimiter>);
 struct Protection {
-    generator: Arc<SnowflakeGenerator>,
     options: HttpOptions,
     ip_limit: RateLimiter,
     subject_limit: Arc<RateLimiter>,
@@ -132,11 +131,7 @@ impl<S: Clone + Send + Sync + 'static> PolicyRouter<S> {
     }
 }
 /// Applies the outer common chain. Each concrete route must also declare a policy.
-pub fn protect(
-    router: PolicyRouter,
-    generator: Arc<SnowflakeGenerator>,
-    options: HttpOptions,
-) -> Result<Router, AppError> {
+pub fn protect(router: PolicyRouter, options: HttpOptions) -> Result<Router, AppError> {
     let origins: Vec<HeaderValue> = options
         .cors_origins
         .iter()
@@ -162,7 +157,6 @@ pub fn protect(
         ]);
     let limit = options.body_limit;
     let state = Arc::new(Protection {
-        generator,
         ip_limit: RateLimiter::new(options.ip_rate, options.rate_capacity),
         subject_limit: Arc::new(RateLimiter::new(
             options.subject_rate,
@@ -225,19 +219,7 @@ async fn envelope(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let id = match state.generator.next_id() {
-        Ok(id) => id,
-        Err(_) => {
-            // No fabricated ID: fail the response body and close the transport.
-            return Response::builder()
-                .status(StatusCode::SERVICE_UNAVAILABLE)
-                .header(header::CONNECTION, "close")
-                .body(Body::from_stream(futures_util::stream::once(async {
-                    Err::<&'static [u8], _>(std::io::Error::other("request identifier unavailable"))
-                })))
-                .unwrap();
-        }
-    };
+    let id = RequestId::now_v7();
     let started = Instant::now();
     let method = request.method().clone();
     let route = request
@@ -323,7 +305,7 @@ fn trace_id(value: &str) -> Option<String> {
     }
     Some(id.to_ascii_lowercase())
 }
-async fn normalize(response: Response, id: iam_core::SnowflakeId) -> Response {
+async fn normalize(response: Response, id: RequestId) -> Response {
     if !response.status().is_client_error() && !response.status().is_server_error() {
         return response;
     }

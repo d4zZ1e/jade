@@ -89,7 +89,7 @@ mod tests {
         tracing::subscriber::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "request",
-                request_id = "9007199254740993",
+                request_id = "0190f5b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b",
                 route = "/roles/{id}",
                 method = "GET"
             );
@@ -124,7 +124,10 @@ mod tests {
             assert_eq!(event["version"], "0.1.0");
             assert!(event["timestamp"].as_str().unwrap().ends_with('Z'));
         }
-        assert_eq!(events[0]["request_id"], "9007199254740993");
+        assert_eq!(
+            events[0]["request_id"],
+            "0190f5b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b"
+        );
         assert_eq!(events[0]["route"], "/roles/{id}");
         assert_eq!(events[2]["event"], "runtime.panic");
     }

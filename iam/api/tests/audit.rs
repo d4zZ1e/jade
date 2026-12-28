@@ -1,11 +1,11 @@
 use iam_api::{ActorType, AuditEvent, AuditResult, AuditService, FailureReason};
-use iam_core::SnowflakeGenerator;
+use iam_core::{RequestId, SnowflakeGenerator};
 use iam_database::PgPool;
 use serde_json::{Value, json};
 fn event(g: &SnowflakeGenerator) -> AuditEvent {
     AuditEvent {
         id: g.next_id().unwrap(),
-        request_id: g.next_id().unwrap(),
+        request_id: RequestId::now_v7(),
         tenant_id: None,
         actor_type: ActorType::System,
         actor_id: None,
@@ -38,6 +38,14 @@ async fn audit_commit_rollback_and_failure(pool: PgPool) {
         .unwrap();
     audit.record_success(&mut tx, &e).await.unwrap();
     tx.commit().await.unwrap();
+    let stored_request_id: String =
+        sqlx::query_scalar("SELECT request_id::text FROM audit_events WHERE id=$1")
+            .bind(e.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_request_id, e.request_id.to_string());
+    assert_eq!(e.request_id.as_uuid().get_version_num(), 7);
     let data: Value = sqlx::query_scalar("SELECT before_data FROM audit_events WHERE id=$1")
         .bind(e.id.get())
         .fetch_one(&pool)

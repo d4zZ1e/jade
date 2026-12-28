@@ -1,4 +1,4 @@
-use crate::SnowflakeId;
+use crate::{RequestId, SnowflakeId};
 use std::{future::Future, net::IpAddr, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +91,7 @@ impl Principal {
 }
 #[derive(Clone)]
 pub struct RequestContext {
-    pub request_id: SnowflakeId,
+    pub request_id: RequestId,
     pub trace_id: Option<String>,
     pub principal: Option<Principal>,
     pub client_ip: IpAddr,

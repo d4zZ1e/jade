@@ -148,7 +148,7 @@ async fn serve_health_and_sigterm(pool: PgPool) {
         access["request_id"]
             .as_str()
             .unwrap()
-            .parse::<iam_core::SnowflakeId>()
+            .parse::<iam_core::RequestId>()
             .is_ok()
     );
 }

@@ -281,7 +281,6 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
                 "",
             ),
         ),
-        g.clone(),
         iam_http::HttpOptions {
             timeout: std::time::Duration::from_millis(10),
             ..Default::default()

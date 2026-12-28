@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
+use iam_core::{PrincipalScope, RequestContext, RequestId, SnowflakeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -23,6 +23,25 @@ impl ActorType {
 pub enum AuditResult {
     Success,
     Failure,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuditActor {
+    pub request_id: RequestId,
+    pub actor_id: SnowflakeId,
+}
+
+impl AuditActor {
+    pub(crate) fn platform_from(context: &RequestContext) -> Option<Self> {
+        let principal = context.principal.as_ref()?;
+        if principal.scope() != PrincipalScope::Platform {
+            return None;
+        }
+        Some(Self {
+            request_id: context.request_id,
+            actor_id: principal.identity().user_id(),
+        })
+    }
 }
 impl AuditResult {
     pub fn as_str(self) -> &'static str {
@@ -54,7 +73,7 @@ impl FailureReason {
 #[derive(Clone, Serialize)]
 pub struct AuditEvent {
     pub id: SnowflakeId,
-    pub request_id: SnowflakeId,
+    pub request_id: RequestId,
     pub tenant_id: Option<SnowflakeId>,
     pub actor_type: ActorType,
     pub actor_id: Option<SnowflakeId>,

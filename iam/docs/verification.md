@@ -79,3 +79,31 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 实际通过：cargo fmt --all --check、cargo clippy --workspace --all-targets --all-features --locked -- -D warnings、SQLX_OFFLINE=true cargo test --workspace（53 个 Rust 测试，含真实 PostgreSQL 及 compile-fail doctest）、SQLX_OFFLINE=true cargo build --workspace --locked、最新迁移后 cargo sqlx prepare --workspace --check，以及 openspec validate phase-01-iam-foundation --strict。测试使用本次专用 PostgreSQL 容器；未操作生产数据库。
 
 更新后的恢复脚本通过 sh -n 检查；本次未重建 Docker 镜像或重新执行 Compose 备份恢复演练，前面镜像与恢复结果属于历史版本。使用当前实现部署时须重新构建镜像、先停止旧版服务，再以迁移账号执行 migrate up。临时测试容器和卷已清理。
+
+## 用户与凭据管理复验（2026-12-28，当前实现）
+
+变更 `user-credential-management` 在 `api/src/user/` 与 `api/src/credential/` 实现全局用户管理与独立凭据存储；两者按模块化单体的默认扁平文件布局组织，未创建空的 `domain/`、`app/`、`infrastructure/`、`http/` 目录，边界与布局理由见 docs/architecture.md、docs/users.md、docs/credentials.md。
+
+工具准备：`cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked`；在独立 Python 虚拟环境安装 requirements-dev.txt（openapi-spec-validator 0.9.0）。测试数据库为 `sh scripts/test-db.sh start` 创建的临时容器 `iam-phase01-test-db`，无持久卷、仅 loopback 端口，迁移到 `202612280003_user_credentials` 后执行下列命令，不涉及生产数据或凭证。
+
+实际通过：
+
+- `cargo fmt --all --check`
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+- `SQLX_OFFLINE=true cargo build --workspace --locked`
+- `cargo sqlx prepare --workspace`（刷新 `.sqlx`，新增 8 个查询描述）与 `cargo sqlx prepare --workspace --check`
+- `DATABASE_URL=... SQLX_OFFLINE=true cargo test --workspace --locked`：78 个测试全部通过（0 失败）。其中新增用户模块单元测试与真实 PostgreSQL 测试（`api/tests/users.rs` 2 项、`api/tests/credentials.rs` 3 项、`api/tests/http_api.rs` 4 项、`api/tests/openapi.rs` 4 项），`iam-database` `tests/postgres.rs` 扩展到 9 项覆盖三个迁移的 up/down/up、规范化唯一性、凭据约束与最小权限；`api/src` 单元测试 10 项覆盖领域规范、敏感哨兵与密码长度/验证器白名单。
+- `python -m openapi_spec_validator api/openapi.yaml`：OK
+- `openspec validate user-credential-management --strict`：valid
+
+依赖与边界核对：`crates/` 中仅 `cli` 依赖 `iam-api`，`crates/http` 仅依赖 `iam-core` 且提供通用提取器/中间件，`argon2`/`secrecy` 仅在 `api` 使用；`user`/`credential` 的 `repository` 为模块私有且只导出 `pub(super)` 项，无跨模块仓储访问；可信主体与审计 actor 仅由已验证 `RequestContext` 构造，不接受客户端 Header。
+
+收尾：`sh scripts/test-db.sh stop` 清理临时测试数据库容器与匿名卷。
+
+## request_id 改用 UUID v7（2026-12-28）
+
+按用户要求，请求关联标识从 Snowflake BIGINT 改为 RFC 9562 UUID v7：`iam-core` 新增 `RequestId`（`uuid` 1.30.0，`v7` feature；规范 36 字符小写，严格校验版本 7 与规范形式）；`crates/http` 请求信封直接生成 UUID v7 并写入 `x-request-id`、成功信封/Problem 的 `request_id`、日志 span 与 `RequestContext`，`protect` 不再接受 Snowflake 生成器参数，客户端提供的 `X-Request-Id` 继续被忽略；`api` 审计 actor/event 的 `request_id` 改为 `RequestId`，经 SQLx `uuid` feature 绑定 UUID 列。实体主键（`users.id`、`user_credentials.id`、`audit_events.id` 等）保持 Snowflake BIGINT 不变。
+
+新增迁移 `202612280004_request_id_uuid`：`audit_events.request_id` 从 `BIGINT NOT NULL CHECK (request_id > 0)` 改为 `UUID NOT NULL`；已有 BIGINT 值按固定命名空间 `iam:legacy-request-id:<十进制值>` 的 UUIDv5 形状确定性映射，保留同一旧请求的事件分组但不等于原数字，运行时新写入均为 UUID v7。down 仅为结构兼容，按 UUID 文本哈希回填正 BIGINT，无法还原原 Snowflake 值（配合 `--steps 2` 回退 003 与 004 时仍为破坏性操作，见 docs/database.md）。
+
+实际通过：`cargo fmt --all --check`、`SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`SQLX_OFFLINE=true cargo build --workspace --locked`、`DATABASE_URL=... SQLX_OFFLINE=true cargo test --workspace --locked`（82 个测试通过，0 失败：新增 `iam-core` RequestId 单元测试、`iam-database` 迁移 004 旧值映射/回退与约束测试、OpenAPI UUID v7 契约断言，HTTP 并发请求 ID 唯一性校验改为 UUID v7）、刷新后的 `cargo sqlx prepare --workspace --check`、`python -m openapi_spec_validator api/openapi.yaml`（OK）。测试使用 `sh scripts/test-db.sh start` 创建的临时容器并迁移至 004，结束后以 `sh scripts/test-db.sh stop` 清理临时容器与匿名卷。

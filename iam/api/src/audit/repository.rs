@@ -8,7 +8,7 @@ pub(super) async fn append(
         return Err(DbError::Configuration);
     }
     let id = event.id.get();
-    let request_id = event.request_id.get();
+    let request_id = event.request_id.as_uuid();
     let tenant = event.tenant_id.map(|id| id.get());
     let actor = event.actor_id.map(|id| id.get());
     let resource = event.resource_id.map(|id| id.get());

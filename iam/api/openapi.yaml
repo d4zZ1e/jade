@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "IAM API Server — Phase 01",
+    "title": "IAM API Server — User Credentials",
     "version": "0.1.0",
-    "description": "只提供健康端点；IAM 业务尚未实现。预留命名空间 /api/v1/auth、/api/v1/platform、/api/v1/tenant、/api/v1/me、/internal/v1。健康探针之外使用统一 Snowflake 请求 ID、成功 envelope 与 Problem Details。客户端依赖稳定 code。Accept/Content-Type 用于媒体类型，Accept-Language 为语言偏好；traceparent 保留 W3C 协议格式，不属于应用 ID。破坏性变更升级 API 版本。"
+    "description": "提供健康端点以及受 Platform 策略保护的用户和凭据管理端点。用户资料与凭据独立存储；密码只写，响应只返回凭据元数据。生产安全后端当前固定为 DenyAll，认证实现前新路由默认拒绝。健康探针之外统一使用 Snowflake 请求 ID、成功 envelope 与 Problem Details，破坏性变更升级 API 版本。"
   },
   "paths": {
     "/health/live": {
@@ -91,6 +91,369 @@
           }
         }
       }
+    },
+    "/api/v1/users": {
+      "get": {
+        "operationId": "users_list",
+        "summary": "分页查询全局用户",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.users.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/UserSort"
+          },
+          {
+            "$ref": "#/components/parameters/UserStatusFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "用户分页列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserListSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "post": {
+        "operationId": "users_create",
+        "summary": "创建全局用户",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.users.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "用户已创建",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{user_id}": {
+      "get": {
+        "operationId": "users_get",
+        "summary": "查询用户详情",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.users.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "用户详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "users_update",
+        "summary": "更新用户资料或启停状态",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.users.write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "用户已更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{user_id}/credentials/password": {
+      "get": {
+        "operationId": "credentials_get_metadata",
+        "summary": "读取凭据元数据",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.credentials.read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "凭据元数据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialMetadataSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "put": {
+        "operationId": "credentials_set",
+        "summary": "创建或轮换密码凭据",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.credentials.write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "凭据已轮换，保留原 credential id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialMetadataSuccess"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "凭据已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialMetadataSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "credentials_revoke",
+        "summary": "撤销密码凭据",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Platform",
+        "x-permission": "platform.credentials.write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "凭据已撤销，无响应体"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -100,6 +463,12 @@
         "pattern": "^[1-9][0-9]*$",
         "maxLength": 19,
         "description": "正数 Snowflake i64，十进制字符串，最大 9223372036854775807。"
+      },
+      "RequestId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        "description": "服务端生成的 RFC 9562 UUID v7 请求关联标识，规范小写；同时作为 x-request-id 响应头返回，客户端提供的值被忽略。"
       },
       "FieldError": {
         "type": "object",
@@ -118,7 +487,8 @@
           "message": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "HealthProblem": {
         "type": "object",
@@ -191,9 +561,10 @@
             }
           },
           "request_id": {
-            "$ref": "#/components/schemas/SnowflakeId"
+            "$ref": "#/components/schemas/RequestId"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "Health": {
         "type": "object",
@@ -208,20 +579,8 @@
               "ready"
             ]
           }
-        }
-      },
-      "Success": {
-        "type": "object",
-        "required": [
-          "data",
-          "request_id"
-        ],
-        "properties": {
-          "data": {},
-          "request_id": {
-            "$ref": "#/components/schemas/SnowflakeId"
-          }
-        }
+        },
+        "additionalProperties": false
       },
       "Pagination": {
         "type": "object",
@@ -253,9 +612,132 @@
           "has_next": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
-      "ListSuccess": {
+      "UserStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "disabled"
+        ]
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "email",
+          "display_name",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "email"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32,
+            "description": "服务会 trim 并转 ASCII 小写；只允许字母、数字、点、下划线和连字符。"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "description": "服务会 trim 并转 ASCII 小写后校验和全局去重。"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "description": "缺失保持原值；显式 null 返回 422。"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "缺失保持原值；null 清空；字符串为新值。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          }
+        },
+        "additionalProperties": false,
+        "description": "username 和其他字段不可写。未知字段返回 400；email:null 返回 422。"
+      },
+      "UserSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/User"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserListSuccess": {
         "type": "object",
         "required": [
           "data",
@@ -265,14 +747,206 @@
         "properties": {
           "data": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/User"
+            }
           },
           "pagination": {
             "$ref": "#/components/schemas/Pagination"
           },
           "request_id": {
-            "$ref": "#/components/schemas/SnowflakeId"
+            "$ref": "#/components/schemas/RequestId"
           }
+        },
+        "additionalProperties": false
+      },
+      "CredentialType": {
+        "type": "string",
+        "enum": [
+          "password"
+        ]
+      },
+      "SetCredentialRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-minUtf8Bytes": 12,
+            "x-maxUtf8Bytes": 128,
+            "description": "只写密码，按原始 UTF-8 字节数校验 12～128，不 trim、不规范化；响应、日志和审计不回显。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialMetadata": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "credential_type",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "credential_type": {
+            "$ref": "#/components/schemas/CredentialType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialMetadataSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CredentialMetadata"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "请求 JSON、路径或字段不符合可写 schema",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "缺少有效身份认证",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "已验证主体缺少 Platform 资格或所需权限",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "用户或凭据不存在",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "规范化 username 或 email 已存在",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ValidationFailed": {
+        "description": "领域校验失败，Problem errors 包含字段错误",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Internal": {
+        "description": "内部错误，不回显 SQL、约束、密码或验证器",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "UserId": {
+        "name": "user_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SnowflakeId"
+        }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "UserSort": {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "default": "id"
+        },
+        "description": "逗号分隔白名单排序；前缀 - 表示降序。允许 username、email、status、created_at、updated_at、id，始终追加 id。"
+      },
+      "UserStatusFilter": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/UserStatus"
         }
       }
     },
@@ -280,27 +954,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "接口预留；生产默认拒绝，尚未实现 Token 验证。"
-      }
-    },
-    "parameters": {
-      "TenantSelection": {
-        "name": "X-Tenant-ID",
-        "in": "header",
-        "required": false,
-        "description": "仅作为租户选择输入，不作为授权依据。",
-        "schema": {
-          "$ref": "#/components/schemas/SnowflakeId"
-        }
-      },
-      "RequestId": {
-        "name": "X-Request-ID",
-        "in": "header",
-        "required": false,
-        "description": "客户端值不可信；业务响应使用服务端新生成的 ID。健康探针不发号。",
-        "schema": {
-          "type": "string"
-        }
+        "description": "由认证中间件验证，再建立 Platform 主体并校验权限；客户端 Header 不能替代已验证主体。生产默认拒绝。"
       }
     }
   }

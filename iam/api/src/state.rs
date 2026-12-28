@@ -11,13 +11,21 @@ pub struct AppState {
 pub struct Services {
     pub pool: PgPool,
     pub audit: crate::AuditService,
+    pub user: crate::UserService,
+    pub credential: crate::CredentialService,
     pub ids: Arc<SnowflakeGenerator>,
     ready: AtomicBool,
 }
 impl Services {
     pub fn new(pool: PgPool, ids: Arc<SnowflakeGenerator>) -> Self {
+        let audit = crate::AuditService::new(pool.clone());
+        let user = crate::UserService::new(pool.clone(), ids.clone(), audit.clone());
+        let credential =
+            crate::CredentialService::new(pool.clone(), ids.clone(), audit.clone(), user.clone());
         Self {
-            audit: crate::AuditService::new(pool.clone()),
+            audit,
+            user,
+            credential,
             pool,
             ids,
             ready: AtomicBool::new(false),

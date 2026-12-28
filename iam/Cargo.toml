@@ -17,7 +17,8 @@ iam-observability = { path = "crates/observability" }
 
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "io-util"] }
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "chrono", "migrate", "macros", "json"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "chrono", "migrate", "macros", "json", "uuid"] }
+uuid = { version = "1", features = ["v7"] }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,6 +34,8 @@ url = "2.5"
 http-body-util = "0.1"
 futures-util = "0.3"
 flakemint = { version = "0.1", default-features = false, features = ["std"] }
+argon2 = { version = "0.5", features = ["std"] }
+secrecy = { version = "0.10", features = ["serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
