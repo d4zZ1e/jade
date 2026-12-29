@@ -1,6 +1,6 @@
 # Seed 边界
 
-`api-server seed` 是可信初始化入口，不启动 HTTP，不执行迁移，也不创建租户、测试账号或固定密码：
+`api-server seed` 是可信初始化入口，不启动 HTTP，不执行迁移，也不创建租户、用户或固定密码：
 
 - 连接 `database.url`，先确认迁移已全部应用；失败时不修改目录。
 - 要求显式配置 `snowflake.worker_id`（`APP_SNOWFLAKE__WORKER_ID`，0-1023），无需 `auth.jwt_secret`。
@@ -9,3 +9,27 @@
 - `--platform-admin-user-id <id>` 只供本地可信 bootstrap 使用：同一事务锁定并校验用户为 active 后，幂等分配 `platform_admin` 并写入 system 审计；disabled/removed 或不存在用户被拒绝。
 
 `serve` 不触发目录或系统角色同步。新建租户后需显式重跑可信 seed 才会出现 `tenant_admin`，空窗期保持默认拒绝。两个并发 seed 进程必须分配不同 worker；命令可安全重跑，重复执行不产生重复目录、角色或授权关系。
+## 显式初始化管理员凭据
+
+正式数据已由 `migrations/202612290002_initial_iam_data.sql` 自动准备。先完成 `migrate up`，然后使用独立 `APP_SNOWFLAKE__WORKER_ID` 执行：
+
+```sh
+api-server seed --initial-admin-password "${INITIAL_ADMIN_PASSWORD:?临时提供初始密码}"
+```
+
+参数与 `--platform-admin-user-id` 互斥，原始 UTF-8 长度须 12–128 字节、不 trim；不进入 AppConfig、不要求 JWT。目标固定为 SQL 创建且 active 的 `platform.admin`，不创建或启用用户。缺失凭据时使用现有随机盐 Argon2id PHC 存入 user_credentials；已有凭据返回 already-exists，不改变 ID、哈希、时间或凭据成功审计。应用输出仅含固定状态及白名单 ID，不回显密码或验证器。宿主 argv、shell 历史仍可能记录输入，不能把应用脱敏理解为宿主保密；不要把参数永久加入 Compose serve 配置。
+
+目录同步、角色同步分别已提交；凭据阶段失败不撤销前两阶段。凭据与 credential.set system 成功审计共事务，失败回滚后独立写固定原因的失败审计。裸 seed 不恢复撤销凭据；显式带密码可重新创建缺失凭据，但不恢复平台角色分配或租户成员资格。轮换现有密码仍使用已有凭据管理流程。
+
+SQL 的失败由迁移命令非零退出和脱敏部署日志记录；该边界不改变 seed/API 的独立失败审计规则。
+
+## 初始化数据的冻结标识
+
+`initial-iam-ids.json` 为 `202612290002` 的一次性发号清单，由
+`cargo run -p iam-core --example allocate_initial_iam_ids` 使用独立 worker 1023
+生成。清单记录真实生成时间、epoch 和每条业务记录对应的审计 Snowflake ID、
+RequestId UUID v7。不要重新生成或替换已发布数据迁移中的标识。
+
+ordinal 对应：0 租户，1 用户，2–11 资源，12–40 权限，41–42 系统角色，
+43–71 模板授权，72 平台分配。completion 字段用于 `iam.initialize`。
+兼容旧目录时，已有对象保留实际 ID；未插入对象的候选 ID 和审计 ID 不使用。

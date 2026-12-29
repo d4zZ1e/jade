@@ -1,4 +1,3 @@
-use clap::Parser;
 use iam_cli::{Cli, Command, MigrationCommand, SeedArgs};
 use iam_config::{Overrides, Purpose, ServerOverrides};
 use std::{path::Path, process::ExitCode, sync::Arc, time::Duration};
@@ -6,7 +5,11 @@ use tracing::Instrument;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
+    let cli = match Cli::try_parse_redacted_from(std::env::args_os()) {
+        Ok(cli) => cli,
+        Err(error) => error.exit(),
+    };
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             if tracing::dispatcher::has_been_set() {
@@ -106,7 +109,7 @@ async fn run(cli: Cli) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string()),
             Command::Serve(_) => return serve(&config, pool).await,
-            Command::Seed(args) => seed(&config, &pool, &args).await,
+            Command::Seed(args) => seed(&config, &pool, args).await,
             _ => Ok(()),
         };
         pool.close().await;
@@ -119,7 +122,7 @@ async fn run(cli: Cli) -> Result<(), String> {
 async fn seed(
     config: &iam_config::AppConfig,
     pool: &iam_database::PgPool,
-    args: &SeedArgs,
+    args: SeedArgs,
 ) -> Result<(), String> {
     iam_database::verify_schema(pool)
         .await
@@ -146,12 +149,12 @@ async fn seed(
     let catalog = iam_api::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
     let roles = iam_api::RoleService::new(
         pool.clone(),
-        ids,
-        audit,
+        ids.clone(),
+        audit.clone(),
         catalog.clone(),
         tenants,
         members,
-        users,
+        users.clone(),
     );
     catalog
         .sync()
@@ -166,6 +169,19 @@ async fn seed(
             .bootstrap_platform_admin(user_id)
             .await
             .map_err(|error| format!("platform admin bootstrap failed: {}", error.code()))?;
+    }
+    if let Some(secret) = args.initial_admin_password {
+        let credentials = iam_api::CredentialService::new(pool.clone(), ids, audit, users);
+        let (metadata, created) = credentials
+            .initialize_initial_admin_password(secret)
+            .await
+            .map_err(|error| format!("initial credential failed: {}", error.code()))?;
+        println!(
+            "initial credential {} user_id={} credential_id={}",
+            if created { "created" } else { "already-exists" },
+            metadata.user_id,
+            metadata.id
+        );
     }
     println!("authorization catalog and system roles synchronized");
     Ok(())

@@ -23,10 +23,18 @@ before_data/after_data 在入库前只保留 code/name/status/version 白名单�
 
 固定动作与宿主语义如下：
 
-- `catalog.resource.sync`、`catalog.permission.sync`：仅由可信 `seed` 目录同步触发，`actor_type = 'system'`、`actor_id IS NULL`、`tenant_id IS NULL`；无实际变更时不写事件。
+- `catalog.resource.sync`、`catalog.permission.sync`：由可信 `seed` 或版本化 SQL 数据初始化触发，`actor_type = 'system'`、`actor_id IS NULL`、`tenant_id IS NULL`；无实际变更时不写事件。
 - `role.create`、`role.update`、`role.delete`：租户入口使用 `actor_type = 'tenant'`、可信 `TenantContext.tenant_id` 与已验证用户 `actor_id`；平台角色入口使用 `actor_type = 'platform'`、`tenant_id IS NULL` 与已验证平台用户 `actor_id`。
 - `role.permission.grant`、`role.permission.revoke`：归属规则与角色入口一致；仅当角色权限关系实际插入或删除时写成功事件，重复 grant/revoke 保持幂等且不重复审计。
 - `role.assign`、`role.unassign`：租户内成员角色分配使用租户 actor 和可信租户；平台用户分配使用 `actor_type = 'platform'` 且 `tenant_id IS NULL`。平台显式跨租户成员角色管理使用 `actor_type = 'platform'`，`tenant_id` 记录已验证路径目标租户，不构造 `TenantContext`。仅实际新增或删除关系时写成功事件。
 - `role.assign` 也用于本地可信 `api-server seed --platform-admin-user-id` 的平台管理员引导，此时 `actor_type = 'system'`、`actor_id IS NULL`、`tenant_id IS NULL`。
 
 授权成功与失败事件均以受影响角色作为 `resource_type = 'role'`，`resource_id` 为角色 ID。`before_data`/`after_data` 经 `audit.redacted` 二次约束，只允许 `code`、`name`、`status`、`version` 四个标量键：角色快照记录角色 `code`/`name`/`status`/`version`；角色权限 grant/revoke 记录权限 `code`、角色 `name`、权限 `status` 与角色 `version`。描述文本、完整请求体、成员/用户扩展属性、审计哨兵、Token、Cookie、原始 SQL 与约束错误均不会入库。失败快照同样只来自可信角色行或固定枚举，不复制请求中的自由文本。
+
+## SQL 首次数据及 seed 凭据审计
+
+`202612290002` 只对实际 INSERT RETURNING 的新增数据写 system 成功事件：tenant.create、user.create、catalog.resource.sync、catalog.permission.sync、role.create、role.permission.grant、role.assign，并以 iam.initialize 标记本版本成功。未变更的兼容旧对象不产生变更审计。使用冻结正 Snowflake ID 和 UUID v7、实际执行时间，目标 ID 与域准确；payload 只包含 code/name/status/version，不含占位邮箱、SQL、描述、密码或 PHC。
+
+数据与成功审计由 SQLx 同事务提交，故障整体回滚。SQL 失败通过迁移任务非零退出及固定脱敏部署错误记录，不在已回滚 SQL 事务外伪造独立失败审计。该例外仅限版本化 SQL，不改变服务/API/seed 的失败审计。
+
+显式带密码调用 seed 的 credential.set 使用 actor_type=system、actor_id=NULL；新增时成功审计与凭据同连接同事务，已有跳过时无成功事件，失败回滚后独立记录固定失败原因。独立审计也不可写时非零退出并发出脱敏 audit.persistence_failed，不能将日志当作已持久化审计。目录同步、角色同步与凭据阶段分别提交。

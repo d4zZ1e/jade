@@ -1191,7 +1191,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .await
         .unwrap();
     assert_eq!(active_users.len(), 2);
-    assert_eq!(user_page.total, 3);
+    assert_eq!(user_page.total, 4);
     assert_eq!(active_users[0].username, "owner.scope.alice");
     let (active_tenants, tenant_page) = services
         .tenant
@@ -1206,6 +1206,6 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .await
         .unwrap();
     assert_eq!(active_tenants.len(), 1);
-    assert_eq!(active_tenants[0].code, "owner.scope.a");
-    assert_eq!(tenant_page.total, 2);
+    assert_eq!(active_tenants[0].code, "default");
+    assert_eq!(tenant_page.total, 3);
 }

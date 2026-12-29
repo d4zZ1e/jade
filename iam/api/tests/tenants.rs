@@ -50,6 +50,10 @@ fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Va
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPool) {
+    let baseline_tenants = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tenants")
+        .fetch_one(&pool)
+        .await
+        .unwrap() as u64;
     let ids = Arc::new(SnowflakeGenerator::new(21).unwrap());
     let services = common::services(pool.clone(), ids.clone());
     let tenants = services.tenant.clone();
@@ -164,8 +168,8 @@ async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPoo
         .list(TenantFilter::default(), PageRequest::default())
         .await
         .unwrap();
-    assert_eq!(active.0.len(), 3);
-    assert_eq!(active.1.total, 3);
+    assert_eq!(active.0.len() as u64, baseline_tenants + 3);
+    assert_eq!(active.1.total, baseline_tenants + 3);
 
     let reenabled = tenants
         .update(
@@ -208,7 +212,7 @@ async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPoo
             .collect::<Vec<_>>(),
         vec![acme.id, beta.id]
     );
-    assert_eq!(first_page.1.total, 3);
+    assert_eq!(first_page.1.total, baseline_tenants + 3);
     assert_eq!(first_page.1.total_pages, 2);
     assert!(first_page.1.has_next);
     let second_page = tenants
@@ -222,7 +226,7 @@ async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPoo
         )
         .await
         .unwrap();
-    assert_eq!(second_page.0.len(), 1);
+    assert_eq!(second_page.0.len() as u64, baseline_tenants + 1);
     assert_eq!(second_page.0[0].id, gamma.id);
     assert!(!second_page.1.has_next);
 
@@ -590,9 +594,9 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
     assert_eq!(listed.status, StatusCode::OK);
     let listed_body = listed.json();
     assert_eq!(listed_body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(listed_body["pagination"]["total"], 1);
-    assert_eq!(listed_body["pagination"]["total_pages"], 1);
-    assert_eq!(listed_body["pagination"]["has_next"], false);
+    assert_eq!(listed_body["pagination"]["total"], 2);
+    assert_eq!(listed_body["pagination"]["total_pages"], 2);
+    assert_eq!(listed_body["pagination"]["has_next"], true);
 
     for (uri, expected_status, expected_code) in [
         (

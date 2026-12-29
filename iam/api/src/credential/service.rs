@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService, UserService};
 use chrono::{DateTime, Utc};
-use iam_core::{SnowflakeGenerator, SnowflakeId};
+use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId};
 use iam_database::PgPool;
 use secrecy::SecretString;
 use serde_json::json;
@@ -49,6 +49,121 @@ impl CredentialService {
             .await?
             .map(|credential| credential.metadata())
             .ok_or(CredentialError::NotFound)
+    }
+
+    /// Trusted local seed only. Creates a missing credential; never rotates or
+    /// restores a user or any role assignment. Directory synchronization is a
+    /// separate, already committed phase of the caller's seed operation.
+    pub async fn initialize_initial_admin_password(
+        &self,
+        secret: SecretString,
+    ) -> Result<(CredentialMetadata, bool), CredentialError> {
+        let request_id = RequestId::now_v7();
+        let mut target_id = None;
+        let result = async {
+            super::domain::validate_password(&secret)?;
+            let user = self
+                .users
+                .find_by_normalized_username("platform.admin")
+                .await
+                .map_err(CredentialError::from_user_error)?
+                .ok_or(CredentialError::NotFound)?;
+            target_id = Some(user.id);
+            let credential_hash = repository::hash_password(secret).await?;
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|_| CredentialError::Internal)?;
+            let outcome = async {
+                let locked = self
+                    .users
+                    .lock_existing(&mut tx, user.id)
+                    .await
+                    .map_err(CredentialError::from_user_error)?;
+                if locked.username != "platform.admin" || locked.status != crate::UserStatus::Active
+                {
+                    return Err(CredentialError::NotFound);
+                }
+                if let Some(existing) =
+                    repository::find_by_user_and_type(&mut tx, user.id, CredentialType::Password)
+                        .await?
+                {
+                    return Ok((existing.metadata(), false));
+                }
+                let now = Utc::now();
+                let credential = repository::insert(
+                    &mut tx,
+                    self.next_id()?,
+                    user.id,
+                    CredentialType::Password,
+                    &credential_hash,
+                    now,
+                )
+                .await?;
+                let metadata = credential.metadata();
+                let event = AuditEvent {
+                    id: self.next_id()?,
+                    request_id,
+                    tenant_id: None,
+                    actor_type: ActorType::System,
+                    actor_id: None,
+                    action: "credential.set".into(),
+                    resource_type: "credential".into(),
+                    resource_id: Some(metadata.id),
+                    before_data: None,
+                    after_data: Some(json!({"code": user.id.to_string(), "status": "created"})),
+                    result: AuditResult::Success,
+                    failure_reason: None,
+                    created_at: now,
+                };
+                self.audit
+                    .record_success(&mut tx, &event)
+                    .await
+                    .map_err(|_| CredentialError::Internal)?;
+                Ok((metadata, true))
+            }
+            .await;
+            match outcome {
+                Ok(value) => {
+                    tx.commit().await.map_err(|_| CredentialError::Internal)?;
+                    Ok(value)
+                }
+                Err(error) => {
+                    tx.rollback().await.map_err(|_| CredentialError::Internal)?;
+                    Err(error)
+                }
+            }
+        }
+        .await;
+        if let Err(error) = &result {
+            let id = self.ids.next_id().map_err(|_| {
+                tracing::error!(event="audit.persistence_failed", %request_id, "initial credential failure audit unavailable");
+                CredentialError::Internal
+            })?;
+            let event = AuditEvent {
+                id,
+                request_id,
+                tenant_id: None,
+                actor_type: ActorType::System,
+                actor_id: None,
+                action: "credential.set".into(),
+                resource_type: "credential".into(),
+                resource_id: None,
+                before_data: None,
+                after_data: Some(
+                    json!({"code": target_id.map(|id| id.to_string()), "status": "initialization_failed"}),
+                ),
+                result: AuditResult::Failure,
+                failure_reason: Some(error.failure_reason()),
+                created_at: Utc::now(),
+            };
+            self.audit
+                .record_failure(&event)
+                .await
+                .map_err(|_| CredentialError::Internal)?;
+        }
+        result
     }
 
     pub async fn set_password(

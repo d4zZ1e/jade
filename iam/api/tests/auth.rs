@@ -647,10 +647,11 @@ async fn protected_routes_require_valid_access_tokens_and_keep_default_deny(pool
             assert_response_omits(&response, &[token, access.as_str(), refresh.as_str()]);
         }
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&state.services.pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&state.services.pool)
+            .await
+            .unwrap();
     assert_eq!(count, 1);
 }
 
@@ -752,10 +753,11 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&state.services.pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&state.services.pool)
+            .await
+            .unwrap();
     assert_eq!(count, 1);
 }
 

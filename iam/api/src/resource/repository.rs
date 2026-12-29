@@ -575,7 +575,7 @@ mod tests {
     use chrono::Utc;
     use iam_database::PgPool;
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn catalog_upsert_preserves_ids_and_disables_removed_definitions(pool: PgPool) {
         let now = Utc::now();
         let resource_id: SnowflakeId = "101".parse().unwrap();
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(disabled.status, ResourceStatus::Disabled);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn catalog_listing_filters_in_sql_and_rolls_back(pool: PgPool) {
         let mut tx = pool.begin().await.unwrap();
         let now = Utc::now();

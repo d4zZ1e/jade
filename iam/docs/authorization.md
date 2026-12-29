@@ -170,3 +170,11 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 5. `--platform-admin-user-id <id>` 仅用于本地可信 bootstrap：同一事务锁定并校验用户为 active 后幂等分配 `platform_admin`，并以 system 审计记录；不接受 HTTP 调用，disabled/removed 或不存在用户被拒绝。
 
 `serve` 不自动迁移、不自动同步目录或创建系统角色。新建租户后应显式重跑 `seed`；在同步前调用平台显式跨租户成员角色端点或由平台管理员分配 `tenant_admin` 前，租户保持默认拒绝。迁移、回退、最小运行权限与 `iam_runtime` 约束见 [数据库与迁移](database.md)，审计白名单见 [审计事件](audit.md)，请求门禁与限流顺序见 [HTTP 安全机制](http-security.md)，实际验证记录见 [验收记录](verification.md)。
+
+## 版本化 SQL 初始快照
+
+`202612290002_initial_iam_data.sql` 固化本发布的 10 个资源、29 个权限以及 platform_admin/tenant_admin 的 19/10 项明确授权，不增加权限或 HTTP 路由。空库自动准备 default 租户及无凭据平台管理员；后续显式 seed 设置缺失凭据，初始用户不自动成为租户成员，平台资格不能绕过 active 成员与租户域授权。
+
+首次迁移复用语义一致的 active 目录/系统角色 ID 和资料，缺失则补齐；停用、安全语义冲突、普通角色占名或模板外授权均拒绝。已发布 SQL 快照不可随未来目录或模板修改而重写；后续新增版本迁移或运行现有可信 seed 同步交付。快照测试逐项比较 code/scope/resource/action、角色属性和明确模板集合，历史可逆 fixture 与完整迁移集成测试分开。
+
+SQL 成功审计与实际写入原子提交，失败由迁移非零退出及脱敏部署日志记录；现有 API 与 seed 独立失败审计保持不变。重复 migrate 不修复运营状态，裸 seed 不写凭据，显式密码初始化不恢复平台角色分配。

@@ -32,6 +32,8 @@ async fn request(port: u16, path: &str) -> String {
 }
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn serve_health_and_sigterm(pool: PgPool) {
+    let before: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM resources)+(SELECT count(*) FROM permissions)+(SELECT count(*) FROM roles)+(SELECT count(*) FROM role_permissions)")
+        .fetch_one(&pool).await.unwrap();
     let mut url = url::Url::parse(
         &std::env::var("DATABASE_URL").expect("start scripts/test-db.sh and set DATABASE_URL"),
     )
@@ -87,7 +89,7 @@ async fn serve_health_and_sigterm(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(
-        synchronized_rows, 0,
+        synchronized_rows, before,
         "serve must not synchronize authorization catalog or system roles"
     );
     assert!(

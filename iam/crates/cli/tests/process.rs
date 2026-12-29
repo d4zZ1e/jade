@@ -1,5 +1,59 @@
 use std::process::Command;
 
+#[test]
+fn secret_parse_failures_are_redacted_before_configuration_or_network() {
+    let sentinel = "process-sensitive-unique-sentinel";
+    for args in [
+        vec!["seed", "--initial-admin-password"],
+        vec!["seed", "--initial-admin-password", "short"],
+        vec![
+            "seed",
+            "--initial-admin-password",
+            sentinel,
+            "--initial-admin-password",
+            sentinel,
+        ],
+        vec![
+            "seed",
+            "--initial-admin-password",
+            sentinel,
+            "--platform-admin-user-id",
+            "123",
+        ],
+        vec![
+            "seed",
+            "--initial-admin-password",
+            sentinel,
+            "--unknown",
+            sentinel,
+        ],
+        vec!["seed", "--platform-admin-user-id", sentinel],
+        vec!["serve", "--initial-admin-password", sentinel],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+            .args(["--config-dir", "does-not-exist"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!combined.contains(sentinel));
+        assert!(!combined.contains("short"));
+        assert!(combined.contains("invalid command line arguments"));
+        assert!(!combined.contains("configuration"));
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_api-server"))
+        .args(["seed", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--initial-admin-password <PASSWORD>"));
+}
+
 const TEST_JWT_SECRET: &str = "test-cli-jwt-secret-20261228-abcdefghijklmnop";
 
 #[test]

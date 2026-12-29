@@ -25,6 +25,10 @@ fn actor(ids: &SnowflakeGenerator) -> AuditActor {
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
+    let baseline_users: u64 = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap() as u64;
     let ids = Arc::new(SnowflakeGenerator::new(11).unwrap());
     let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
@@ -163,7 +167,7 @@ async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
     assert_eq!(first_page.0.len(), 2);
     assert_eq!(first_page.0[0].id, dave_id);
     assert_eq!(first_page.0[1].id, erin_id);
-    assert_eq!(first_page.1.total, 5);
+    assert_eq!(first_page.1.total, baseline_users + 5);
     assert_eq!(first_page.1.total_pages, 3);
     assert!(first_page.1.has_next);
 

@@ -200,3 +200,29 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 操作边界保持：迁移 down 会按设计删除授权数据并保留审计，必须先备份；`seed --platform-admin-user-id` 仅用于可信本地引导，不能通过 HTTP 触发。
 
 收尾：已执行 `sh scripts/test-db.sh stop`，清理带 `iam.phase01=test` 标签的临时容器 `iam-phase01-test-db` 及其匿名卷，未操作其他容器或生产数据。
+
+## SQL 初始化数据与初始凭据复验（2026-12-29，当前实现）
+
+变更 `add-sql-initialization-data` 以 `migrations/202612290002_initial_iam_data.sql` 作为 SQLx 管理的 up-only 事务迁移，在统一授权结构之后一次性初始化固定数据。新库执行全部迁移后共有七个 applied 版本；初始化写入 active `default` 租户、active `platform.admin` 用户（占位邮箱 `platform.admin@iam.invalid`）、10 个资源、29 个权限、`platform_admin` 与 `tenant_admin` 两个系统角色、19/10 项明确模板授权以及初始平台角色分配。迁移不写入 `user_credentials`、`tenant_members`、`tenant_member_roles`，也不新增永久表；完整迁移后的初始管理员登录失败，直到显式执行凭据初始化。
+
+迁移仅对实际新增的数据写 system 成功审计，并在同一事务写入 `iam.initialize`；兼容旧对象保留真实 ID、不重复审计，主体占名、目录语义漂移、普通角色占名、模板外授权及候选 ID 冲突会整体拒绝。目录锁严格采用既有 catalog → role 顺序，SQL 故障使整个数据版本回滚且不伪造已回滚事务外的独立失败审计。冻结标识来源记录在 `seeds/initial-iam-ids.json`，`iam-core` 测试验证正 Snowflake ID、UUID v7、跨表唯一性与分配来源；真实 PostgreSQL 测试覆盖空库、旧 seed 目录、部分目录、disabled 定义、scope/action 漂移、普通角色占名、模板外授权、审计写入故障与事务重试。迁移失败输出及 Compose 日志均未包含连接串、临时密码、占位邮箱或 SQL 参数。
+
+`seed --initial-admin-password` 使用 `SecretString` 接收命令行临时密码，与 `--platform-admin-user-id` 互斥；原始 UTF-8 长度须为 12–128 字节且不 trim。参数不进入 `AppConfig`，命令不要求 JWT secret，仍要求显式 worker。凭据服务固定目标为 SQL 创建且 active 的 `platform.admin`，在事务内加锁并重查状态，复用现有随机盐密码散列与 `spawn_blocking`，仅创建缺失凭据；已有凭据返回 `already-exists`，保持 ID、哈希、时间与成功审计不变。新增凭据与 `credential.set` system 成功审计同事务，失败回滚后独立写固定原因的失败审计；裸 seed 不恢复被删除的凭据，显式设置凭据不恢复已撤销的平台角色分配。CLI、数据库和敏感哨兵测试验证成功/失败输出均不包含密码或 PHC，宿主 argv 与 shell 历史仍属于部署方保密边界。
+
+最终静态与构建门禁：
+
+- `cargo fmt --all --check`：通过。
+- `SQLX_OFFLINE=true cargo clippy --offline --workspace --all-targets --all-features -- -D warnings`：通过。
+- 完整工作区测试在补齐最后一个 CLI seed 进程用例前通过 223 项（38 个测试目标，0 失败、0 忽略，包含真实 PostgreSQL、并发 seed、登录与域隔离、迁移冲突、故障注入和 compile-fail doctest）；随后仅 `crates/cli/tests/seed.rs` 新增第 7 个用例，重新运行该目标 7/7 通过，生产实现代码未再修改。
+- `SQLX_OFFLINE=true cargo build --offline --workspace --locked`：通过。
+- 完整迁移库执行 `cargo sqlx prepare --workspace --check`：通过，工作区查询描述与 `.sqlx` 一致。
+- `/private/tmp/iam-openapi-validator/bin/python -m openapi_spec_validator api/openapi.yaml`：`api/openapi.yaml: OK`。
+
+隔离 Compose 发布验证使用新卷、专用项目 `iam-phase01-verify`（PostgreSQL `127.0.0.1:55440`、API `127.0.0.1:58081`）及本次构建镜像 `sha256:dbc2292e62819dd0ab3d5469b7dbd87b72310f3ccb3d360dbe9ca1be9b378e52`：
+
+- 先迁移到六个历史结构版本并制造初始主体冲突后，`api` 启动受阻，`migrate` 非零退出，数据库保留六个结构版本且 tenants/audit_events 均为 0，迁移日志包含固定错误但不含临时密码、邮箱或 SQL。
+- 清除冲突后重新启动，七个迁移全部成功，API `/health/ready` 返回 200，`user_credentials` 为 0，审计为 74 条；运行时容器以 UID/GID `10001:10001` 运行且 serve 环境不含初始化密码。
+- 以独立 worker `102`、无 JWT secret 的 `api` 镜像执行 `seed --initial-admin-password`，仅输出创建状态与白名单 ID，不泄露临时密码或 PHC；随后真实登录成功，并访问 `/api/v1/users`、`/api/v1/tenants` 均为 200。
+- 同一镜像执行 `scripts/verify-restore.sh iam-phase01-verify` 通过；独立的 `scripts/verify-initial-restore.py` 验证了初始化前备份恢复保留历史元数据、表所有者与审计，匹配镜像只应用一次数据迁移，恢复副本无凭据且拒绝跨越初始化边界的 down。
+
+收尾：专用 PostgreSQL 测试容器已清理。隔离 Compose 项目 `iam-phase01-verify` 与验证卷的清理命令因自动审批配额耗尽而未执行，未绕过审批；该项目只包含本次验证容器与测试卷，未操作其他项目或生产数据。

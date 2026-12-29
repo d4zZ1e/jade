@@ -1,6 +1,7 @@
-//! Command parsing contains no business logic or secret CLI parameters.
+//! Command parsing validates secret inputs without rendering their values.
 use clap::{Args, Parser, Subcommand};
 use iam_core::SnowflakeId;
+use secrecy::SecretString;
 use std::{net::IpAddr, path::PathBuf};
 #[derive(Parser)]
 #[command(
@@ -15,6 +16,20 @@ pub struct Cli {
     pub config_dir: PathBuf,
     #[command(subcommand)]
     pub command: Command,
+}
+impl Cli {
+    /// Clap's ordinary diagnostic may echo unknown arguments or invalid values.
+    /// Keep help/version, but render all parse failures from fixed text only.
+    pub fn try_parse_redacted_from<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        Self::try_parse_from(args).map_err(|error| match error.kind() {
+            clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion => error,
+            kind => clap::Error::raw(kind, "invalid command line arguments; use --help"),
+        })
+    }
 }
 #[derive(Subcommand)]
 pub enum Command {
@@ -40,6 +55,17 @@ pub struct ServeArgs {
 pub struct SeedArgs {
     #[arg(long)]
     pub platform_admin_user_id: Option<SnowflakeId>,
+    /// Initialize only a missing credential for the active SQL-created administrator.
+    #[arg(long, value_name = "PASSWORD", value_parser = parse_initial_admin_password,
+          conflicts_with = "platform_admin_user_id")]
+    pub initial_admin_password: Option<SecretString>,
+}
+
+fn parse_initial_admin_password(raw: &str) -> Result<SecretString, &'static str> {
+    if !(iam_api::PASSWORD_MIN_BYTES..=iam_api::PASSWORD_MAX_BYTES).contains(&raw.len()) {
+        return Err("initial administrator password must be 12-128 UTF-8 bytes");
+    }
+    Ok(SecretString::from(raw.to_owned()))
 }
 #[derive(Subcommand)]
 pub enum MigrationCommand {
@@ -113,6 +139,68 @@ mod tests {
                 Cli::try_parse_from(argv).err().unwrap().kind(),
                 clap::error::ErrorKind::DisplayHelp
             );
+        }
+    }
+
+    #[test]
+    fn initial_secret_uses_raw_utf8_bytes_and_parser_errors_are_redacted() {
+        use secrecy::ExposeSecret;
+        for input in [" ".repeat(12), "a".repeat(128), "界".repeat(4)] {
+            let parsed = Cli::try_parse_redacted_from([
+                "api-server",
+                "seed",
+                "--initial-admin-password",
+                &input,
+            ])
+            .unwrap();
+            let Command::Seed(args) = parsed.command else {
+                panic!("expected seed")
+            };
+            assert_eq!(args.initial_admin_password.unwrap().expose_secret(), &input);
+        }
+        for input in ["a".repeat(11), "a".repeat(129), "界".repeat(43)] {
+            assert!(
+                Cli::try_parse_redacted_from([
+                    "api-server",
+                    "seed",
+                    "--initial-admin-password",
+                    &input
+                ])
+                .is_err()
+            );
+        }
+        let sentinel = "sensitive-cli-unique-sentinel";
+        for tail in [
+            vec!["seed", sentinel],
+            vec!["seed", "--initial-admin-password"],
+            vec![
+                "seed",
+                "--initial-admin-password",
+                sentinel,
+                "--initial-admin-password",
+                sentinel,
+            ],
+            vec![
+                "seed",
+                "--initial-admin-password",
+                sentinel,
+                "--platform-admin-user-id",
+                "123",
+            ],
+            vec!["seed", "--platform-admin-user-id", sentinel],
+            vec![
+                "seed",
+                "--initial-admin-password",
+                sentinel,
+                "--unknown",
+                sentinel,
+            ],
+            vec!["serve", "--initial-admin-password", sentinel],
+        ] {
+            let args = std::iter::once("api-server").chain(tail);
+            let error = Cli::try_parse_redacted_from(args).err().unwrap();
+            assert!(!error.to_string().contains(sentinel));
+            assert!(!format!("{error:?}").contains(sentinel));
         }
     }
 }

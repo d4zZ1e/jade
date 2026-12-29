@@ -37,3 +37,18 @@ pub use tenant::{
     NewTenant, Tenant, TenantChanges, TenantError, TenantFilter, TenantService, TenantStatus,
 };
 pub use user::{NewUser, User, UserChanges, UserError, UserFilter, UserService, UserStatus};
+
+// Low-level catalog/role mutation fixtures intentionally start before production
+// data. HTTP and application integration tests always use the full MIGRATOR.
+#[cfg(test)]
+pub(crate) static HISTORICAL_MIGRATOR: std::sync::LazyLock<sqlx::migrate::Migrator> =
+    std::sync::LazyLock::new(|| sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            iam_database::MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 202612290001)
+                .cloned()
+                .collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    });

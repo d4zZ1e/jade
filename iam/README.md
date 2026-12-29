@@ -36,8 +36,8 @@ cargo run -p iam-cli -- --help
 api-server --env production serve
 api-server --env production migrate up
 api-server --env production migrate status
-api-server --env production migrate down --steps 1 --confirm-production --recovery-plan docs/recovery-plan.md
-api-server --env production seed
+# 初始化数据版本不可逆；down 不得跨越该版本，恢复见 docs/recovery-plan.md
+api-server --env production seed --initial-admin-password "${INITIAL_ADMIN_PASSWORD:?临时提供初始密码}"
 api-server --env production seed --platform-admin-user-id 123456789
 api-server --env production config check
 docker compose run --rm migrate
@@ -45,7 +45,9 @@ docker compose run --rm migrate
 docker compose run --rm -e APP_SNOWFLAKE__WORKER_ID=2 api seed
 ```
 
-`seed` 不需要 JWT 密钥，也不创建租户或测试凭据。它同步 `platform_admin` 与所有现有租户的 `tenant_admin`；`--platform-admin-user-id` 仅用于本地可信 bootstrap，会验证目标用户为 active。`serve` 不自动执行同步；新建租户后应显式重跑 seed。并发 seed 需分配不同 worker，重复执行保持幂等，详见 [Seed 边界](seeds/README.md)。
+完整 `migrate up` 自动创建 active `default` 租户、active `platform.admin` 全局用户（非投递占位邮箱 `platform.admin@iam.invalid`）、现有 10 个资源/29 个权限和系统角色及平台分配。SQL 不创建密码凭据或租户成员；服务 ready 不代表管理员可以登录。首次部署按 `migrate → seed --initial-admin-password <PASSWORD> → serve` 执行。密码不设默认值，使用临时受控终端提供；宿主 argv 与 shell 历史可能可见，应用输出脱敏不消除此宿主边界。不要把初始化密码放进永久服务配置或提交仓库。
+
+`seed` 不需要 JWT 密钥，也不创建租户或用户；裸 seed 不写凭据。显式密码参数仅创建 active `platform.admin` 缺失凭据，已有凭据跳过且不轮换；它与 `--platform-admin-user-id` 互斥，设置密码不恢复已撤销的角色。它同步 `platform_admin` 与所有现有租户的 `tenant_admin`；`--platform-admin-user-id` 仅用于本地可信 bootstrap，会验证目标用户为 active。`serve` 不自动执行同步；新建租户后应显式重跑 seed。并发 seed 需分配不同 worker，重复执行保持幂等，详见 [Seed 边界](seeds/README.md)。
 
 生产环境配置需只读挂载 configs/production.toml 或通过 APP_ 注入必填字段。serve 不迁移。迁移失败阻止新服务启动，运行账号无 DDL 权限；down 前必须停止服务并准备备份；回退旧 WorkerGuard 版本须恢复其历史高水位，见 docs/recovery-plan.md。脚本不自动执行破坏性恢复。
 

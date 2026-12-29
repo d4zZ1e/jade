@@ -42,3 +42,11 @@
 请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，凭据管理路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 `platform:credential:read` / `platform:credential:write` 执行 allow-only 授权；仅持登录 Access Token 或没有显式角色授权仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
 
 实现位于 `api/src/credential/`，真实 PostgreSQL 与敏感哨兵测试位于 `api/tests/credentials.rs`、`api/tests/http_api.rs`；完整权限模型见 [统一授权体系](authorization.md)。
+
+## 可信 seed 的初始凭据
+
+`CredentialService::initialize_initial_admin_password(SecretString) -> Result<(CredentialMetadata, bool), CredentialError>` 是本地可信入口，不注册 HTTP 路由，不接受任意 user_id 或 actor。命令为 `api-server seed --initial-admin-password <PASSWORD>`，与 `--platform-admin-user-id` 互斥，要求完整迁移及独立 worker，无需 JWT。裸 seed 不写凭据。
+
+目标为已存在且 active 的 platform.admin；事务前复用原始 UTF-8 长度校验、spawn_blocking 与独立随机盐 Argon2id PHC，事务内锁定并重新检查用户、检查已有密码凭据，只在缺失时插入。已有时返回原 metadata 和 false，不比较输入与原密码，也不更改哈希/ID/时间/成功审计。并发调用通过用户锁和唯一约束仅创建一次。缺失或 disabled 用户返回固定脱敏错误，不创建、启用或恢复角色。
+
+凭据及 credential.set system 成功事件同事务，失败回滚后独立记录 system 失败事件；此前 seed 目录/角色阶段已独立提交。撤销后显式带密码可重建缺失凭据，裸 seed 或 migrate up 不会重建；该流程不恢复平台分配或租户成员。轮换仍走已有设置流程。应用输出不含密码或 PHC，宿主进程参数和 shell 历史仍可能保存命令行值，应在受控终端临时提供。

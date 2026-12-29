@@ -364,7 +364,7 @@ mod tests {
             .unwrap()
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn sync_preserves_ids_updates_status_and_disables_removed_definitions(pool: PgPool) {
         sqlx::query(
             "INSERT INTO resources (id, code, name, scope, status, description) VALUES \
@@ -459,7 +459,7 @@ mod tests {
         tx.rollback().await.unwrap();
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn scope_conflict_rolls_back_all_catalog_changes(pool: PgPool) {
         sqlx::query(
             "INSERT INTO resources (id, code, name, scope, status) \
@@ -492,7 +492,7 @@ mod tests {
         assert_eq!(scope, "platform");
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn concurrent_syncs_serialize_and_converge_to_one_catalog(pool: PgPool) {
         let catalog = service(pool.clone());
         let (first, second) = tokio::join!(catalog.sync(), catalog.sync());
@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(audits, resource_count + PERMISSION_DEFINITIONS.len() as i64);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn listing_filters_and_pagination_bound_sql_queries(pool: PgPool) {
         let catalog = service(pool.clone());
         catalog.sync().await.unwrap();

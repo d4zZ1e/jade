@@ -687,12 +687,12 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         create_sql.contains("FROM tenants") && create_sql.contains("FROM tenant_members"),
         "expected tenant/member gate queries, got: {create_sql}"
     );
-    for table in ["FROM roles", "FROM tenant_member_roles"] {
-        assert!(
-            !create_sql.contains(table),
-            "authorization denial must not read {table}: {create_sql}"
-        );
-    }
+    // Live authorization reads are gate work, not member-handler work.
+    assert!(create_sql.contains("FROM tenant_member_roles"));
+    assert!(
+        !create_sql.contains("SELECT id, tenant_id, user_id, status"),
+        "denied request must not load member-handler rows: {create_sql}"
+    );
     for write in ["INSERT INTO", "UPDATE ", "DELETE FROM"] {
         assert!(
             !create_sql.contains(write),
@@ -720,10 +720,10 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         list_sql.contains("FROM tenants") && list_sql.contains("FROM tenant_members"),
         "expected tenant/member gate queries, got: {list_sql}"
     );
+    assert!(list_sql.contains("FROM tenant_member_roles"));
     for fragment in [
-        "FROM roles",
-        "FROM tenant_member_roles",
-        "ORDER BY",
+        "SELECT count(*) FROM tenant_members",
+        "SELECT id, tenant_id, user_id, status",
         "LIMIT",
     ] {
         assert!(

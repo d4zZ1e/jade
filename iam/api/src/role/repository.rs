@@ -791,7 +791,7 @@ mod tests {
         .unwrap();
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn role_repository_enforces_domain_versions_and_idempotent_relations(pool: PgPool) {
         seed_parents(&pool).await;
         let mut tx = pool.begin().await.unwrap();
@@ -1261,7 +1261,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn role_delete_matches_version_and_requires_relations_cleaned(pool: PgPool) {
         seed_parents(&pool).await;
         let mut tx = pool.begin().await.unwrap();

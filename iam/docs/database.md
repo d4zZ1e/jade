@@ -11,7 +11,7 @@
 
 当前单实例 Snowflake 不访问数据库，不使用 worker 锁、租约或状态表。原始 foundation 迁移保持校验和不变；新增 202612280002_remove_worker_coordination 删除 snowflake_workers 和保护触发器函数。升级前须停止旧 WorkerGuard 服务；新服务要求迁移全部完成。回滚该清理迁移只能恢复表结构和空槽位，不能恢复历史高水位；若需运行旧二进制，须从升级前备份恢复高水位后再启动，详见 docs/recovery-plan.md。
 
-当前迁移顺序为 `202612280001_foundation`、`202612280002_remove_worker_coordination`、`202612280003_user_credentials`、`202612280004_request_id_uuid`、`202612280005_tenant_membership`、`202612290001_unified_authorization`。第三项新增全局业务表，第四项把审计请求关联标识从 BIGINT 改为 UUID，第五项新增共享 Schema 的租户与成员表，第六项新增统一授权体系的资源/权限目录、角色与角色分配表并补充 `tenant_members (tenant_id, id)` 唯一约束；均不修改已发布迁移：
+当前迁移顺序为 `202612280001_foundation`、`202612280002_remove_worker_coordination`、`202612280003_user_credentials`、`202612280004_request_id_uuid`、`202612280005_tenant_membership`、`202612290001_unified_authorization`、`202612290002_initial_iam_data`。第三项新增全局业务表，第四项把审计请求关联标识从 BIGINT 改为 UUID，第五项新增共享 Schema 的租户与成员表，第六项新增统一授权体系的资源/权限目录、角色与角色分配表并补充 `tenant_members (tenant_id, id)` 唯一约束；均不修改已发布迁移：
 
 - `users`：正 Snowflake BIGINT 主键、规范化且全局唯一的 username/email、可空 display_name、active/disabled status、UTC created_at/updated_at；命名 CHECK 约束校验主键、格式与状态，`users_username_key`/`users_email_key` 保证唯一性。
 - `user_credentials`：正 Snowflake BIGINT 主键、指向 `users(id)` 的 `ON DELETE RESTRICT` 外键、仅允许 password 的 credential_type、`$argon2id$` 前缀的不可逆验证器、UTC 时间戳；`user_credentials_user_type_key` 保证每个用户每种凭据最多一行。
@@ -31,7 +31,13 @@
 
 `iam_runtime` 对目录表只有 SELECT/INSERT 及列级 UPDATE（`resources`: name/description/status/updated_at；`permissions`: description/status/updated_at），没有 DELETE/TRUNCATE/DDL；对 `roles` 有 SELECT/INSERT/DELETE 与 `name`、`description`、`status`、`updated_at`、`version` 的列级 UPDATE（无 `id`/`tenant_id`/`domain`/`code`/`is_system`/`created_at` 写权限），对 `role_permissions`、`tenant_member_roles`、`platform_user_roles` 有 SELECT/INSERT/DELETE；六张表均无 TRUNCATE、DDL 或系统角色删除权限（后者由触发器拒绝）。授权数据的 down 只删除六张新表并移除 `tenant_members_tenant_id_id_key`，不删除 `audit_events` 中的历史事实。
 
-隔离库验证可用 `sh scripts/test-db.sh start && sh scripts/test-db.sh ready`，随后仅在当前 shell 设置 `APP_DATABASE__URL=postgres://iam_test:iam_test_only@127.0.0.1:55439/iam_test`，依次执行 `SQLX_OFFLINE=true cargo run -p iam-cli -- migrate up`、`SQLX_OFFLINE=true cargo run -p iam-cli -- migrate status`、`SQLX_OFFLINE=true cargo run -p iam-cli -- migrate down --steps 1` 和再次 `SQLX_OFFLINE=true cargo run -p iam-cli -- migrate up`。`--steps 1` 回退第六项授权迁移并删除六张授权表与新增唯一约束（保留租户、成员与审计历史）；`--steps 2` 再回退第五项并删除全部租户与成员数据；`--steps 3` 还会执行第四项 request_id 结构兼容回退。任何 down 都只允许在停止服务、确认备份和恢复方案后用于显式回退；生产命令必须带 `--confirm-production --recovery-plan docs/recovery-plan.md`，不得作为常规降级或数据清理手段。
+第七项是单次、事务化、up-only 数据迁移，不增加永久表。它准备 active `default`（默认租户）、active `platform.admin`（平台管理员，占位邮箱 `platform.admin@iam.invalid`）、10 个资源/29 个权限、platform_admin/tenant_admin 及 19/10 项明确模板授权、初始平台角色分配。SQL 不写凭据、租户成员或成员角色。邮箱不代表已验证或可投递，部署后通过已有管理接口更新。
+
+迁移以 catalog → role 顺序获取既有事务 advisory lock，并保留 SQLx 默认迁移锁。兼容旧目录/系统角色时保留其 ID 和资料，只补缺失定义或模板授权；初始 tenant code、username/email 占用、待插入冻结 ID 被其他对象占用、停用定义、安全语义漂移、普通角色占名或模板外授权均整体拒绝，不接管旧账号。实际新增行与 system 成功审计同事务；失败仅输出固定迁移错误并非零退出，已有结构迁移保留，本数据版本及其成功审计回滚，可排障后重试。不要绕过 Migrator 手工重跑 SQL。
+
+隔离库先执行 `migrate up`、`migrate status`、再次 `migrate up`，无需 worker、JWT 或密码。第二次不新增业务行和审计，也不会恢复运营后修改的资料、状态、凭据或已撤销角色分配。首次登录必须再显式 `seed --initial-admin-password <PASSWORD>`，该 seed 使用独立合法 worker，无需 JWT。
+
+该数据版本不提供 down 文件。完整迁移后 `migrate down --steps 1` 必须失败，任何更高版本的多步 down 只要跨越该边界也在全部副作用前拒绝。六条历史结构迁移仍可在初始化前的隔离 fixture 中验证可逆生命周期；不得将完整数据库伪称为空库。恢复使用迁移前备份和匹配镜像，或经评审的新前向修复迁移；不删除 `_sqlx_migrations` 记录、不伪造空 down、不删除共享目录/主体/审计。生产 down 的确认标志不绕过不可逆检查。
 
 部署账号初始化使用 deploy/init-db.sql，IAM_MIGRATOR_PASSWORD 与 IAM_RUNTIME_PASSWORD 从环境注入，脚本不打印密码。运行角色不拥有对象、无 CREATE/ALTER/DROP；审计事实仅 INSERT/SELECT。新数据库先由独立管理员初始化角色，再以 iam_migrator 迁移；不得把管理员或迁移凭证交给服务。
 

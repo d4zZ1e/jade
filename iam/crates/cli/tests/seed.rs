@@ -1,6 +1,370 @@
 use sqlx::PgPool;
 use std::process::{Command, Output, Stdio};
 
+const INITIAL_SECRET: &str = "seed-initial-test-sensitive-sentinel";
+
+#[sqlx::test(migrations = false)]
+async fn migration_conflict_cli_reports_fixed_error_without_input_or_sql(pool: PgPool) {
+    let mut connection = pool.acquire().await.unwrap().detach();
+    iam_database::MIGRATOR
+        .run_direct(Some(202612290001), &mut connection, false)
+        .await
+        .unwrap();
+    drop(connection);
+    sqlx::query("INSERT INTO users(id,username,email,display_name) VALUES(9001,'occupied','platform.admin@iam.invalid','migration-sensitive-sentinel')").execute(&pool).await.unwrap();
+    let url = database_url(&pool);
+    let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .env("APP_DATABASE__URL", &url)
+        .env_remove("APP_SNOWFLAKE__WORKER_ID")
+        .env_remove("APP_AUTH__JWT_SECRET")
+        .args(["migrate", "up"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_redacted(&output);
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(combined.contains("migration failed"));
+    for sensitive in [
+        &url,
+        "migration-sensitive-sentinel",
+        "platform.admin@iam.invalid",
+        "INSERT INTO",
+        "initial_iam$",
+    ] {
+        assert!(!combined.contains(sensitive));
+    }
+    let counts:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM users),(SELECT count(*) FROM tenants),(SELECT count(*) FROM audit_events)").fetch_one(&pool).await.unwrap();
+    assert_eq!(counts, (1, 0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn migration_cli_needs_no_worker_jwt_or_secret_and_repeated_up_keeps_audit(pool: PgPool) {
+    let url = database_url(&pool);
+    for command in ["up", "status", "up"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .env("APP_DATABASE__URL", &url)
+            .env_remove("APP_SNOWFLAKE__WORKER_ID")
+            .env_remove("APP_AUTH__JWT_SECRET")
+            .args(["migrate", command])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_redacted(&output);
+        if command == "status" {
+            assert!(String::from_utf8_lossy(&output.stdout).contains("202612290002: applied"));
+        }
+        let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(audits, 74);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .env("APP_DATABASE__URL", &url)
+        .env_remove("APP_SNOWFLAKE__WORKER_ID")
+        .env_remove("APP_AUTH__JWT_SECRET")
+        .args(["migrate", "down", "--steps", "1"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_redacted(&output);
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(combined.contains("migration failed"));
+    assert!(!combined.contains("platform.admin@iam.invalid"));
+    assert!(!combined.contains(&url));
+}
+
+fn assert_redacted(output: &Output) {
+    for bytes in [&output.stdout, &output.stderr] {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains(INITIAL_SECRET));
+        assert!(!text.contains("$argon2"));
+        assert!(!text.contains("credential_hash"));
+    }
+}
+
+async fn credential_snapshot(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar("SELECT row_to_json(c)::text FROM user_credentials c")
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn explicit_seed_creates_missing_credential_without_restoring_assignments(pool: PgPool) {
+    let url = database_url(&pool);
+    for worker in ["71", "72"] {
+        let output = seed_command(&url, worker).output().unwrap();
+        assert_success(&output);
+        assert_redacted(&output);
+        assert!(credential_snapshot(&pool).await.is_none());
+    }
+    let created = seed_command(&url, "73")
+        .args(["--initial-admin-password", INITIAL_SECRET])
+        .output()
+        .unwrap();
+    assert_success(&created);
+    assert_redacted(&created);
+    assert!(String::from_utf8_lossy(&created.stdout).contains("initial credential created"));
+    let original = credential_snapshot(&pool).await;
+    let repeated = seed_command(&url, "74")
+        .args(["--initial-admin-password", "different-valid-initial-secret"])
+        .output()
+        .unwrap();
+    assert_success(&repeated);
+    assert_redacted(&repeated);
+    assert!(String::from_utf8_lossy(&repeated.stdout).contains("already-exists"));
+    assert!(credential_snapshot(&pool).await == original);
+    sqlx::raw_sql("DELETE FROM user_credentials; DELETE FROM platform_user_roles;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bare = seed_command(&url, "75").output().unwrap();
+    assert_success(&bare);
+    assert!(credential_snapshot(&pool).await.is_none());
+    let recreated = seed_command(&url, "76")
+        .args(["--initial-admin-password", INITIAL_SECRET])
+        .output()
+        .unwrap();
+    assert_success(&recreated);
+    assert_redacted(&recreated);
+    assert!(credential_snapshot(&pool).await != original);
+    let assignments: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_user_roles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(assignments, 0);
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action='credential.set' AND result='success'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, 2);
+    // Re-running migrate never repairs operational state or rotates the new credential.
+    let before = credential_snapshot(&pool).await;
+    sqlx::query("UPDATE tenants SET name='Operational label',status='disabled'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    iam_database::migrate_up(&pool).await.unwrap();
+    assert!(credential_snapshot(&pool).await == before);
+    let state: (String, String) = sqlx::query_as("SELECT name,status FROM tenants")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, ("Operational label".into(), "disabled".into()));
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn credential_phase_failure_preserves_committed_catalog_and_records_failure(pool: PgPool) {
+    sqlx::query("UPDATE resources SET name='Old name' WHERE code='platform:user'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET status='disabled' WHERE username='platform.admin'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let output = seed_command(&database_url(&pool), "77")
+        .args(["--initial-admin-password", INITIAL_SECRET])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_redacted(&output);
+    assert!(credential_snapshot(&pool).await.is_none());
+    let name: String = sqlx::query_scalar("SELECT name FROM resources WHERE code='platform:user'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(name, "Platform Users");
+    let failures:i64=sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE action='credential.set' AND actor_type='system' AND result='failure'").fetch_one(&pool).await.unwrap();
+    assert_eq!(failures, 1);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPool) {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Method, Request, StatusCode},
+    };
+    use iam_api::{AppState, Services};
+    use iam_core::SnowflakeGenerator;
+    use secrecy::SecretString;
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    let services = Arc::new(Services::new(
+        pool.clone(),
+        Arc::new(SnowflakeGenerator::new(78).unwrap()),
+        SecretString::from("initial-flow-jwt-secret-at-least-32-bytes".to_owned()),
+        1000,
+    ));
+    let router =
+        iam_api::build_router(AppState { services }, iam_http::HttpOptions::default()).unwrap();
+    async fn call(
+        router: &axum::Router,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        token: Option<&str>,
+        tenant: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/json");
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
+        if let Some(tenant) = tenant {
+            builder = builder.header("x-tenant-id", tenant);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                builder
+                    .body(body.map_or_else(Body::empty, |v| Body::from(v.to_string())))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+    let login = json!({"username":"platform.admin","password":INITIAL_SECRET});
+    assert_eq!(
+        call(
+            &router,
+            Method::POST,
+            "/api/v1/auth/login",
+            Some(login.clone()),
+            None,
+            None
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let output = seed_command(&database_url(&pool), "79")
+        .args(["--initial-admin-password", INITIAL_SECRET])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    assert_redacted(&output);
+    let (status, body) = call(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(login),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let token = body["data"]["access_token"].as_str().unwrap();
+    for path in ["/api/v1/users", "/api/v1/tenants"] {
+        assert_eq!(
+            call(&router, Method::GET, path, None, Some(token), None)
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    let (tenant,user,role):(String,String,String)=sqlx::query_as("SELECT t.id::text,u.id::text,r.id::text FROM tenants t JOIN roles r ON r.code='tenant_admin' AND r.tenant_id=t.id CROSS JOIN users u").fetch_one(&pool).await.unwrap();
+    assert_eq!(
+        call(
+            &router,
+            Method::GET,
+            "/api/v1/tenant/members",
+            None,
+            Some(token),
+            Some(&tenant)
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, member) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/tenants/{tenant}/members"),
+        Some(json!({"user_id":user})),
+        Some(token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let member = member["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &router,
+            Method::GET,
+            "/api/v1/tenant/members",
+            None,
+            Some(token),
+            Some(&tenant)
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &router,
+            Method::PUT,
+            &format!("/api/v1/platform/tenants/{tenant}/members/{member}/roles/{role}"),
+            None,
+            Some(token),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(
+            &router,
+            Method::GET,
+            "/api/v1/tenant/members",
+            None,
+            Some(token),
+            Some(&tenant)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &router,
+            Method::GET,
+            "/api/v1/tenant/members",
+            None,
+            Some(token),
+            Some("99999999")
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+}
+
 fn database_url(pool: &PgPool) -> String {
     let mut url = url::Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
     url.set_path(pool.connect_options().get_database().unwrap());
@@ -39,6 +403,10 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
     .await
     .unwrap();
     let url = database_url(&pool);
+    let initial_audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
 
     for worker in ["51", "52"] {
         let output = seed_command(&url, worker)
@@ -60,8 +428,8 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!((resources, permissions, roles, grants), (10, 29, 1, 19));
-    assert_eq!(assignments, 1);
+    assert_eq!((resources, permissions, roles, grants), (10, 29, 2, 29));
+    assert_eq!(assignments, 2);
     let success_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
          WHERE action = 'role.assign' AND result = 'success' AND actor_type = 'system'",
@@ -69,7 +437,7 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(success_audits, 1);
+    assert_eq!(success_audits, 2);
 
     let rejected = seed_command(&url, "53")
         .args(["--platform-admin-user-id", "1002"])
@@ -86,7 +454,7 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(assignments_after, 1);
+    assert_eq!(assignments_after, 2);
     let failure_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
          WHERE action = 'role.assign' AND result = 'failure' AND actor_type = 'system'",
@@ -95,11 +463,22 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(failure_audits, 1);
+    assert_eq!(
+        initial_audits + 2,
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn concurrent_seeds_with_distinct_workers_converge(pool: PgPool) {
     let url = database_url(&pool);
+    let initial_audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let spawn = |worker: &str| {
         seed_command(&url, worker)
             .stdout(Stdio::piped())
@@ -142,11 +521,11 @@ async fn concurrent_seeds_with_distinct_workers_converge(pool: PgPool) {
             roles,
             grants
         ),
-        (10, 10, 29, 29, 1, 19)
+        (10, 10, 29, 29, 1, 29)
     );
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(audits, 39);
+    assert_eq!(audits, initial_audits);
 }

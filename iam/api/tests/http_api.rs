@@ -189,8 +189,8 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
     assert_eq!(listed.status, StatusCode::OK);
     let listed_body = listed.json();
     assert_eq!(listed_body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(listed_body["pagination"]["total"], 2);
-    assert_eq!(listed_body["pagination"]["total_pages"], 2);
+    assert_eq!(listed_body["pagination"]["total"], 3);
+    assert_eq!(listed_body["pagination"]["total_pages"], 3);
     assert_eq!(listed_body["pagination"]["has_next"], true);
     assert_eq!(
         listed
@@ -787,10 +787,11 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&restricted.state.services.pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&restricted.state.services.pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 
     let tenant = tenant_harness(
@@ -851,10 +852,11 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&tenant.state.services.pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&tenant.state.services.pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 
     let production_state = state(pool, ids);
@@ -874,10 +876,11 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&production_state.services.pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&production_state.services.pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 }
 
@@ -932,10 +935,11 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         .unwrap()
         .to_owned();
 
-    let users_before: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let users_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let tenants_before: i64 = sqlx::query_scalar("SELECT count(*) FROM tenants")
         .fetch_one(&pool)
         .await
@@ -991,10 +995,12 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         "AUTH.PERMISSION_DENIED",
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM users WHERE username <> 'platform.admin'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
         users_before
     );
     assert_eq!(
@@ -1025,10 +1031,11 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         )
         .await
         .unwrap();
-    let users_after_disable: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let users_after_disable: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE username <> 'platform.admin'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let audit_after_disable: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
         .fetch_one(&pool)
         .await
@@ -1051,10 +1058,12 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         "AUTH.PERMISSION_DENIED",
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM users WHERE username <> 'platform.admin'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
         users_after_disable
     );
     assert_eq!(

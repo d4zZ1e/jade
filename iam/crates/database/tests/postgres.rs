@@ -4,10 +4,11 @@ use iam_database::{
 use sqlx::{PgPool, Row};
 use std::time::Duration;
 
-#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn migration_lifecycle(pool: PgPool) {
-    assert_eq!(migration_status(&pool).await.unwrap().len(), 6);
-    verify_schema(&pool).await.unwrap();
+    historical_up(&pool).await.unwrap();
+    assert_eq!(migration_status(&pool).await.unwrap().len(), 7);
+    assert_eq!(verify_schema(&pool).await, Err(DbError::Migration));
     let removed: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('public.snowflake_workers')::text")
             .fetch_one(&pool)
@@ -115,8 +116,8 @@ async fn migration_lifecycle(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(restored, 1024);
-    migrate_up(&pool).await.unwrap();
-    let (a, b) = tokio::join!(migrate_up(&pool), migrate_up(&pool));
+    historical_up(&pool).await.unwrap();
+    let (a, b) = tokio::join!(historical_up(&pool), historical_up(&pool));
     a.unwrap();
     b.unwrap();
     migrate_down(&pool, 6).await.unwrap();
@@ -127,12 +128,12 @@ async fn migration_lifecycle(pool: PgPool) {
             .iter()
             .all(|(_, done)| !*done)
     );
-    migrate_up(&pool).await.unwrap();
+    historical_up(&pool).await.unwrap();
     sqlx::query("UPDATE _sqlx_migrations SET success=false")
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(migrate_up(&pool).await, Err(DbError::Migration));
+    assert_eq!(historical_up(&pool).await, Err(DbError::Migration));
     assert_eq!(migration_status(&pool).await, Err(DbError::Migration));
     sqlx::query("UPDATE _sqlx_migrations SET success=true")
         .execute(&pool)
@@ -142,7 +143,7 @@ async fn migration_lifecycle(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(migrate_up(&pool).await, Err(DbError::Migration));
+    assert_eq!(historical_up(&pool).await, Err(DbError::Migration));
     assert_eq!(migration_status(&pool).await, Err(DbError::Migration));
 }
 
@@ -939,7 +940,7 @@ fn constraint_in(error: sqlx::Error, expected: &[&str]) -> bool {
     constraint_name(error).is_some_and(|name| expected.contains(&name.as_str()))
 }
 
-#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+#[sqlx::test(migrator = "HISTORICAL_MIGRATOR")]
 async fn authorization_schema_constraints(pool: PgPool) {
     sqlx::query(
         "INSERT INTO tenants(id,code,name) VALUES (1001,'tenant-a','Tenant A'), (1002,'tenant-b','Tenant B')",
@@ -1468,7 +1469,7 @@ async fn authorization_schema_constraints(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn authorization_runtime_role_has_minimal_dml_and_no_ddl(pool: PgPool) {
     ensure_runtime_role(&pool).await;
-    migrate_up(&pool).await.unwrap();
+    historical_up(&pool).await.unwrap();
     sqlx::raw_sql("GRANT USAGE ON SCHEMA public TO iam_runtime;")
         .execute(&pool)
         .await
@@ -1649,3 +1650,24 @@ async fn authorization_runtime_role_has_minimal_dml_and_no_ddl(pool: PgPool) {
             .unwrap();
     assert_eq!(remaining_permissions, 1);
 }
+
+// Historical lifecycle deliberately stops before the irreversible production dataset.
+async fn historical_up(pool: &PgPool) -> Result<(), DbError> {
+    let mut connection = pool.acquire().await.unwrap().detach();
+    MIGRATOR
+        .run_direct(Some(202612290001), &mut connection, false)
+        .await
+        .map_err(|_| DbError::Migration)
+}
+
+static HISTORICAL_MIGRATOR: std::sync::LazyLock<sqlx::migrate::Migrator> =
+    std::sync::LazyLock::new(|| sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            MIGRATOR
+                .iter()
+                .filter(|migration| migration.version <= 202612290001)
+                .cloned()
+                .collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    });

@@ -2241,6 +2241,87 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn sql_snapshot_matches_catalog_templates_and_seed_is_unchanged(pool: PgPool) {
+        use crate::resource::PERMISSION_DEFINITIONS;
+        let resources: Vec<(String, String, String, Option<String>, String)> = sqlx::query_as(
+            "SELECT code,name,scope,description,status FROM resources ORDER BY code",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let mut expected_resources = std::collections::BTreeMap::new();
+        for definition in PERMISSION_DEFINITIONS {
+            expected_resources.insert(
+                definition.resource_code,
+                (
+                    definition.resource_code.to_owned(),
+                    definition.resource_name.to_owned(),
+                    definition.scope.as_str().to_owned(),
+                    Some(definition.resource_description.to_owned()),
+                    "active".to_owned(),
+                ),
+            );
+        }
+        assert_eq!(
+            resources,
+            expected_resources.into_values().collect::<Vec<_>>()
+        );
+        let permissions: Vec<(String,String,String,String,Option<String>)> = sqlx::query_as(
+            "SELECT p.code,r.code,p.action,p.status,p.description FROM permissions p JOIN resources r ON r.id=p.resource_id ORDER BY p.code"
+        ).fetch_all(&pool).await.unwrap();
+        let mut expected_permissions: Vec<_> = PERMISSION_DEFINITIONS
+            .iter()
+            .map(|d| {
+                (
+                    d.code().unwrap(),
+                    d.resource_code.to_owned(),
+                    d.action.to_owned(),
+                    "active".to_owned(),
+                    None,
+                )
+            })
+            .collect();
+        expected_permissions.sort();
+        assert_eq!(permissions, expected_permissions);
+        for template in [system::PLATFORM_ADMIN, system::TENANT_ADMIN] {
+            let role: (String, String, bool, String, i64) = sqlx::query_as(
+                "SELECT name,description,is_system,status,version FROM roles WHERE code=$1",
+            )
+            .bind(template.code)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                role,
+                (
+                    template.name.into(),
+                    template.description.into(),
+                    true,
+                    "active".into(),
+                    1
+                )
+            );
+            let grants: Vec<String> = sqlx::query_scalar(
+                "SELECT p.code FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.code=$1 ORDER BY p.code"
+            ).bind(template.code).fetch_all(&pool).await.unwrap();
+            let mut expected = template.permissions.to_vec();
+            expected.sort();
+            assert_eq!(grants, expected);
+        }
+        async fn snapshot(pool: &PgPool) -> Vec<String> {
+            sqlx::query_scalar("SELECT 'resource:' || row_to_json(r)::text FROM resources r UNION ALL SELECT 'permission:' || row_to_json(p)::text FROM permissions p UNION ALL SELECT 'role:' || row_to_json(r)::text FROM roles r UNION ALL SELECT 'grant:' || row_to_json(g)::text FROM role_permissions g UNION ALL SELECT 'audit:' || row_to_json(a)::text FROM audit_events a ORDER BY 1")
+                .fetch_all(pool).await.unwrap()
+        }
+        let before = snapshot(&pool).await;
+        let (catalog, roles) = services(pool.clone());
+        for _ in 0..2 {
+            catalog.sync().await.unwrap();
+            roles.sync_system_roles().await.unwrap();
+        }
+        assert_eq!(snapshot(&pool).await, before);
+    }
+
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn system_roles_sync_idempotently_with_explicit_scoped_permissions(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());
@@ -2325,7 +2406,7 @@ mod tests {
         assert_eq!(role_rows_after, role_rows);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn template_removal_revokes_permissions_and_repeated_sync_restores_them(pool: PgPool) {
         sqlx::query("INSERT INTO tenants (id, code, name) VALUES (1, 'tenant-a', 'Tenant A')")
             .execute(&pool)
@@ -2391,7 +2472,7 @@ mod tests {
         assert!(restored.iter().any(|code| code == "iam:role:assign"));
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn non_system_same_code_conflict_rolls_back_entire_sync(pool: PgPool) {
         sqlx::query("INSERT INTO tenants (id, code, name) VALUES (1, 'tenant-a', 'Tenant A')")
             .execute(&pool)
@@ -2423,7 +2504,7 @@ mod tests {
         assert_eq!((role_count, system_count, relation_count), (1, 0, 0));
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn repository_mutations_and_database_trigger_protect_system_roles(pool: PgPool) {
         sqlx::query("INSERT INTO tenants (id, code, name) VALUES (1, 'tenant-a', 'Tenant A')")
             .execute(&pool)
@@ -2476,7 +2557,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn role_crud_patch_filters_and_cross_scope_404(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -2692,7 +2773,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn concurrent_patch_and_delete_respect_versions(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -2771,7 +2852,7 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn system_roles_and_assigned_roles_are_protected_and_delete_cleans_relations(
         pool: PgPool,
     ) {
@@ -2933,7 +3014,7 @@ mod tests {
         ));
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn duplicate_create_persists_failure_audit_without_partial_business_row(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -2994,7 +3075,7 @@ mod tests {
         assert_eq!(count, 1);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn audit_failure_rolls_back_role_writes_and_persists_failure(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());
@@ -3144,7 +3225,7 @@ mod tests {
         assert_eq!(failed_delete_audits, 1);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn role_permission_grant_revoke_is_idempotent_and_audited(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());
@@ -3248,7 +3329,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn role_permission_grants_reject_cross_scope_disabled_unknown_and_system(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());
@@ -3424,7 +3505,7 @@ mod tests {
         assert_eq!(success_audits, 0);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn concurrent_permission_grants_converge_and_audit_failure_rolls_back(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());
@@ -3561,7 +3642,7 @@ mod tests {
         assert_eq!(failed_revoke_audits, 1);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn member_role_assignments_are_idempotent_scoped_and_audited(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -3745,7 +3826,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn platform_user_assignment_is_idempotent_active_and_domain_scoped(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -3866,7 +3947,7 @@ mod tests {
         assert_eq!(unassign_audits, 1);
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn concurrent_assignments_serialize_with_delete_and_inactive_members_are_ineffective(
         pool: PgPool,
     ) {
@@ -4039,7 +4120,7 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn assignment_audit_failure_rolls_back_relation(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (_catalog, roles) = services(pool.clone());
@@ -4162,7 +4243,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    #[sqlx::test(migrator = "crate::HISTORICAL_MIGRATOR")]
     async fn authorization_audit_actions_whitelist_and_actor_attribution(pool: PgPool) {
         seed_fixtures(&pool).await;
         let (catalog, roles) = services(pool.clone());

@@ -22,3 +22,9 @@ cargo run -p iam-cli -- config check
 配置校验涵盖连接池大小、正超时、worker 范围、CORS origin 和生产 TLS/HTTPS/JSON。生产配置文件必须自行提供；database.ssl_mode=verify_full 强制证书与主机名校验，http.https_proxy=true 且 trusted_proxies 为明确代理网段。生产 down 必须提供 --confirm-production 和存在的 --recovery-plan 文件，执行前做好可验证备份。
 
 镜像仅复制 default.toml 和 development.toml 两个已审阅的非敏感样例。production.toml 和 *.local.toml 不进入 Git/构建上下文，生产配置必须通过只读挂载或环境变量注入。已有 .env 时 dev-env.py 拒绝覆盖。
+
+## 首次密码命令
+
+完整迁移后可用 `api-server seed --initial-admin-password "${INITIAL_ADMIN_PASSWORD:?临时提供初始密码}"`。该可选值由 SecretString 持有，不存入配置，无默认值，原始 UTF-8 长度 12–128 字节、不 trim。它与 `--platform-admin-user-id` 互斥，参数错误在配置加载、数据库连接与目录副作用前拒绝，help 不需要配置。无新参数的 seed 保持原有目录/角色同步语义，不写凭据。
+
+已有凭据不轮换；缺失/disabled 目标失败且不创建或恢复主体；成功仅输出 created/already-exists 及白名单 ID。所有 CLI 参数错误统一输出固定诊断，避免 clap 回显敏感值。宿主 argv 与 shell 历史仍可能记录命令行秘密，应用脱敏不覆盖宿主观察；仅在受控终端临时传入，不加入永久 serve 环境。

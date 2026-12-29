@@ -19,6 +19,7 @@ iam-database.workspace = true
 iam-observability.workspace = true
 iam-http.workspace = true
 iam-core.workspace = true
+secrecy.workspace = true
 
 [[bin]]
 name = "api-server"
@@ -28,3 +29,5 @@ path = "src/main.rs"
 sqlx.workspace = true
 url.workspace = true
 serde_json.workspace = true
+tower.workspace = true
+http-body-util.workspace = true
