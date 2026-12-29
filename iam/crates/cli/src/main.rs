@@ -1,7 +1,7 @@
 use clap::Parser;
-use iam_cli::{Cli, Command, MigrationCommand};
+use iam_cli::{Cli, Command, MigrationCommand, SeedArgs};
 use iam_config::{Overrides, Purpose, ServerOverrides};
-use std::{path::Path, process::ExitCode, time::Duration};
+use std::{path::Path, process::ExitCode, sync::Arc, time::Duration};
 use tracing::Instrument;
 
 #[tokio::main]
@@ -22,7 +22,7 @@ async fn run(cli: Cli) -> Result<(), String> {
     let purpose = match cli.command {
         Command::Serve(_) => Purpose::Serve,
         Command::Migrate { .. } => Purpose::Migrate,
-        Command::Seed => Purpose::Seed,
+        Command::Seed(_) => Purpose::Seed,
         Command::Config { .. } => Purpose::Check,
     };
     let overrides = match &cli.command {
@@ -38,10 +38,6 @@ async fn run(cli: Cli) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if matches!(cli.command, Command::Config { .. }) {
         println!("configuration valid");
-        return Ok(());
-    }
-    if matches!(cli.command, Command::Seed) {
-        println!("no Phase 01 business seed data");
         return Ok(());
     }
     if let Command::Migrate {
@@ -110,6 +106,7 @@ async fn run(cli: Cli) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string()),
             Command::Serve(_) => return serve(&config, pool).await,
+            Command::Seed(args) => seed(&config, &pool, &args).await,
             _ => Ok(()),
         };
         pool.close().await;
@@ -119,8 +116,62 @@ async fn run(cli: Cli) -> Result<(), String> {
     .await
 }
 
+async fn seed(
+    config: &iam_config::AppConfig,
+    pool: &iam_database::PgPool,
+    args: &SeedArgs,
+) -> Result<(), String> {
+    iam_database::verify_schema(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let ids = Arc::new(
+        iam_core::SnowflakeGenerator::new(
+            config
+                .snowflake
+                .worker_id
+                .ok_or("missing snowflake.worker_id")?,
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    let audit = iam_api::AuditService::new(pool.clone());
+    let tenants = iam_api::TenantService::new(pool.clone(), ids.clone(), audit.clone());
+    let users = iam_api::UserService::new(pool.clone(), ids.clone(), audit.clone());
+    let members = iam_api::MemberService::new(
+        pool.clone(),
+        ids.clone(),
+        audit.clone(),
+        tenants.clone(),
+        users.clone(),
+    );
+    let catalog = iam_api::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
+    let roles = iam_api::RoleService::new(
+        pool.clone(),
+        ids,
+        audit,
+        catalog.clone(),
+        tenants,
+        members,
+        users,
+    );
+    catalog
+        .sync()
+        .await
+        .map_err(|error| format!("catalog sync failed: {}", error.code()))?;
+    roles
+        .sync_system_roles()
+        .await
+        .map_err(|error| format!("system role sync failed: {}", error.code()))?;
+    if let Some(user_id) = args.platform_admin_user_id {
+        roles
+            .bootstrap_platform_admin(user_id)
+            .await
+            .map_err(|error| format!("platform admin bootstrap failed: {}", error.code()))?;
+    }
+    println!("authorization catalog and system roles synchronized");
+    Ok(())
+}
+
 async fn serve(config: &iam_config::AppConfig, pool: iam_database::PgPool) -> Result<(), String> {
-    use std::sync::Arc;
     iam_database::verify_schema(&pool)
         .await
         .map_err(|e| e.to_string())?;

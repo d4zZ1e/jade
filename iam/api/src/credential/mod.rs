@@ -12,4 +12,6 @@ pub use domain::{CredentialMetadata, CredentialType, PASSWORD_MAX_BYTES, PASSWOR
 pub use error::CredentialError;
 pub use service::CredentialService;
 
+#[cfg(test)]
+pub(crate) use router::ROUTE_PERMISSIONS;
 pub(crate) use router::routes;

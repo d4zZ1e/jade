@@ -61,18 +61,24 @@ fn configuration_failure_is_nonzero() {
     assert!(!result.status.success());
 }
 #[test]
-fn seed_is_explicit_idempotent_no_business_data() {
-    for _ in 0..2 {
-        let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
+fn seed_requires_explicit_valid_worker_before_network() {
+    for worker in [None, Some("1024")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_api-server"));
+        command
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .env("APP_DATABASE__URL", "postgres://unused@127.0.0.1:1/offline")
-            .args(["seed"])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap().trim(),
-            "no Phase 01 business seed data"
+            .env_remove("APP_AUTH__JWT_SECRET")
+            .env_remove("APP_SNOWFLAKE__WORKER_ID")
+            .args(["seed"]);
+        if let Some(worker) = worker {
+            command.env("APP_SNOWFLAKE__WORKER_ID", worker);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("snowflake.worker_id"),
+            "unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 }

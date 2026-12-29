@@ -397,7 +397,11 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
     let harness = platform_harness(
         pool.clone(),
         ids.clone(),
-        &["platform.tenants.read", "platform.tenants.write"],
+        &[
+            "platform:tenant:read",
+            "platform:tenant:create",
+            "platform:tenant:update",
+        ],
     );
 
     let unauthenticated = request(
@@ -652,7 +656,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         .fetch_one(&pool)
         .await
         .unwrap();
-    let read_only = platform_harness(pool.clone(), ids.clone(), &["platform.tenants.read"]);
+    let read_only = platform_harness(pool.clone(), ids.clone(), &["platform:tenant:read"]);
     let denied_create = request(
         &read_only.router,
         Method::POST,
@@ -681,7 +685,11 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
     let tenant_scoped = tenant_harness(
         pool,
         ids,
-        &["platform.tenants.read", "platform.tenants.write"],
+        &[
+            "platform:tenant:read",
+            "platform:tenant:create",
+            "platform:tenant:update",
+        ],
     );
     let denied_scope = request(
         &tenant_scoped.router,

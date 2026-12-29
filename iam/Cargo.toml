@@ -37,6 +37,7 @@ flakemint = { version = "0.1", default-features = false, features = ["std"] }
 argon2 = { version = "0.5", features = ["std"] }
 secrecy = { version = "0.10", features = ["serde"] }
 jsonwebtoken = { version = "9.3", default-features = false }
+casbin = { version = "3.0.0", default-features = false, features = ["runtime-tokio"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

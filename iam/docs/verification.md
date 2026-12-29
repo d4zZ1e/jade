@@ -165,3 +165,38 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - `make openapi`：Python 3.12 独立虚拟环境 `openapi-spec-validator 0.9.0` 校验 `api/openapi.yaml: OK`
 - `openspec validate tenant-isolation-flow --strict`：valid
 - 依赖与数据库边界核对：`Cargo.toml`/`Cargo.lock` 无变更；本次未新增迁移；catalog 查询确认 `tenants` 与 `tenant_members` 外键数均为 0
+
+## 统一授权体系复验（2026-12-29，当前实现）
+
+变更 `unified-authorization` 以 `casbin` 3.0.0 的 RBAC with Domains 实现 allow-only 权限并集，角色、权限目录、分配、系统角色保护与租户隔离由 `api/src/resource`、`api/src/role`、`api/src/permission` 和迁移 `202612290001_unified_authorization` 承担。全部验证使用 `scripts/test-db.sh start` 创建的隔离容器 `iam-phase01-test-db`（PostgreSQL 17，`127.0.0.1:55439`）；业务测试库为 `iam_test`，生命周期库为单独新建的 `iam_authz_lifecycle_20261229`，未连接生产数据库或使用生产凭证。
+
+迁移与生命周期实际结果：
+
+- 新库执行 `migrate up` / `migrate status` 后，六个迁移全部 `applied`：`202612280001 foundation`、`202612280002 remove worker coordination`、`202612280003 user credentials`、`202612280004 request id uuid`、`202612280005 tenant membership`、`202612290001 unified authorization`。
+- `202612290001` 的校验和在 down 前与 up 恢复后均为 `5e3182a60e289fdbaf9825ab52097549ed46c761064fe70de0f963519268c10889c88021cf8c1189bb3c3b1992672d64`；其余五个迁移校验和也未变化。
+- 在库内构造租户 `1001`/`1002`、用户 `2001`/`2002`、成员 `3001`/`3002` 后，以 `APP_SNOWFLAKE__WORKER_ID=42` 连续执行两次 `seed --platform-admin-user-id 2001`，两次均成功；目录为 10 个资源、29 个权限，系统角色为 3 个（`platform_admin` 19 项权限，两个租户的 `tenant_admin` 各 10 项），`platform_user_roles=1`、`tenant_member_roles=0`。第二次 seed 未追加成功审计。
+- 使用回滚事务执行真实 SQL 断言：同租户重复角色码命中 `roles_domain_code_key`，跨租户同名允许；租户与域不匹配命中 `roles_domain_matches_tenant`；`version=0` 命中 `roles_version_positive`，按旧 `version` 的条件更新为 0 行、按当前 `version` 更新为 1 行；删除系统角色触发 `system roles cannot be deleted`。
+- `iam_runtime` 被验证为非 superuser、无 `CREATEDB`/`CREATEROLE`/`BYPASSRLS`、不可登录；表级权限仅包含所需 SELECT/INSERT/DELETE，无 TRUNCATE、无资源/permission DELETE、无角色关系 UPDATE，列级 UPDATE 仅允许可变列，`roles.code`/`tenant_id`/`domain`/`is_system`/`created_at` 与资源/权限的不可变列均拒绝。以 `SET LOCAL ROLE iam_runtime` 实测允许角色名称/version 更新及非系统角色删除，拒绝受保护列更新、资源删除、成员角色 UPDATE、TRUNCATE、DDL；系统角色删除仍被 trigger 阻断。
+- 执行 `migrate down --steps 1` 后仅授权 migration 回退，六张授权表与 `tenant_members_tenant_id_id_key` 被移除；`tenants`/`tenant_members`/`users`/`audit_events` 保留，历史 40 条审计记录仍在，迁移列表为前五个 `applied`。随后重新 `migrate up`、确认六个迁移 `applied` 并再次执行两次 seed：目录/角色/授权关系与平台管理员分配恢复为 10/29/3/39/1，历史审计未删除，恢复 seed 追加了 40 条审计、第二次恢复 seed 未再追加（最终 `audit_events=80`，其中降级前 40 条仍在，动作分组为 `catalog.resource.sync=20`、`catalog.permission.sync=58`、`role.assign=2`）。
+
+全量门禁结果：
+
+- `cargo fmt --all --check`：通过。
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`：通过。
+- `SQLX_OFFLINE=true DATABASE_URL=... cargo test --workspace --locked -- --test-threads=1`：208 个测试通过，0 失败、0 忽略，包含真实 PostgreSQL、CLI 子进程、compile-fail doctest 与 OpenAPI 契约测试。
+- `SQLX_OFFLINE=true cargo build --workspace --locked`：通过。
+- `DATABASE_URL=... cargo sqlx prepare --workspace --check`：通过，`.sqlx` 与工作区查询一致。
+- `python3 -m json.tool api/openapi.yaml >/dev/null`、`/private/tmp/iam-openapi-validator/bin/openapi-spec-validator api/openapi.yaml`：`api/openapi.yaml: OK`。
+- `openspec validate unified-authorization --strict`：`Change 'unified-authorization' is valid`。
+
+安全实现审计结论（无阻断项）：
+
+- 唯一匹配/并集实现位于 `api/src/permission/service.rs`，只创建 `casbin::Enforcer` 并调用 `enforcer.enforce`；模型固定为 allow-only `some(where (p.eft == allow))` 与精确等式 matcher（`g(sub, role, domain)` 且 domain/resource/action 全等），没有自写匹配器、通配符匹配、deny 回退或内存权限缓存。加载或数据库错误一律收敛为拒绝。
+- 生产代码、配置、seed 与当前文档中未发现旧点分权限码；路由权限均为冒号格式，`route_permissions_are_registered_with_matching_scope` 断言每个真实路由权限都存在于目录且平台/租户 scope 匹配。注：`user.create`、`role.assign` 等点分字符串是审计 action，不是权限码。
+- 平台入口必须有 active 平台角色分配，平台角色不会生成租户成员或 `TenantContext`；租户入口只接受可信 `TenantContext` 并忽略客户端 tenant 覆盖，平台显式跨租户入口只信任已校验路径 `tenant_id` 且忽略 `X-Tenant-ID`。`api/tests/authorization_http.rs`、`api/tests/http_api.rs`、`api/tests/auth.rs`、`api/tests/isolation.rs` 与权限服务测试覆盖平台/租户隔离、未授权拒绝、撤销后立即失效和跨域 404。
+- 资源归属通过 `OwnershipRule` 从可信行检查；`api/tests/ownership.rs` 的 `OwnerOnly` fixture 覆盖单条/批量读写、搜索、计数、导出与回滚，伪造 `tenant_id`/`owner_id` 及平台角色越权均被拒绝。仓储列表、计数、搜索和批量路径将 domain/tenant/owner 谓词放入 SQL `WHERE`，审计未发现先全量查询再在内存过滤授权的生产路径。
+- 系统角色由 `is_system` 服务层检查、SQL `is_system = FALSE` 条件和数据库删除 trigger 三层保护；普通角色管理接口无法修改保护属性或删除系统角色。迁移与真实 PostgreSQL 测试已验证系统角色删除、受保护列更新、清表/DDL 均失败。
+
+操作边界保持：迁移 down 会按设计删除授权数据并保留审计，必须先备份；`seed --platform-admin-user-id` 仅用于可信本地引导，不能通过 HTTP 触发。
+
+收尾：已执行 `sh scripts/test-db.sh stop`，清理带 `iam.phase01=test` 标签的临时容器 `iam-phase01-test-db` 及其匿名卷，未操作其他容器或生产数据。

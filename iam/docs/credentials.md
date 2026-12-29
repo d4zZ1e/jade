@@ -35,10 +35,10 @@
 
 `/api/v1/users/{user_id}/credentials/password` 提供：
 
-- `GET`：返回 `id`、`user_id`、`credential_type`、`created_at`、`updated_at` 五项元数据，要求 `Platform` + `platform.credentials.read`。
-- `PUT`：创建返回 201，轮换返回 200，要求 `Platform` + `platform.credentials.write`。
-- `DELETE`：成功返回 204 空 body，要求 `Platform` + `platform.credentials.write`。
+- `GET`：返回 `id`、`user_id`、`credential_type`、`created_at`、`updated_at` 五项元数据，要求 `Platform` + `platform:credential:read`。
+- `PUT`：创建返回 201，轮换返回 200，要求 `Platform` + `platform:credential:write`。
+- `DELETE`：成功返回 204 空 body，要求 `Platform` + `platform:credential:write`。
 
-请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，但这些凭据管理路由仍声明 `Platform` 并要求对应权限；仅持登录 Access Token 仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
+请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，凭据管理路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 `platform:credential:read` / `platform:credential:write` 执行 allow-only 授权；仅持登录 Access Token 或没有显式角色授权仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
 
-实现位于 `api/src/credential/`，真实 PostgreSQL 与敏感哨兵测试位于 `api/tests/credentials.rs`、`api/tests/http_api.rs`。
+实现位于 `api/src/credential/`，真实 PostgreSQL 与敏感哨兵测试位于 `api/tests/credentials.rs`、`api/tests/http_api.rs`；完整权限模型见 [统一授权体系](authorization.md)。

@@ -30,6 +30,8 @@ services:
       interval: 3s
       timeout: 2s
       retries: 20
+    ports:
+      - "127.0.0.1:5432:5432"
     logging: *logging
     mem_limit: 512m
     cpus: 1.0

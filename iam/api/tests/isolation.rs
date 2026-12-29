@@ -98,7 +98,7 @@ async fn table_counts(pool: &PgPool) -> [i64; 6] {
             .fetch_one(pool)
             .await
             .unwrap(),
-        sqlx::query_scalar("SELECT count(*) FROM member_roles")
+        sqlx::query_scalar("SELECT count(*) FROM tenant_member_roles")
             .fetch_one(pool)
             .await
             .unwrap(),
@@ -123,12 +123,14 @@ impl SecurityBackend for VerifiedFixture {
         Ok(IdentityEvidence {
             user_id: self.user,
             session_id: None,
-            platform: false,
             internal: false,
         })
     }
     async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
         Ok(())
+    }
+    async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+        Err(SecurityError::Forbidden)
     }
     async fn membership(
         &self,
@@ -184,10 +186,6 @@ async fn list(pool: &PgPool, context: &TenantContext, p: &PageRequest) -> (Vec<i
 }
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
-    sqlx::raw_sql(include_str!("fixtures/tenant-model.sql"))
-        .execute(&pool)
-        .await
-        .unwrap();
     let g = std::sync::Arc::new(iam_core::SnowflakeGenerator::new(22).unwrap());
     let a = g.next_id().unwrap();
     let b = g.next_id().unwrap();
@@ -204,12 +202,15 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
         .await
         .unwrap();
     for (id, tenant) in [(role_a, a), (role_b, b)] {
-        sqlx::query("INSERT INTO roles(id,tenant_id,code,name) VALUES($1,$2,'same','admin')")
-            .bind(id.get())
-            .bind(tenant.get())
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO roles(id,tenant_id,domain,code,name) VALUES($1,$2,$3,'same','admin')",
+        )
+        .bind(id.get())
+        .bind(tenant.get())
+        .bind(format!("tenant:{}", tenant.get()))
+        .execute(&pool)
+        .await
+        .unwrap();
     }
     sqlx::query("INSERT INTO tenant_members(id,tenant_id,user_id) VALUES($1,$2,$3)")
         .bind(member.get())
@@ -231,54 +232,70 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
     let context = p.tenant().unwrap();
     assert!(read(&pool, context, role_b).await.is_none());
     assert_eq!(read(&pool, context, role_a).await.as_deref(), Some("admin"));
-    let error =
-        sqlx::query("INSERT INTO roles(id,tenant_id,code,name) VALUES($1,$2,'same','duplicate')")
-            .bind(g.next_id().unwrap().get())
-            .bind(a.get())
-            .execute(&pool)
-            .await
-            .unwrap_err();
+    let error = sqlx::query(
+        "INSERT INTO roles(id,tenant_id,domain,code,name) VALUES($1,$2,$3,'same','duplicate')",
+    )
+    .bind(g.next_id().unwrap().get())
+    .bind(a.get())
+    .bind(format!("tenant:{}", a.get()))
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert_eq!(
         iam_database::map_known_constraints(
             error,
             &[
-                ("23505", "roles_tenant_id_code_key", DbError::Conflict),
+                ("23505", "roles_domain_code_key", DbError::Conflict),
                 (
                     "23503",
-                    "member_roles_tenant_id_role_id_fkey",
+                    "tenant_member_roles_role_tenant_fkey",
                     DbError::Reference
                 ),
                 (
                     "23503",
-                    "member_roles_tenant_id_member_id_fkey",
+                    "tenant_member_roles_role_domain_fkey",
+                    DbError::Reference
+                ),
+                (
+                    "23503",
+                    "tenant_member_roles_member_fkey",
                     DbError::Reference
                 ),
             ]
         ),
         DbError::Conflict
     );
-    let error =
-        sqlx::query("INSERT INTO member_roles(id,tenant_id,member_id,role_id) VALUES($1,$2,$3,$4)")
-            .bind(g.next_id().unwrap().get())
-            .bind(a.get())
-            .bind(member.get())
-            .bind(role_b.get())
-            .execute(&pool)
-            .await
-            .unwrap_err();
+    let error = sqlx::query(
+        "INSERT INTO tenant_member_roles(id,tenant_id,domain,member_id,role_id,assigned_by) \
+         VALUES($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(g.next_id().unwrap().get())
+    .bind(a.get())
+    .bind(format!("tenant:{}", a.get()))
+    .bind(member.get())
+    .bind(role_b.get())
+    .bind(user.get())
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert_eq!(
         iam_database::map_known_constraints(
             error,
             &[
-                ("23505", "roles_tenant_id_code_key", DbError::Conflict),
+                ("23505", "roles_domain_code_key", DbError::Conflict),
                 (
                     "23503",
-                    "member_roles_tenant_id_role_id_fkey",
+                    "tenant_member_roles_role_tenant_fkey",
                     DbError::Reference
                 ),
                 (
                     "23503",
-                    "member_roles_tenant_id_member_id_fkey",
+                    "tenant_member_roles_role_domain_fkey",
+                    DbError::Reference
+                ),
+                (
+                    "23503",
+                    "tenant_member_roles_member_fkey",
                     DbError::Reference
                 ),
             ]
@@ -286,11 +303,15 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
         DbError::Reference
     );
     assert!(
-        sqlx::query("INSERT INTO roles(id,tenant_id,code,name) VALUES($1,NULL,'none','none')")
-            .bind(g.next_id().unwrap().get())
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query(
+            "INSERT INTO roles(id,tenant_id,domain,code,name) \
+             VALUES($1,$2,'platform','invalid','Invalid')",
+        )
+        .bind(g.next_id().unwrap().get())
+        .bind(a.get())
+        .execute(&pool)
+        .await
+        .is_err()
     );
     for target in [role_b] {
         let result = sqlx::query(
@@ -426,7 +447,17 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
     let first = g.next_id().unwrap();
     let second = g.next_id().unwrap();
     for id in [first, second] {
-        sqlx::query("INSERT INTO roles(id,tenant_id,code,name,created_at) VALUES($1,$2,$3,'tie','2026-01-01T00:00:00Z')").bind(id.get()).bind(context.tenant_id().get()).bind(id.to_string()).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO roles(id,tenant_id,domain,code,name,created_at) \
+             VALUES($1,$2,$3,$4,'tie','2026-01-01T00:00:00Z')",
+        )
+        .bind(id.get())
+        .bind(context.tenant_id().get())
+        .bind(format!("tenant:{}", context.tenant_id().get()))
+        .bind(id.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
     }
     let ties = PageRequest {
         sort: Some("created_at".into()),
@@ -439,10 +470,6 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) {
-    sqlx::raw_sql(include_str!("fixtures/tenant-model.sql"))
-        .execute(&pool)
-        .await
-        .unwrap();
     let ids = common::ids();
     let application_pool = logging_pool(&pool).await;
     let state = common::state(application_pool.clone(), ids.clone());
@@ -502,20 +529,28 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         .await
         .unwrap();
     let role_id = ids.next_id().unwrap();
-    sqlx::query("INSERT INTO roles(id, tenant_id, code, name) VALUES($1, $2, 'admin', 'Admin')")
-        .bind(role_id.get())
-        .bind(tenant.id.get())
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO roles(id, tenant_id, domain, code, name) \
+         VALUES($1, $2, $3, 'admin', 'Admin')",
+    )
+    .bind(role_id.get())
+    .bind(tenant.id.get())
+    .bind(format!("tenant:{}", tenant.id.get()))
+    .execute(&pool)
+    .await
+    .unwrap();
     let member_role_id = ids.next_id().unwrap();
     sqlx::query(
-        "INSERT INTO member_roles(id, tenant_id, member_id, role_id) VALUES($1, $2, $3, $4)",
+        "INSERT INTO tenant_member_roles \
+             (id, tenant_id, domain, member_id, role_id, assigned_by) \
+         VALUES($1, $2, $3, $4, $5, $6)",
     )
     .bind(member_role_id.get())
     .bind(tenant.id.get())
+    .bind(format!("tenant:{}", tenant.id.get()))
     .bind(member.id.get())
     .bind(role_id.get())
+    .bind(user.id.get())
     .execute(&pool)
     .await
     .unwrap();
@@ -585,7 +620,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
             "FROM tenants",
             "FROM tenant_members",
             "FROM roles",
-            "FROM member_roles",
+            "FROM tenant_member_roles",
         ] {
             assert!(
                 !sql.contains(table),
@@ -652,7 +687,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         create_sql.contains("FROM tenants") && create_sql.contains("FROM tenant_members"),
         "expected tenant/member gate queries, got: {create_sql}"
     );
-    for table in ["FROM roles", "FROM member_roles"] {
+    for table in ["FROM roles", "FROM tenant_member_roles"] {
         assert!(
             !create_sql.contains(table),
             "authorization denial must not read {table}: {create_sql}"
@@ -685,7 +720,12 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         list_sql.contains("FROM tenants") && list_sql.contains("FROM tenant_members"),
         "expected tenant/member gate queries, got: {list_sql}"
     );
-    for fragment in ["FROM roles", "FROM member_roles", "ORDER BY", "LIMIT"] {
+    for fragment in [
+        "FROM roles",
+        "FROM tenant_member_roles",
+        "ORDER BY",
+        "LIMIT",
+    ] {
         assert!(
             !list_sql.contains(fragment),
             "authorization denial must not run handler query ({fragment}): {list_sql}"

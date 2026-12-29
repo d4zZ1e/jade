@@ -233,6 +233,17 @@ impl MemberService {
             .map_err(|_| MemberError::TenantAccessDenied)
     }
 
+    pub(crate) async fn lock_existing_in_tx(
+        &self,
+        connection: &mut iam_database::PgConnection,
+        tenant_id: SnowflakeId,
+        member_id: SnowflakeId,
+    ) -> Result<Member, MemberError> {
+        repository::lock_by_id(connection, tenant_id, member_id)
+            .await?
+            .ok_or(MemberError::NotFound)
+    }
+
     async fn resolve_active_membership_inner(
         &self,
         user_id: SnowflakeId,

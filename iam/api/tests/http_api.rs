@@ -48,10 +48,11 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         pool,
         ids,
         &[
-            "platform.users.read",
-            "platform.users.write",
-            "platform.credentials.read",
-            "platform.credentials.write",
+            "platform:user:read",
+            "platform:user:create",
+            "platform:user:update",
+            "platform:credential:read",
+            "platform:credential:write",
         ],
     );
     let create = request(
@@ -403,10 +404,11 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         pool.clone(),
         ids.clone(),
         &[
-            "platform.users.read",
-            "platform.users.write",
-            "platform.credentials.read",
-            "platform.credentials.write",
+            "platform:user:read",
+            "platform:user:create",
+            "platform:user:update",
+            "platform:credential:read",
+            "platform:credential:write",
         ],
     );
     let user = request(
@@ -620,10 +622,11 @@ async fn all_six_policy_declarations_map_to_exact_permissions(pool: PgPool) {
         pool,
         ids,
         &[
-            "platform.users.read",
-            "platform.users.write",
-            "platform.credentials.read",
-            "platform.credentials.write",
+            "platform:user:read",
+            "platform:user:create",
+            "platform:user:update",
+            "platform:credential:read",
+            "platform:credential:write",
         ],
     );
     let created = request(
@@ -731,13 +734,13 @@ async fn all_six_policy_declarations_map_to_exact_permissions(pool: PgPool) {
     assert_eq!(
         authorized,
         vec![
-            "platform.users.read",
-            "platform.users.write",
-            "platform.users.read",
-            "platform.users.write",
-            "platform.credentials.read",
-            "platform.credentials.write",
-            "platform.credentials.write",
+            "platform:user:read",
+            "platform:user:create",
+            "platform:user:read",
+            "platform:user:update",
+            "platform:credential:read",
+            "platform:credential:write",
+            "platform:credential:write",
         ]
     );
 }
@@ -745,7 +748,7 @@ async fn all_six_policy_declarations_map_to_exact_permissions(pool: PgPool) {
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn missing_permissions_forged_identity_and_production_deny_all_have_no_effect(pool: PgPool) {
     let ids = common::ids();
-    let restricted = platform_harness(pool.clone(), ids.clone(), &["platform.users.read"]);
+    let restricted = platform_harness(pool.clone(), ids.clone(), &["platform:user:read"]);
     let list = request(
         &restricted.router,
         Method::GET,
@@ -794,10 +797,11 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         pool.clone(),
         ids.clone(),
         &[
-            "platform.users.read",
-            "platform.users.write",
-            "platform.credentials.read",
-            "platform.credentials.write",
+            "platform:user:read",
+            "platform:user:create",
+            "platform:user:update",
+            "platform:credential:read",
+            "platform:credential:write",
         ],
     );
     let tenant_create = request(
@@ -1059,5 +1063,146 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
             .await
             .unwrap(),
         audit_after_disable
+    );
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool: PgPool) {
+    use iam_api::{AuditActor, NewMember, NewRole, NewTenant, NewUser};
+    use iam_core::RequestId;
+    use iam_http::HttpOptions;
+    use secrecy::SecretString;
+
+    let ids = common::ids();
+    let state = common::state(pool.clone(), ids.clone());
+    state.services.catalog.sync().await.unwrap();
+    let actor = || AuditActor {
+        request_id: RequestId::now_v7(),
+        actor_id: ids.next_id().unwrap(),
+    };
+    let tenant = state
+        .services
+        .tenant
+        .create(
+            NewTenant {
+                code: "production.tenant.denied".into(),
+                name: "Production Tenant Denied".into(),
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let user = state
+        .services
+        .user
+        .create(
+            NewUser {
+                username: "production.tenant.denied".into(),
+                email: "production.tenant.denied@example.com".into(),
+                display_name: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let password = "production-platform-password";
+    state
+        .services
+        .credential
+        .set_password(user.id, SecretString::from(password.to_owned()), actor())
+        .await
+        .unwrap();
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+    let login = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({"username": user.username, "password": password})),
+        &[],
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::OK);
+    let access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tenant_id = tenant.id.get().to_string();
+    let headers = [("x-tenant-id", tenant_id.as_str())];
+
+    let no_membership = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &headers,
+    )
+    .await;
+    assert_problem(
+        &no_membership,
+        StatusCode::FORBIDDEN,
+        "TENANT.ACCESS_DENIED",
+    );
+
+    state
+        .services
+        .member
+        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
+        .await
+        .unwrap();
+    let no_permission = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &headers,
+    )
+    .await;
+    assert_problem(
+        &no_permission,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+
+    let platform_role = state
+        .services
+        .role
+        .create_platform(
+            NewRole {
+                code: "http_platform_only".into(),
+                name: "HTTP Platform Only".into(),
+                description: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .role
+        .grant_permission_for_platform(platform_role.id, "platform:user:read", actor())
+        .await
+        .unwrap();
+    state
+        .services
+        .role
+        .assign_platform_user_role(user.id, platform_role.id, actor())
+        .await
+        .unwrap();
+    let platform_domain_does_not_leak = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&access),
+        None,
+        &headers,
+    )
+    .await;
+    assert_problem(
+        &platform_domain_does_not_leak,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
     );
 }

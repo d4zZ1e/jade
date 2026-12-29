@@ -12,4 +12,6 @@ pub use domain::{NewUser, User, UserChanges, UserFilter, UserStatus};
 pub use error::UserError;
 pub use service::UserService;
 
+#[cfg(test)]
+pub(crate) use router::ROUTE_PERMISSIONS;
 pub(crate) use router::routes;

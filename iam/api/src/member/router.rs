@@ -5,10 +5,18 @@ use iam_core::{RoutePolicy, Security, SecurityBackend};
 use iam_http::{PolicyRouter, policy_route};
 use std::sync::Arc;
 
-pub(super) const PLATFORM_MEMBERS_READ_PERMISSION: &str = "platform.members.read";
-pub(super) const PLATFORM_MEMBERS_WRITE_PERMISSION: &str = "platform.members.write";
-pub(super) const TENANT_MEMBERS_READ_PERMISSION: &str = "tenant.members.read";
-pub(super) const TENANT_MEMBERS_WRITE_PERMISSION: &str = "tenant.members.write";
+pub(super) const PLATFORM_MEMBERS_READ_PERMISSION: &str = "platform:member:read";
+pub(super) const PLATFORM_MEMBERS_WRITE_PERMISSION: &str = "platform:member:write";
+pub(super) const TENANT_MEMBERS_READ_PERMISSION: &str = "iam:member:read";
+pub(super) const TENANT_MEMBERS_WRITE_PERMISSION: &str = "iam:member:write";
+
+#[cfg(test)]
+pub(crate) const ROUTE_PERMISSIONS: &[(&str, RoutePolicy)] = &[
+    (PLATFORM_MEMBERS_READ_PERMISSION, RoutePolicy::Platform),
+    (PLATFORM_MEMBERS_WRITE_PERMISSION, RoutePolicy::Platform),
+    (TENANT_MEMBERS_READ_PERMISSION, RoutePolicy::Tenant),
+    (TENANT_MEMBERS_WRITE_PERMISSION, RoutePolicy::Tenant),
+];
 
 pub(crate) fn routes<B: SecurityBackend>(
     router: PolicyRouter,

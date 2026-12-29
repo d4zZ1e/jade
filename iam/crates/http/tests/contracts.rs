@@ -408,13 +408,15 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
             Ok(IdentityEvidence {
                 user_id: id.parse().unwrap(),
                 session_id: None,
-                platform: false,
                 internal: false,
             })
         }
         async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             self.0.lock().unwrap().push("user");
             Ok(())
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            Err(SecurityError::Forbidden)
         }
         async fn membership(
             &self,
@@ -591,12 +593,14 @@ async fn user_validation_precedes_tenant_selection_and_membership() {
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
                 session_id: None,
-                platform: false,
                 internal: false,
             })
         }
         async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             self.0.lock().unwrap().push("user");
+            Err(SecurityError::Forbidden)
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             Err(SecurityError::Forbidden)
         }
         async fn membership(
@@ -672,12 +676,14 @@ async fn non_tenant_policies_ignore_malformed_tenant_header() {
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
                 session_id: None,
-                platform: true,
                 internal: true,
             })
         }
         async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             self.0.lock().unwrap().push("user");
+            Ok(())
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             Ok(())
         }
         async fn membership(
@@ -775,13 +781,15 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
                 session_id: None,
-                platform: false,
                 internal: false,
             })
         }
         async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
             self.0.lock().unwrap().push("user");
             Ok(())
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            Err(SecurityError::Forbidden)
         }
         async fn membership(
             &self,

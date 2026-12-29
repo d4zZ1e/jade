@@ -40,7 +40,7 @@ curl -i http://127.0.0.1:8080/api/v1/users \
 
 缺少、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，Authentication 阶段返回 401 `AUTH.AUTHENTICATION_REQUIRED`，不查询 User、不解析租户，Handler 不执行。验签成功只得到候选用户 ID，不直接等同于 active 主体：受保护路由随后从数据库确认全局 User 存在且为 `active`；不存在或 disabled 时，`Tenant` 策略返回 403 `TENANT.ACCESS_DENIED`（优先于非法 `X-Tenant-ID` 的 400），`Platform`、`Authenticated` 与 `Internal` 策略返回 403 `AUTH.PERMISSION_DENIED`。User 校验通过后，`Tenant` 策略才解析 `X-Tenant-ID` 并校验 active 租户与唯一 active 成员以建立可信 `TenantContext`；其他策略忽略该 Header。主体限流与授权钩子在可信上下文构造之后执行，授权通过前不执行 Handler 或租户业务 SQL。
 
-有效 Access Token 本身不自动授予 Platform、Tenant、Internal 或具名权限；当前用户和凭据路由均为 Platform 策略，所以仅携带登录 Access Token 访问上述示例仍返回 403 `AUTH.PERMISSION_DENIED`，需由独立授权后端授予相应权限。当前授权模型默认拒绝具名权限，后续管理权限及归属校验仍由 `SecurityBackend::authorize` 扩展点承担。
+有效 Access Token 本身不自动授予 Platform、Tenant、Internal 或具名权限；用户和凭据等平台路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域按 active 角色的显式权限并集执行 allow-only 决策，缺少显式 allow、未注册/停用权限或跨域权限均返回 403 `AUTH.PERMISSION_DENIED`，因此仅携带登录 Access Token 访问上述示例仍被拒绝。平台管理员不会自动成为租户成员或获得 `/api/v1/tenant/*` 的租户域权限；完整模型、角色管理与归属约束见 [统一授权体系](authorization.md)。
 
 ## 刷新
 

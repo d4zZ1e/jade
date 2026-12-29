@@ -80,13 +80,20 @@ impl SecurityBackend for TestBackend {
         Ok(IdentityEvidence {
             user_id: self.user_id,
             session_id: None,
-            platform: matches!(self.kind, TokenKind::Platform),
             internal: false,
         })
     }
 
     async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
         Ok(())
+    }
+
+    async fn platform_access(&self, user_id: SnowflakeId) -> Result<(), SecurityError> {
+        if matches!(self.kind, TokenKind::Platform) && user_id == self.user_id {
+            Ok(())
+        } else {
+            Err(SecurityError::Forbidden)
+        }
     }
 
     async fn membership(

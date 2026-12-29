@@ -51,7 +51,7 @@
 - **THEN** 返回带可信 `request_id` 的 404 `TENANT.NOT_FOUND`
 
 ### Requirement: 租户管理权限与审计
-全部租户管理路由 MUST 显式声明 `Platform` 策略；读取 MUST 校验 `platform.tenants.read`，创建与更新 MUST 校验 `platform.tenants.write`。租户创建和成功更新 MUST 与成功审计在同一事务提交，失败时回滚业务并独立记录脱敏失败审计。
+全部租户管理路由 MUST 显式声明 `Platform` 策略，并通过 allow-only 平台域授权：读取 MUST 校验 `platform:tenant:read`，创建 MUST 校验 `platform:tenant:create`，更新 MUST 校验 `platform:tenant:update`，缺失显式授权即拒绝。租户创建和成功更新 MUST 与成功审计在同一事务提交，失败时回滚业务并独立记录脱敏失败审计。
 
 #### Scenario: 未授权请求无副作用
 - **WHEN** 未认证主体、缺少所需权限的平台主体或仅持普通登录 Token 的用户访问租户管理端点

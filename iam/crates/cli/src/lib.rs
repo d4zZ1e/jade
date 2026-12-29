@@ -1,5 +1,6 @@
 //! Command parsing contains no business logic or secret CLI parameters.
 use clap::{Args, Parser, Subcommand};
+use iam_core::SnowflakeId;
 use std::{net::IpAddr, path::PathBuf};
 #[derive(Parser)]
 #[command(
@@ -22,7 +23,7 @@ pub enum Command {
         #[command(subcommand)]
         command: MigrationCommand,
     },
-    Seed,
+    Seed(SeedArgs),
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
@@ -34,6 +35,11 @@ pub struct ServeArgs {
     pub host: Option<IpAddr>,
     #[arg(long)]
     pub port: Option<u16>,
+}
+#[derive(Args)]
+pub struct SeedArgs {
+    #[arg(long)]
+    pub platform_admin_user_id: Option<SnowflakeId>,
 }
 #[derive(Subcommand)]
 pub enum MigrationCommand {
@@ -72,6 +78,20 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["api-server", "migrate", "down", "--steps", "0"]).is_err());
         assert!(Cli::try_parse_from(["api-server", "serve", "--password", "secret"]).is_err());
+        let parsed = Cli::try_parse_from([
+            "api-server",
+            "seed",
+            "--platform-admin-user-id",
+            "9007199254740993",
+        ])
+        .unwrap();
+        match parsed.command {
+            Command::Seed(args) => assert_eq!(
+                args.platform_admin_user_id.unwrap().get(),
+                9_007_199_254_740_993
+            ),
+            _ => panic!("expected seed"),
+        }
     }
     #[test]
     fn every_help_level() {

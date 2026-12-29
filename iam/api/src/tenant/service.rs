@@ -301,6 +301,13 @@ impl TenantService {
             .ok_or(TenantError::NotFound)
     }
 
+    pub async fn list_ids_in_tx(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<Vec<SnowflakeId>, TenantError> {
+        repository::list_ids(connection).await.map_err(Into::into)
+    }
+
     fn next_id(&self) -> Result<SnowflakeId, TenantError> {
         self.ids.next_id().map_err(|_| TenantError::Internal)
     }

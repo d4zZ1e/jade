@@ -144,6 +144,18 @@ pub(super) async fn count(
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
+pub(super) async fn list_ids(
+    connection: &mut PgConnection,
+) -> Result<Vec<SnowflakeId>, RepositoryError> {
+    let rows: Vec<i64> = sqlx::query_scalar("SELECT id FROM tenants ORDER BY id")
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(|error| RepositoryError::Db(error.into()))?;
+    rows.into_iter()
+        .map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Db(DbError::Internal)))
+        .collect()
+}
+
 pub(super) async fn page(
     connection: &mut PgConnection,
     filter: TenantFilter,

@@ -765,7 +765,7 @@ async fn subject_limit_precedes_authorization_and_invalid_auth_does_not_consume_
     let harness = platform_harness_with_options(
         pool,
         ids,
-        &["platform.users.read"],
+        &["platform:user:read"],
         HttpOptions {
             subject_rate: 1,
             ip_rate: 100,

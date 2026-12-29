@@ -936,7 +936,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
     let harness = platform_harness(
         pool.clone(),
         ids.clone(),
-        &["platform.members.read", "platform.members.write"],
+        &["platform:member:read", "platform:member:write"],
     );
     let tenant_a = create_tenant(&harness.state.services, &ids, "http-members-a").await;
     let tenant_b = create_tenant(&harness.state.services, &ids, "http-members-b").await;
@@ -1322,7 +1322,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         .fetch_one(&pool)
         .await
         .unwrap();
-    let read_only = platform_harness(pool.clone(), ids.clone(), &["platform.members.read"]);
+    let read_only = platform_harness(pool.clone(), ids.clone(), &["platform:member:read"]);
     let denied_create = request(
         &read_only.router,
         Method::POST,
@@ -1351,7 +1351,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         .unwrap();
     assert_eq!(audit_after, audit_before);
 
-    let write_only = platform_harness(pool.clone(), ids.clone(), &["platform.members.write"]);
+    let write_only = platform_harness(pool.clone(), ids.clone(), &["platform:member:write"]);
     let denied_read = request(
         &write_only.router,
         Method::GET,
@@ -1369,7 +1369,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
     let tenant_scoped = tenant_harness(
         pool,
         ids,
-        &["platform.members.read", "platform.members.write"],
+        &["platform:member:read", "platform:member:write"],
     );
     let denied_scope = request(
         &tenant_scoped.router,
@@ -1418,7 +1418,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let harness = tenant_member_harness(
         pool.clone(),
         ids.clone(),
-        &["tenant.members.read", "tenant.members.write"],
+        &["iam:member:read", "iam:member:write"],
         operator.id,
         tenant_a.id,
         operator_member.id,
@@ -1684,7 +1684,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let read_only = tenant_member_harness(
         pool.clone(),
         ids.clone(),
-        &["tenant.members.read"],
+        &["iam:member:read"],
         operator.id,
         tenant_a.id,
         operator_member.id,
@@ -1715,7 +1715,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let write_only = tenant_member_harness(
         pool,
         ids,
-        &["tenant.members.write"],
+        &["iam:member:write"],
         operator.id,
         tenant_a.id,
         operator_member.id,

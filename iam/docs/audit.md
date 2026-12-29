@@ -16,3 +16,17 @@ before_data/after_data 在入库前只保留 code/name/status/version 白名单�
 - 租户内成员入口：`actor_type` 为 `tenant`，`tenant_id` 来自可信 `TenantContext`，`actor_id` 为已验证用户身份；不接受请求体或 Header 覆盖。
 
 租户与成员事件的 `before_data`/`after_data` 仅写入白名单标量 `status`，不记录租户 `code`、`name`、username、email、原始 SQL 错误或约束文本。同步幂等的成员 PATCH 不产生成功审计；非法转换与冲突在回滚后独立写入脱敏失败审计，`failure_reason` 仅使用固定枚举。`resolve_active` 的拒绝不产生成员审计或额外泄露原因。
+
+## 授权管理与目录审计
+
+授权管理的成功事件与对应的角色、角色权限或角色分配写入共享同一事务，任一写入失败都会回滚整个业务事务；失败路径在业务事务回滚后通过独立事务写入 `result = 'failure'`，并使用固定 `failure_reason`（`conflict`、`validation`、`internal` 等），不记录数据库错误文本。
+
+固定动作与宿主语义如下：
+
+- `catalog.resource.sync`、`catalog.permission.sync`：仅由可信 `seed` 目录同步触发，`actor_type = 'system'`、`actor_id IS NULL`、`tenant_id IS NULL`；无实际变更时不写事件。
+- `role.create`、`role.update`、`role.delete`：租户入口使用 `actor_type = 'tenant'`、可信 `TenantContext.tenant_id` 与已验证用户 `actor_id`；平台角色入口使用 `actor_type = 'platform'`、`tenant_id IS NULL` 与已验证平台用户 `actor_id`。
+- `role.permission.grant`、`role.permission.revoke`：归属规则与角色入口一致；仅当角色权限关系实际插入或删除时写成功事件，重复 grant/revoke 保持幂等且不重复审计。
+- `role.assign`、`role.unassign`：租户内成员角色分配使用租户 actor 和可信租户；平台用户分配使用 `actor_type = 'platform'` 且 `tenant_id IS NULL`。平台显式跨租户成员角色管理使用 `actor_type = 'platform'`，`tenant_id` 记录已验证路径目标租户，不构造 `TenantContext`。仅实际新增或删除关系时写成功事件。
+- `role.assign` 也用于本地可信 `api-server seed --platform-admin-user-id` 的平台管理员引导，此时 `actor_type = 'system'`、`actor_id IS NULL`、`tenant_id IS NULL`。
+
+授权成功与失败事件均以受影响角色作为 `resource_type = 'role'`，`resource_id` 为角色 ID。`before_data`/`after_data` 经 `audit.redacted` 二次约束，只允许 `code`、`name`、`status`、`version` 四个标量键：角色快照记录角色 `code`/`name`/`status`/`version`；角色权限 grant/revoke 记录权限 `code`、角色 `name`、权限 `status` 与角色 `version`。描述文本、完整请求体、成员/用户扩展属性、审计哨兵、Token、Cookie、原始 SQL 与约束错误均不会入库。失败快照同样只来自可信角色行或固定枚举，不复制请求中的自由文本。

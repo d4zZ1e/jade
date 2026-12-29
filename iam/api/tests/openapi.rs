@@ -29,134 +29,308 @@ fn openapi_matches_registered_routes_and_policies() {
             "/api/v1/users",
             "get",
             "Platform",
-            Some("platform.users.read"),
+            Some("platform:user:read"),
         ),
         (
             "/api/v1/users",
             "post",
             "Platform",
-            Some("platform.users.write"),
+            Some("platform:user:create"),
         ),
         (
             "/api/v1/users/{user_id}",
             "get",
             "Platform",
-            Some("platform.users.read"),
+            Some("platform:user:read"),
         ),
         (
             "/api/v1/users/{user_id}",
             "patch",
             "Platform",
-            Some("platform.users.write"),
+            Some("platform:user:update"),
         ),
         (
             "/api/v1/users/{user_id}/credentials/password",
             "get",
             "Platform",
-            Some("platform.credentials.read"),
+            Some("platform:credential:read"),
         ),
         (
             "/api/v1/users/{user_id}/credentials/password",
             "put",
             "Platform",
-            Some("platform.credentials.write"),
+            Some("platform:credential:write"),
         ),
         (
             "/api/v1/users/{user_id}/credentials/password",
             "delete",
             "Platform",
-            Some("platform.credentials.write"),
+            Some("platform:credential:write"),
         ),
         (
             "/api/v1/tenants",
             "get",
             "Platform",
-            Some("platform.tenants.read"),
+            Some("platform:tenant:read"),
         ),
         (
             "/api/v1/tenants",
             "post",
             "Platform",
-            Some("platform.tenants.write"),
+            Some("platform:tenant:create"),
         ),
         (
             "/api/v1/tenants/{tenant_id}",
             "get",
             "Platform",
-            Some("platform.tenants.read"),
+            Some("platform:tenant:read"),
         ),
         (
             "/api/v1/tenants/{tenant_id}",
             "patch",
             "Platform",
-            Some("platform.tenants.write"),
+            Some("platform:tenant:update"),
         ),
         (
             "/api/v1/tenants/{tenant_id}/members",
             "get",
             "Platform",
-            Some("platform.members.read"),
+            Some("platform:member:read"),
         ),
         (
             "/api/v1/tenants/{tenant_id}/members",
             "post",
             "Platform",
-            Some("platform.members.write"),
+            Some("platform:member:write"),
         ),
         (
             "/api/v1/tenants/{tenant_id}/members/{member_id}",
             "get",
             "Platform",
-            Some("platform.members.read"),
+            Some("platform:member:read"),
         ),
         (
             "/api/v1/tenants/{tenant_id}/members/{member_id}",
             "patch",
             "Platform",
-            Some("platform.members.write"),
+            Some("platform:member:write"),
         ),
         (
             "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
             "post",
             "Platform",
-            Some("platform.members.write"),
+            Some("platform:member:write"),
         ),
         (
             "/api/v1/tenant/members",
             "get",
             "Tenant",
-            Some("tenant.members.read"),
+            Some("iam:member:read"),
         ),
         (
             "/api/v1/tenant/members",
             "post",
             "Tenant",
-            Some("tenant.members.write"),
+            Some("iam:member:write"),
         ),
         (
             "/api/v1/tenant/members/{member_id}",
             "get",
             "Tenant",
-            Some("tenant.members.read"),
+            Some("iam:member:read"),
         ),
         (
             "/api/v1/tenant/members/{member_id}",
             "patch",
             "Tenant",
-            Some("tenant.members.write"),
+            Some("iam:member:write"),
         ),
         (
             "/api/v1/tenant/members/{member_id}/restore",
             "post",
             "Tenant",
-            Some("tenant.members.write"),
+            Some("iam:member:write"),
+        ),
+        (
+            "/api/v1/tenant/permissions",
+            "get",
+            "Tenant",
+            Some("iam:permission:read"),
+        ),
+        (
+            "/api/v1/tenant/roles",
+            "get",
+            "Tenant",
+            Some("iam:role:read"),
+        ),
+        (
+            "/api/v1/tenant/roles",
+            "post",
+            "Tenant",
+            Some("iam:role:create"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}",
+            "get",
+            "Tenant",
+            Some("iam:role:read"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}",
+            "patch",
+            "Tenant",
+            Some("iam:role:update"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}",
+            "delete",
+            "Tenant",
+            Some("iam:role:delete"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}/permissions",
+            "get",
+            "Tenant",
+            Some("iam:permission:read"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}/permissions",
+            "post",
+            "Tenant",
+            Some("iam:permission:grant"),
+        ),
+        (
+            "/api/v1/tenant/roles/{role_id}/permissions/{permission_id}",
+            "delete",
+            "Tenant",
+            Some("iam:permission:revoke"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}/roles",
+            "get",
+            "Tenant",
+            Some("iam:role:read"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}/roles/{role_id}",
+            "put",
+            "Tenant",
+            Some("iam:role:assign"),
+        ),
+        (
+            "/api/v1/tenant/members/{member_id}/roles/{role_id}",
+            "delete",
+            "Tenant",
+            Some("iam:role:assign"),
+        ),
+        (
+            "/api/v1/platform/resources",
+            "get",
+            "Platform",
+            Some("platform:resource:read"),
+        ),
+        (
+            "/api/v1/platform/permissions",
+            "get",
+            "Platform",
+            Some("platform:permission:read"),
+        ),
+        (
+            "/api/v1/platform/roles",
+            "get",
+            "Platform",
+            Some("platform:role:read"),
+        ),
+        (
+            "/api/v1/platform/roles",
+            "post",
+            "Platform",
+            Some("platform:role:create"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}",
+            "get",
+            "Platform",
+            Some("platform:role:read"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}",
+            "patch",
+            "Platform",
+            Some("platform:role:update"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}",
+            "delete",
+            "Platform",
+            Some("platform:role:delete"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}/permissions",
+            "get",
+            "Platform",
+            Some("platform:permission:read"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}/permissions",
+            "post",
+            "Platform",
+            Some("platform:permission:grant"),
+        ),
+        (
+            "/api/v1/platform/roles/{role_id}/permissions/{permission_id}",
+            "delete",
+            "Platform",
+            Some("platform:permission:revoke"),
+        ),
+        (
+            "/api/v1/platform/users/{user_id}/roles",
+            "get",
+            "Platform",
+            Some("platform:role:read"),
+        ),
+        (
+            "/api/v1/platform/users/{user_id}/roles/{role_id}",
+            "put",
+            "Platform",
+            Some("platform:role:assign"),
+        ),
+        (
+            "/api/v1/platform/users/{user_id}/roles/{role_id}",
+            "delete",
+            "Platform",
+            Some("platform:role:assign"),
+        ),
+        (
+            "/api/v1/platform/tenants/{tenant_id}/roles",
+            "get",
+            "Platform",
+            Some("platform:role:read"),
+        ),
+        (
+            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles",
+            "get",
+            "Platform",
+            Some("platform:role:read"),
+        ),
+        (
+            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
+            "put",
+            "Platform",
+            Some("platform:role:assign"),
+        ),
+        (
+            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
+            "delete",
+            "Platform",
+            Some("platform:role:assign"),
         ),
     ];
     let operation_count: usize = paths
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 15);
+    assert_eq!(paths.len(), 33);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
@@ -342,6 +516,14 @@ fn openapi_request_id_is_canonical_uuid_v7() {
         "TenantListSuccess",
         "MemberSuccess",
         "MemberListSuccess",
+        "ResourceSuccess",
+        "PermissionSuccess",
+        "RoleSuccess",
+        "ResourceListSuccess",
+        "PermissionListSuccess",
+        "RoleListSuccess",
+        "PermissionArraySuccess",
+        "RoleArraySuccess",
     ] {
         assert_eq!(
             schemas[schema]["properties"]["request_id"]["$ref"], "#/components/schemas/RequestId",
@@ -581,10 +763,15 @@ fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
         "#/components/schemas/Member"
     );
 
-    for (path, path_item) in doc["paths"].as_object().unwrap() {
-        if path.starts_with("/api/v1/tenant") {
-            assert!(path_item.get("delete").is_none(), "{path}");
-        }
+    for path in [
+        "/api/v1/tenants/{tenant_id}",
+        "/api/v1/tenant/members",
+        "/api/v1/tenant/members/{member_id}",
+    ] {
+        assert!(
+            doc["paths"][path].get("delete").is_none(),
+            "unexpected delete: {path}"
+        );
     }
     for path in [
         "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
@@ -627,6 +814,335 @@ fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
 }
 
 #[test]
+fn openapi_authorization_catalog_and_role_contracts_are_whitelisted() {
+    let doc = openapi();
+    let schemas = &doc["components"]["schemas"];
+
+    assert_eq!(
+        schemas["ResourceScope"]["enum"],
+        serde_json::json!(["platform", "tenant"])
+    );
+    for status in ["ResourceStatus", "PermissionStatus", "RoleStatus"] {
+        assert_eq!(
+            schemas[status]["enum"],
+            serde_json::json!(["active", "disabled"]),
+            "{status}"
+        );
+    }
+
+    let resource = &schemas["Resource"];
+    assert_eq!(
+        object_keys(&resource["properties"]),
+        vec![
+            "code",
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "scope",
+            "status",
+            "updated_at",
+        ]
+    );
+    assert_eq!(resource["additionalProperties"], false);
+    assert_eq!(
+        resource["required"],
+        serde_json::json!([
+            "id",
+            "code",
+            "name",
+            "scope",
+            "status",
+            "description",
+            "created_at",
+            "updated_at"
+        ])
+    );
+
+    let permission = &schemas["Permission"];
+    assert_eq!(
+        object_keys(&permission["properties"]),
+        vec![
+            "action",
+            "code",
+            "created_at",
+            "description",
+            "id",
+            "resource_code",
+            "resource_id",
+            "scope",
+            "status",
+            "updated_at",
+        ]
+    );
+    assert_eq!(permission["additionalProperties"], false);
+    assert_eq!(
+        permission["properties"]["scope"]["$ref"],
+        "#/components/schemas/ResourceScope"
+    );
+
+    let role = &schemas["Role"];
+    assert_eq!(
+        object_keys(&role["properties"]),
+        vec![
+            "code",
+            "created_at",
+            "description",
+            "id",
+            "is_system",
+            "name",
+            "status",
+            "tenant_id",
+            "updated_at",
+            "version",
+        ]
+    );
+    assert_eq!(role["additionalProperties"], false);
+    assert_eq!(role["properties"]["version"]["minimum"], 1);
+    assert_eq!(
+        role["properties"]["tenant_id"]["anyOf"],
+        serde_json::json!([
+            { "$ref": "#/components/schemas/SnowflakeId" },
+            { "type": "null" }
+        ])
+    );
+
+    let create_role = &schemas["CreateRoleRequest"];
+    assert_eq!(
+        object_keys(&create_role["properties"]),
+        vec!["code", "description", "name"]
+    );
+    assert_eq!(create_role["required"], serde_json::json!(["code", "name"]));
+    assert_eq!(create_role["additionalProperties"], false);
+    for protected in [
+        "tenant_id",
+        "id",
+        "is_system",
+        "status",
+        "version",
+        "created_at",
+    ] {
+        assert!(
+            create_role["properties"].get(protected).is_none(),
+            "CreateRoleRequest must not expose {protected}"
+        );
+    }
+
+    let update_role = &schemas["UpdateRoleRequest"];
+    assert_eq!(
+        object_keys(&update_role["properties"]),
+        vec!["description", "name", "status", "version"]
+    );
+    assert_eq!(update_role["required"], serde_json::json!(["version"]));
+    assert_eq!(update_role["properties"]["version"]["minimum"], 1);
+    assert_eq!(update_role["properties"]["name"]["minLength"], 1);
+    assert!(
+        update_role["properties"]["description"]["type"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("null"))
+    );
+    assert_eq!(update_role["additionalProperties"], false);
+    for protected in ["tenant_id", "code", "is_system", "id", "created_at"] {
+        assert!(
+            update_role["properties"].get(protected).is_none(),
+            "UpdateRoleRequest must not expose {protected}"
+        );
+    }
+
+    let grant = &schemas["GrantPermissionRequest"];
+    assert_eq!(object_keys(&grant["properties"]), vec!["permission_code"]);
+    assert_eq!(grant["required"], serde_json::json!(["permission_code"]));
+    assert_eq!(
+        grant["properties"]["permission_code"]["pattern"],
+        "^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$"
+    );
+    assert_eq!(grant["additionalProperties"], false);
+
+    for (schema, item) in [
+        ("ResourceSuccess", "Resource"),
+        ("PermissionSuccess", "Permission"),
+        ("RoleSuccess", "Role"),
+    ] {
+        assert_eq!(
+            schemas[schema]["properties"]["data"]["$ref"],
+            format!("#/components/schemas/{item}")
+        );
+        assert_eq!(schemas[schema]["additionalProperties"], false);
+    }
+    for (schema, item) in [
+        ("ResourceListSuccess", "Resource"),
+        ("PermissionListSuccess", "Permission"),
+        ("RoleListSuccess", "Role"),
+    ] {
+        assert_eq!(schemas[schema]["properties"]["data"]["type"], "array");
+        assert_eq!(
+            schemas[schema]["properties"]["data"]["items"]["$ref"],
+            format!("#/components/schemas/{item}")
+        );
+        assert_eq!(
+            schemas[schema]["properties"]["pagination"]["$ref"],
+            "#/components/schemas/Pagination"
+        );
+        assert_eq!(schemas[schema]["additionalProperties"], false);
+    }
+    for (schema, item) in [
+        ("PermissionArraySuccess", "Permission"),
+        ("RoleArraySuccess", "Role"),
+    ] {
+        assert_eq!(schemas[schema]["properties"]["data"]["type"], "array");
+        assert_eq!(
+            schemas[schema]["properties"]["data"]["items"]["$ref"],
+            format!("#/components/schemas/{item}")
+        );
+        assert!(schemas[schema]["properties"].get("pagination").is_none());
+        assert_eq!(schemas[schema]["additionalProperties"], false);
+    }
+}
+
+#[test]
+fn openapi_authorization_operations_encode_version_scope_and_responses() {
+    let doc = openapi();
+    let parameters = &doc["components"]["parameters"];
+    for name in [
+        "RoleId",
+        "PermissionId",
+        "VersionQuery",
+        "RoleSort",
+        "RoleStatusFilter",
+        "RoleIsSystemFilter",
+        "RoleSearch",
+        "PermissionSort",
+        "PermissionResourceCodeFilter",
+        "PermissionScopeFilter",
+        "PermissionStatusFilter",
+        "PermissionSearch",
+        "ResourceSort",
+        "ResourceScopeFilter",
+        "ResourceStatusFilter",
+        "ResourceSearch",
+    ] {
+        assert!(
+            parameters.get(name).is_some(),
+            "missing component parameter {name}"
+        );
+    }
+    assert_eq!(parameters["VersionQuery"]["required"], true);
+    assert_eq!(parameters["VersionQuery"]["schema"]["minimum"], 1);
+
+    let references = |operation: &Value, name: &str| {
+        operation["parameters"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("$ref")
+                    == Some(&serde_json::json!(format!(
+                        "#/components/parameters/{name}"
+                    )))
+            })
+        })
+    };
+
+    let tenant_paths = [
+        "/api/v1/tenant/permissions",
+        "/api/v1/tenant/roles",
+        "/api/v1/tenant/roles/{role_id}",
+        "/api/v1/tenant/roles/{role_id}/permissions",
+        "/api/v1/tenant/roles/{role_id}/permissions/{permission_id}",
+        "/api/v1/tenant/members/{member_id}/roles",
+        "/api/v1/tenant/members/{member_id}/roles/{role_id}",
+    ];
+    for path in tenant_paths {
+        for (method, operation) in doc["paths"][path].as_object().unwrap() {
+            assert_eq!(operation["x-route-policy"], "Tenant", "{method} {path}");
+            assert!(
+                references(operation, "TenantSelectionHeader"),
+                "{method} {path} must require X-Tenant-ID"
+            );
+        }
+    }
+
+    let platform_cross_tenant_paths = [
+        "/api/v1/platform/tenants/{tenant_id}/roles",
+        "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles",
+        "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
+    ];
+    for path in platform_cross_tenant_paths {
+        for (method, operation) in doc["paths"][path].as_object().unwrap() {
+            assert_eq!(operation["x-route-policy"], "Platform", "{method} {path}");
+            assert!(
+                references(operation, "TenantId"),
+                "{method} {path} must carry explicit path tenant_id"
+            );
+            assert!(
+                !references(operation, "TenantSelectionHeader"),
+                "{method} {path} must ignore X-Tenant-ID"
+            );
+        }
+    }
+
+    for path in ["/api/v1/tenant/roles", "/api/v1/platform/roles"] {
+        let create = &doc["paths"][path]["post"];
+        assert!(create["responses"].get("201").is_some());
+        assert!(
+            create["responses"]["201"]["headers"]
+                .get("Location")
+                .is_some()
+        );
+    }
+    for path in [
+        "/api/v1/tenant/roles/{role_id}",
+        "/api/v1/platform/roles/{role_id}",
+    ] {
+        let item = &doc["paths"][path];
+        assert_eq!(
+            item["patch"]["responses"]["412"]["$ref"], "#/components/responses/PreconditionFailed",
+            "PATCH {path} must map version conflicts to 412"
+        );
+        assert!(
+            references(&item["delete"], "VersionQuery"),
+            "role DELETE {path} must require version"
+        );
+    }
+    for path in [
+        "/api/v1/tenant/roles/{role_id}",
+        "/api/v1/tenant/roles/{role_id}/permissions/{permission_id}",
+        "/api/v1/tenant/members/{member_id}/roles/{role_id}",
+        "/api/v1/platform/roles/{role_id}",
+        "/api/v1/platform/roles/{role_id}/permissions/{permission_id}",
+        "/api/v1/platform/users/{user_id}/roles/{role_id}",
+        "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
+    ] {
+        let item = doc["paths"][path].as_object().unwrap();
+        for operation in item.values() {
+            if operation.get("requestBody").is_none() && operation["responses"].get("204").is_some()
+            {
+                assert!(
+                    operation["responses"]["204"].get("content").is_none(),
+                    "204 response must not contain a body"
+                );
+            }
+        }
+    }
+    for path in [
+        "/api/v1/tenant/roles/{role_id}/permissions",
+        "/api/v1/platform/roles/{role_id}/permissions",
+    ] {
+        let grant = &doc["paths"][path]["post"];
+        assert!(grant["responses"].get("201").is_some());
+        assert!(
+            grant["responses"]["201"]["headers"]
+                .get("Location")
+                .is_some()
+        );
+    }
+    assert!(
+        doc["paths"]["/api/v1/tenant/roles/{role_id}/permissions/{permission_id}"]
+            ["delete"]["responses"]["204"]
+            .get("content")
+            .is_none()
+    );
+}
+
+#[test]
 fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
     let doc = openapi();
     let info = doc["info"]["description"].as_str().unwrap();
@@ -653,7 +1169,9 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         "优先于非法 Header 的 400",
         "任一前置门禁失败均不构造 TenantContext",
         "授权通过前不执行 Handler 或租户业务 SQL",
-        "默认拒绝具名权限",
+        "casbin-rs",
+        "缺少显式 allow、未注册/停用权限或跨域权限均拒绝",
+        "平台资格与平台权限不自动产生租户域授权",
     ] {
         assert!(info.contains(phrase), "info.description missing: {phrase}");
     }
@@ -685,7 +1203,9 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         "Tenant 策略在 User 校验通过后解析 X-Tenant-ID",
         "Platform、Authenticated、Internal 不解析该 Header",
         "授权通过前不执行 Handler 或业务 SQL",
-        "默认拒绝具名权限",
+        "由 casbin-rs 对 active 角色与 active 权限的显式并集求值",
+        "缺少显式 allow、未注册/停用或跨域权限一律拒绝",
+        "平台角色不产生租户域成员关系或授权",
         "Refresh Token、Cookie 或 query Token 不被接受",
     ] {
         assert!(
@@ -726,6 +1246,51 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         .as_str()
         .unwrap();
     assert!(unauthorized.contains("在 User 状态校验、租户解析、主体限流、授权与 Handler 前拒绝"));
+
+    let not_found = doc["components"]["responses"]["NotFound"]["description"]
+        .as_str()
+        .unwrap();
+    for code in [
+        "ROLE.NOT_FOUND",
+        "PERMISSION.NOT_FOUND",
+        "RESOURCE.NOT_FOUND",
+        "跨租户",
+    ] {
+        assert!(
+            not_found.contains(code),
+            "NotFound response missing: {code}"
+        );
+    }
+    let conflict = doc["components"]["responses"]["Conflict"]["description"]
+        .as_str()
+        .unwrap();
+    for code in [
+        "ROLE.CODE_CONFLICT",
+        "ROLE.SYSTEM_PROTECTED",
+        "ROLE.IN_USE",
+        "CATALOG.SCOPE_CONFLICT",
+    ] {
+        assert!(conflict.contains(code), "Conflict response missing: {code}");
+    }
+    let precondition = doc["components"]["responses"]["PreconditionFailed"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(precondition.contains("ROLE.VERSION_CONFLICT"));
+    assert!(precondition.contains("version 保持不变"));
+    let validation = doc["components"]["responses"]["ValidationFailed"]["description"]
+        .as_str()
+        .unwrap();
+    for code in [
+        "ROLE.VALIDATION_FAILED",
+        "ROLE.ASSIGNMENT_TARGET_INVALID",
+        "PERMISSION.NOT_ASSIGNABLE",
+        "CATALOG.VALIDATION_FAILED",
+    ] {
+        assert!(
+            validation.contains(code),
+            "ValidationFailed response missing: {code}"
+        );
+    }
 
     for (path, item) in doc["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {

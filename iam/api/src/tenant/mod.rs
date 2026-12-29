@@ -12,4 +12,6 @@ pub use domain::{NewTenant, Tenant, TenantChanges, TenantFilter, TenantStatus};
 pub use error::TenantError;
 pub use service::TenantService;
 
+#[cfg(test)]
+pub(crate) use router::ROUTE_PERMISSIONS;
 pub(crate) use router::routes;

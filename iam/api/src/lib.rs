@@ -26,6 +26,13 @@ pub use credential::{
 pub use member::{
     Member, MemberChanges, MemberError, MemberFilter, MemberService, MemberStatus, NewMember,
 };
+pub use permission::AuthorizationService;
+pub use permission::OwnershipRule;
+pub use resource::{
+    CatalogService, Permission, PermissionFilter, PermissionStatus, Resource, ResourceError,
+    ResourceFilter, ResourceScope, ResourceStatus,
+};
+pub use role::{NewRole, Role, RoleChanges, RoleError, RoleFilter, RoleService, RoleStatus};
 pub use tenant::{
     NewTenant, Tenant, TenantChanges, TenantError, TenantFilter, TenantService, TenantStatus,
 };

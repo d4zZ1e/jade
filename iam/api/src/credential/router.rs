@@ -5,8 +5,14 @@ use iam_core::{RoutePolicy, Security, SecurityBackend};
 use iam_http::{PolicyRouter, policy_route};
 use std::sync::Arc;
 
-pub(super) const CREDENTIALS_READ_PERMISSION: &str = "platform.credentials.read";
-pub(super) const CREDENTIALS_WRITE_PERMISSION: &str = "platform.credentials.write";
+pub(super) const CREDENTIALS_READ_PERMISSION: &str = "platform:credential:read";
+pub(super) const CREDENTIALS_WRITE_PERMISSION: &str = "platform:credential:write";
+
+#[cfg(test)]
+pub(crate) const ROUTE_PERMISSIONS: &[(&str, RoutePolicy)] = &[
+    (CREDENTIALS_READ_PERMISSION, RoutePolicy::Platform),
+    (CREDENTIALS_WRITE_PERMISSION, RoutePolicy::Platform),
+];
 
 pub(crate) fn routes<B: SecurityBackend>(
     router: PolicyRouter,

@@ -203,7 +203,8 @@ impl AppConfig {
         if !["disable", "verify_full"].contains(&d.ssl_mode.as_str()) {
             return Err(invalid("database.ssl_mode"));
         }
-        if matches!(purpose, Purpose::Serve | Purpose::Check) && self.snowflake.worker_id.is_none()
+        if matches!(purpose, Purpose::Serve | Purpose::Seed | Purpose::Check)
+            && self.snowflake.worker_id.is_none()
         {
             return Err(invalid("snowflake.worker_id"));
         }
@@ -321,6 +322,7 @@ mod tests {
             "snowflake.worker_id"
         );
         assert!(c.validate("development", Purpose::Migrate).is_ok());
+        assert!(c.validate("development", Purpose::Seed).is_err());
         c.snowflake.worker_id = Some(1024);
         assert!(c.validate("development", Purpose::Serve).is_err());
         c.snowflake.worker_id = Some(2);

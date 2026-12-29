@@ -40,13 +40,15 @@
 
 | 方法 | 路径 | 权限 | 成功响应 |
 |---|---|---|---|
-| GET | `/api/v1/tenants` | `platform.tenants.read` | 200 分页列表 |
-| POST | `/api/v1/tenants` | `platform.tenants.write` | 201、`Location` 与租户数据 |
-| GET | `/api/v1/tenants/{tenant_id}` | `platform.tenants.read` | 200 租户数据 |
-| PATCH | `/api/v1/tenants/{tenant_id}` | `platform.tenants.write` | 200 更新后的租户 |
+| GET | `/api/v1/tenants` | `platform:tenant:read` | 200 分页列表 |
+| POST | `/api/v1/tenants` | `platform:tenant:create` | 201、`Location` 与租户数据 |
+| GET | `/api/v1/tenants/{tenant_id}` | `platform:tenant:read` | 200 租户数据 |
+| PATCH | `/api/v1/tenants/{tenant_id}` | `platform:tenant:update` | 200 更新后的租户 |
 
 创建仅接受 `code`、`name`；PATCH 仅接受 `name`、`status`。未知 JSON 字段返回 400 `COMMON.BAD_REQUEST`，显式 `null` 或不合法字段值返回 422 `TENANT.VALIDATION_FAILED`。重复规范化编码返回 409 `TENANT.CODE_CONFLICT`，不存在租户返回 404 `TENANT.NOT_FOUND`，未认证返回 401，缺少权限或非平台主体返回 403。对租户资源发送 `DELETE` 返回 405 且不删除数据。
 
-生产 `JwtSecurityBackend` 的普通登录 Access Token 不自动获得 `Platform` 或具名权限。实际路由契约与错误语义由 `api/tests/tenants.rs` 验证；完整 OpenAPI 见 `api/openapi.yaml`。
+生产 `JwtSecurityBackend` 要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 active 角色的显式权限并集执行 allow-only 决策；普通登录 Access Token 不会自动获得 `Platform` 资格或具名权限，缺少显式授权即拒绝。平台管理员身份也不会自动成为租户成员或在 `/api/v1/tenant/*` 获得租户域权限。实际路由契约与错误语义由 `api/tests/tenants.rs` 验证；完整 OpenAPI 见 `api/openapi.yaml`。
 
-相关约束与实现边界见 [数据库与迁移](database.md)、[HTTP 安全机制](http-security.md)、[审计事件](audit.md) 与 [工程边界](architecture.md)。
+租户角色、权限目录与成员角色管理分别位于 `/api/v1/tenant/{permissions,roles,members/{member_id}/roles}`（`Tenant` 策略）与平台显式跨租户路径 `/api/v1/platform/tenants/{tenant_id}/roles`、`/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles`（`Platform` 策略；路径 `tenant_id` 为唯一目标，忽略 `X-Tenant-ID`）。新建租户后需运行可信 `seed` 同步其 `tenant_admin` 系统角色，空窗期保持默认拒绝；权限码与错误语义见 [统一授权体系](authorization.md)。
+
+相关约束与实现边界见 [统一授权体系](authorization.md)、[数据库与迁移](database.md)、[HTTP 安全机制](http-security.md)、[审计事件](audit.md) 与 [工程边界](architecture.md)。

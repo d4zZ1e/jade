@@ -27,15 +27,18 @@
 
 创建、更新和启停成功后，用户 SQL 与 `AuditService::record_success` 复用同一 `PgConnection`/事务并一起提交；审计失败必须回滚业务变更。失败操作在回滚后通过独立事务写入失败审计，失败原因仅使用固定白名单枚举。审计 payload 只保留 `status` 等白名单标量，以及事件自身的 `resource_id`/动作，不写入 username、email、display_name 或任何凭据。
 
-可信操作者信息由 Handler 从中间件构造的已验证 `RequestContext` 提取；DTO、查询参数或客户端 Header 不能创建主体。生产 `build_router` 通过 `JwtSecurityBackend` 验证 Access Token，但用户管理路由仍要求 `Platform` 资格和具体权限；仅持登录 Access Token 返回 403，详见 [身份认证](authentication.md) 与 [HTTP 安全机制](http-security.md)。
+可信操作者信息由 Handler 从中间件构造的已验证 `RequestContext` 提取；DTO、查询参数或客户端 Header 不能创建主体。生产 `build_router` 通过 `JwtSecurityBackend` 验证 Access Token，用户管理路由还要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域按 active 角色的显式权限并集执行 allow-only 决策；仅持登录 Access Token 返回 403，详见 [统一授权体系](authorization.md)、[身份认证](authentication.md) 与 [HTTP 安全机制](http-security.md)。
 
 ## HTTP 边界
 
 全部端点位于 `/api/v1/users` 并使用 `Platform` 策略：
 
-- `POST /api/v1/users`、`PATCH /api/v1/users/{user_id}`：`platform.users.write`
-- `GET /api/v1/users`、`GET /api/v1/users/{user_id}`：`platform.users.read`
+- `POST /api/v1/users`：`platform:user:create`
+- `PATCH /api/v1/users/{user_id}`：`platform:user:update`
+- `GET /api/v1/users`、`GET /api/v1/users/{user_id}`：`platform:user:read`
 
 创建返回 201 与 `Location`；列表返回分页 envelope；`PATCH /api/v1/users/{user_id}` 仅接受 `email`、`display_name`、`status`。不存在用户硬删除路径，对用户资源发送 DELETE 返回 405 且保留用户及其凭据。错误使用 `USER.NOT_FOUND`、`USER.USERNAME_CONFLICT`、`USER.EMAIL_CONFLICT`、`USER.VALIDATION_FAILED` 等稳定 Problem Details code。
 
-相关实现位于 `api/src/user/`，测试位于 `api/tests/users.rs`、`api/tests/http_api.rs`；凭据持久化与生命周期见 [凭据管理](credentials.md)。
+平台用户角色分配使用独立端点 `GET /api/v1/platform/users/{user_id}/roles` 与 `PUT`/`DELETE /api/v1/platform/users/{user_id}/roles/{role_id}`，分别要求 `platform:role:read` 与 `platform:role:assign`；只允许 active 全局用户和 active 平台域角色，不产生成员关系或 `TenantContext`。详见 [统一授权体系](authorization.md)。
+
+相关实现位于 `api/src/user/`，测试位于 `api/tests/users.rs`、`api/tests/http_api.rs`；凭据持久化与生命周期见 [凭据管理](credentials.md)，权限模型与错误语义见 [统一授权体系](authorization.md)。

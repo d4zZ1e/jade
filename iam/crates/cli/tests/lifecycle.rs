@@ -76,6 +76,20 @@ async fn serve_health_and_sigterm(pool: PgPool) {
             .await
             .starts_with("HTTP/1.1 200")
     );
+    let synchronized_rows: i64 = sqlx::query_scalar(
+        "SELECT \
+         (SELECT count(*) FROM resources) + \
+         (SELECT count(*) FROM permissions) + \
+         (SELECT count(*) FROM roles) + \
+         (SELECT count(*) FROM role_permissions)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        synchronized_rows, 0,
+        "serve must not synchronize authorization catalog or system roles"
+    );
     assert!(
         request(port, "/missing?access_token=SECRET_SENTINEL")
             .await

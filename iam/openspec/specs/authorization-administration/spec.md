@@ -1,0 +1,77 @@
+# authorization-administration Specification
+
+## Purpose
+
+定义角色、角色权限和成员角色分配的可审计管理生命期，使租户管理员能够维护本租户权限，同时保护系统角色并隔离平台角色域。
+
+## Requirements
+
+### Requirement: 角色模型与作用域
+Role MUST 包含 `id`、`tenant_id`、`code`、`name`、`description`、`status`、`is_system`、`created_at`、`updated_at` 与正 `version`。租户角色 MUST 具有非空 `tenant_id` 且 `code` 在租户内唯一；平台角色 MUST 使用空 `tenant_id` 且 `code` 在平台域唯一；角色作用域、`tenant_id` 与 `code` 创建后 MUST NOT 修改。
+
+#### Scenario: 租户内编码唯一与跨租户可重名
+- **WHEN** 租户 A 创建 `admin` 角色后，租户 B 也创建 `admin`，或租户 A 再创建大小写等价的 `ADMIN`
+- **THEN** 前两者分别成功且角色 ID 与租户不同；租户 A 的重复编码返回 409 `ROLE.CODE_CONFLICT`
+
+#### Scenario: 禁止作用域漂移
+- **WHEN** PATCH 请求试图修改角色 `tenant_id`、`code`、`is_system`、`id` 或创建时间，或把租户角色改为平台角色
+- **THEN** 请求在写入前被拒绝，角色保持原作用域和标识
+
+### Requirement: 角色状态与并发版本
+角色状态 MUST 仅为 `active` 或 `disabled`。读取响应 MUST 返回当前 `version`；修改与删除 MUST 校验调用方读取时的 `version`，在同一事务内原子递增。过期版本 MUST 返回 412 `ROLE.VERSION_CONFLICT`，且不覆盖其他管理员的更新。
+
+#### Scenario: 并发修改同一角色
+- **WHEN** 两个管理员以相同旧版本并发 PATCH 同一角色
+- **THEN** 至多一个更新成功并把版本递增一次，另一个返回 412，最终数据对应成功请求
+
+#### Scenario: 出错不消耗版本或产生审计成功
+- **WHEN** 角色 PATCH 因字段非法、角色不存在或权限不足失败
+- **THEN** 角色名称、状态与版本均保持不变，也不写入成功审计
+
+### Requirement: 系统角色保护
+系统角色的定义、状态、权限授予和删除 MUST 仅由可信初始化或可信同步流程维护。普通租户或平台管理接口 MAY 将 active 系统角色分配给主体，但 MUST NOT 修改其名称、描述、状态、权限、`is_system`、作用域或删除该角色。
+
+#### Scenario: 尝试修改或删除系统角色
+- **WHEN** 管理员通过角色 PATCH、角色 DELETE、权限授予或权限撤销接口操作 `is_system = true` 的角色
+- **THEN** 返回稳定 403/409 保护错误，角色定义、授权与主体分配保持不变
+
+#### Scenario: 系统角色仍可显式分配
+- **WHEN** 具有 `iam:role:assign` 的租户管理员把 active 系统角色分配给同租户 active 成员
+- **THEN** 分配按普通规则成功；它只增加该成员的允许权限，不改变角色定义或跨租户生效
+
+### Requirement: 角色权限授予与撤销
+管理员 MUST 只能向角色授予或撤销目录中已注册、active 且作用域匹配的权限。重复授予或撤销同一关系 MUST 幂等；授予 MUST 不创建新权限、不修改目录、不支持通配符。撤销 MUST 使该权限在后续请求中立即失效。
+
+#### Scenario: 授予与撤销生命周期
+- **WHEN** 已授权管理员向租户角色授予 `iam:role:read`，随后撤销，再重复撤销同一权限
+- **THEN** 首次授予后关系存在且可授权；首次撤销后关系消失、后续请求拒绝；重复撤销保持幂等且不产生第二次成功审计
+
+#### Scenario: 跨域或未知权限
+- **WHEN** 租户管理员尝试授予 `platform:tenant:update`、未注册编码、disabled 权限或属于其他资源的拼装编码
+- **THEN** 请求被拒绝，不持久化任何角色权限关系
+
+### Requirement: 成员与平台用户角色分配
+租户角色 MUST 仅分配给同一可信租户的成员；平台角色 MUST 仅分配给活跃全局用户且 MUST NOT 产生成员关系或 `TenantContext`。重复分配或取消 MUST 幂等；跨租户的角色或成员标识 MUST 按不可见资源返回 404。
+
+#### Scenario: 租户角色隔离
+- **WHEN** 租户 A 管理员使用租户 B 的角色 ID 或成员 ID 为本租户成员分配角色
+- **THEN** 返回 404，A 与 B 的分配关系均不变，目标 B 数据不泄露
+
+#### Scenario: 平台角色不授予租户权限
+- **WHEN** 用户只被分配平台角色并访问普通租户路由
+- **THEN** 仍必须通过 active 成员门禁；即使成员门禁通过，也只按 `tenant:<id>` 域内的独立角色授权
+
+#### Scenario: 非 active 主体不产生有效授权
+- **WHEN** 成员已 disabled/removed 或全局用户已 disabled，即使仍存在角色分配记录
+- **THEN** 后续请求被主体或成员门禁拒绝，角色分配不参与允许决定
+
+### Requirement: 授权变更审计与事务
+角色创建、更新、删除、权限授予/撤销和主体角色分配/取消 MUST 在单一事务内写入业务数据及成功审计，失败 MUST 整体回滚；回滚后的失败审计 MUST 独立持久化。审计 payload MUST 仅含角色/权限/主体的白名单标识、`code`、`status` 与 `version`，不得包含凭据、Token 或原始请求体。
+
+#### Scenario: 审计失败回滚授权
+- **WHEN** 角色权限已插入或撤销但同事务成功审计写入失败
+- **THEN** 授权关系保持操作前状态，响应不泄露数据库细节
+
+#### Scenario: 失败审计不泄露输入
+- **WHEN** 授权请求包含非法字段、未知扩展属性或敏感哨兵并触发失败审计
+- **THEN** 失败事件只记录稳定动作、结果、固定失败原因和白名单标量，不包含哨兵值或原始异常文本

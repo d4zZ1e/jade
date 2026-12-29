@@ -44,15 +44,15 @@ PATCH MUST 仅允许更新 email、display_name 和 status，并 MUST 采用缺�
 - **THEN** 响应反映对应状态且记录始终存在，关联凭据的元数据不被删除或改写
 
 ### Requirement: 平台路由默认拒绝与权限
-全部用户管理路由 MUST 位于 `/api/v1/users`，显式声明 Platform 策略；读取 MUST 使用 `platform.users.read` 权限，创建与更新 MUST 使用 `platform.users.write` 权限。生产安全后端 MUST 继续默认拒绝，任何客户端自定义身份 Header 或 X-Tenant-ID 都不得替代已验证的平台主体。
+全部用户管理路由 MUST 位于 `/api/v1/users`，显式声明 `Platform` 策略，并通过平台域 allow-only 授权：读取 MUST 使用 `platform:user:read`，创建 MUST 使用 `platform:user:create`，更新 MUST 使用 `platform:user:update`，缺失显式授权即拒绝。任何客户端自定义身份 Header、平台租户角色或 `X-Tenant-ID` 都不得替代已验证的平台主体和独立平台权限。
 
 #### Scenario: 未认证与越权无副作用
-- **WHEN** 对创建或更新接口提交伪造 Bearer、X-Tenant-ID 或未授权平台主体
+- **WHEN** 对创建或更新接口提交伪造 Bearer、`X-Tenant-ID` 或缺少所需平台权限的主体
 - **THEN** 返回 401 或 403，Handler 与数据库写入均不执行
 
 #### Scenario: 已验证平台主体可管理
-- **WHEN** 测试安全后端注入具备所需权限的已验证平台主体
-- **THEN** 用户读写接口按声明策略执行并保留可信 request_id
+- **WHEN** active 全局用户具有 active 平台角色且被显式授予所需的 `platform:user:read`、`platform:user:create` 或 `platform:user:update` 权限
+- **THEN** 用户读写接口按声明策略执行并保留可信 `request_id`；仅有租户角色或普通登录 Token 不获得该能力
 
 ### Requirement: 用户管理审计与原子事务
 用户创建、更新和启停成功时 MUST 在同一 SQLx 事务与同一连接内写入业务数据和成功审计；审计或业务写入失败 MUST 全部回滚。失败事件 MUST 在回滚后独立持久化，审计 payload MUST 只包含用户 id、动作和 status 等白名单标量，不得包含 email、display_name 或凭据。
