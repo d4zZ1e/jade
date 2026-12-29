@@ -41,7 +41,7 @@
 | 方法 | 路径 | 权限 | 成功响应 |
 |---|---|---|---|
 | GET | `/api/v1/tenants` | `platform:tenant:read` | 200 分页列表 |
-| POST | `/api/v1/tenants` | `platform:tenant:create` | 201、`Location` 与租户数据 |
+| POST | `/api/v1/tenants` | `platform:tenant:create` | 200、`Location` 与租户数据 |
 | GET | `/api/v1/tenants/{tenant_id}` | `platform:tenant:read` | 200 租户数据 |
 | PATCH | `/api/v1/tenants/{tenant_id}` | `platform:tenant:update` | 200 更新后的租户 |
 

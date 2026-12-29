@@ -6,8 +6,8 @@ use super::{
     error::ResourceError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeId};
-use iam_http::{PageRequest, Pagination};
+use iam_http::PageRequest;
+use iam_http::SnowflakeId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -232,20 +232,6 @@ impl From<Permission> for PermissionResponse {
             updated_at: permission.updated_at,
         }
     }
-}
-
-#[derive(Serialize)]
-pub(super) struct ResourceListResponse {
-    pub data: Vec<ResourceResponse>,
-    pub pagination: Pagination,
-    pub request_id: RequestId,
-}
-
-#[derive(Serialize)]
-pub(super) struct PermissionListResponse {
-    pub data: Vec<PermissionResponse>,
-    pub pagination: Pagination,
-    pub request_id: RequestId,
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@ use super::{
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService, UserService};
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId};
 use iam_database::PgPool;
+use iam_http::{RequestId, SnowflakeGenerator, SnowflakeId};
 use secrecy::SecretString;
 use serde_json::json;
 use std::sync::Arc;
@@ -40,11 +40,10 @@ impl CredentialService {
         &self,
         user_id: SnowflakeId,
     ) -> Result<CredentialMetadata, CredentialError> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| CredentialError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("credential.acquire", error);
+            CredentialError::Internal
+        })?;
         repository::find_by_user_and_type(&mut connection, user_id, CredentialType::Password)
             .await?
             .map(|credential| credential.metadata())
@@ -70,11 +69,10 @@ impl CredentialService {
                 .ok_or(CredentialError::NotFound)?;
             target_id = Some(user.id);
             let credential_hash = repository::hash_password(secret).await?;
-            let mut tx = self
-                .pool
-                .begin()
-                .await
-                .map_err(|_| CredentialError::Internal)?;
+            let mut tx = self.pool.begin().await.map_err(|error| {
+                crate::error::sql_error("credential.begin", error);
+                CredentialError::Internal
+            })?;
             let outcome = async {
                 let locked = self
                     .users
@@ -120,17 +118,26 @@ impl CredentialService {
                 self.audit
                     .record_success(&mut tx, &event)
                     .await
-                    .map_err(|_| CredentialError::Internal)?;
+                    .map_err(|_| {
+                        crate::error::internal("credential.service");
+                        CredentialError::Internal
+                    })?;
                 Ok((metadata, true))
             }
             .await;
             match outcome {
                 Ok(value) => {
-                    tx.commit().await.map_err(|_| CredentialError::Internal)?;
+                    tx.commit().await.map_err(|error| {
+                        crate::error::sql_error("credential.commit", error);
+                        CredentialError::Internal
+                    })?;
                     Ok(value)
                 }
                 Err(error) => {
-                    tx.rollback().await.map_err(|_| CredentialError::Internal)?;
+                    tx.rollback().await.map_err(|_| {
+                        crate::error::internal("credential.service");
+                        CredentialError::Internal
+                    })?;
                     Err(error)
                 }
             }
@@ -158,10 +165,10 @@ impl CredentialService {
                 failure_reason: Some(error.failure_reason()),
                 created_at: Utc::now(),
             };
-            self.audit
-                .record_failure(&event)
-                .await
-                .map_err(|_| CredentialError::Internal)?;
+            self.audit.record_failure(&event).await.map_err(|_| {
+                crate::error::internal("credential.service");
+                CredentialError::Internal
+            })?;
         }
         result
     }
@@ -188,6 +195,7 @@ impl CredentialService {
         let credential_hash = match repository::hash_password(secret).await {
             Ok(hash) => hash,
             Err(_) => {
+                crate::error::internal("credential.service");
                 let error = CredentialError::Internal;
                 self.record_failure(
                     actor,
@@ -202,11 +210,10 @@ impl CredentialService {
             }
         };
         let audit_id = self.next_id()?;
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| CredentialError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("credential.begin", error);
+            CredentialError::Internal
+        })?;
         if let Err(error) = self.users.lock_existing(&mut tx, user_id).await {
             let _ = tx.rollback().await;
             let error = CredentialError::from_user_error(error);
@@ -243,6 +250,7 @@ impl CredentialService {
                     Ok(Some(updated)) => (updated, false),
                     Ok(None) | Err(_) => {
                         let _ = tx.rollback().await;
+                        crate::error::internal("credential.service");
                         let error = CredentialError::Internal;
                         self.record_failure(
                             actor,
@@ -272,6 +280,7 @@ impl CredentialService {
                     Ok(inserted) => (inserted, true),
                     Err(_) => {
                         let _ = tx.rollback().await;
+                        crate::error::internal("credential.service");
                         let error = CredentialError::Internal;
                         self.record_failure(
                             actor,
@@ -301,6 +310,7 @@ impl CredentialService {
         );
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("credential.service");
             let error = CredentialError::Internal;
             self.record_failure(
                 actor,
@@ -313,7 +323,9 @@ impl CredentialService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("credential.commit", error);
+            crate::error::internal("credential.service");
             let error = CredentialError::Internal;
             self.record_failure(
                 actor,
@@ -335,11 +347,10 @@ impl CredentialService {
         actor: AuditActor,
     ) -> Result<(), CredentialError> {
         let audit_id = self.next_id()?;
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| CredentialError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("credential.begin", error);
+            CredentialError::Internal
+        })?;
         if let Err(error) = self.users.lock_existing(&mut tx, user_id).await {
             let _ = tx.rollback().await;
             let error = CredentialError::from_user_error(error);
@@ -375,6 +386,7 @@ impl CredentialService {
                 }
                 Err(_) => {
                     let _ = tx.rollback().await;
+                    crate::error::internal("credential.service");
                     let error = CredentialError::Internal;
                     self.record_failure(
                         actor,
@@ -392,6 +404,7 @@ impl CredentialService {
             Ok(true) => {}
             Ok(false) | Err(_) => {
                 let _ = tx.rollback().await;
+                crate::error::internal("credential.service");
                 let error = CredentialError::Internal;
                 self.record_failure(
                     actor,
@@ -418,6 +431,7 @@ impl CredentialService {
         );
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("credential.service");
             let error = CredentialError::Internal;
             self.record_failure(
                 actor,
@@ -430,7 +444,9 @@ impl CredentialService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("credential.commit", error);
+            crate::error::internal("credential.service");
             let error = CredentialError::Internal;
             self.record_failure(
                 actor,
@@ -452,11 +468,10 @@ impl CredentialService {
         secret: SecretString,
     ) -> Result<Option<bool>, CredentialError> {
         super::domain::validate_password(&secret)?;
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| CredentialError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("credential.acquire", error);
+            CredentialError::Internal
+        })?;
         let Some(credential) =
             repository::find_by_user_and_type(&mut connection, user_id, CredentialType::Password)
                 .await?
@@ -475,11 +490,10 @@ impl CredentialService {
         secret: SecretString,
     ) -> Result<bool, CredentialError> {
         let credential_hash = if let Some(user_id) = eligible_user_id {
-            let mut connection = self
-                .pool
-                .acquire()
-                .await
-                .map_err(|_| CredentialError::Internal)?;
+            let mut connection = self.pool.acquire().await.map_err(|error| {
+                crate::error::sql_error("credential.acquire", error);
+                CredentialError::Internal
+            })?;
             repository::find_by_user_and_type(&mut connection, user_id, CredentialType::Password)
                 .await?
                 .map(|credential| credential.credential_hash)
@@ -493,7 +507,10 @@ impl CredentialService {
     }
 
     fn next_id(&self) -> Result<SnowflakeId, CredentialError> {
-        self.ids.next_id().map_err(|_| CredentialError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("credential.service");
+            CredentialError::Internal
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -562,7 +579,7 @@ impl CredentialService {
 mod tests {
     use super::*;
     use crate::{NewUser, UserService};
-    use iam_core::{RequestId, SnowflakeGenerator};
+    use iam_http::{RequestId, SnowflakeGenerator};
 
     fn actor(ids: &SnowflakeGenerator) -> AuditActor {
         AuditActor {

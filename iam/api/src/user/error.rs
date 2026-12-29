@@ -1,11 +1,10 @@
 use super::domain::ValidationIssue;
 use crate::FailureReason;
 use axum::{
-    Json,
-    http::{StatusCode, header},
+    http::StatusCode,
     response::{IntoResponse, Response},
 };
-use iam_http::{AppError, FieldError, Problem};
+use iam_http::{AppError, FieldError, error_response};
 
 #[derive(Debug, thiserror::Error)]
 pub enum UserError {
@@ -91,23 +90,6 @@ impl IntoResponse for UserError {
                 .collect(),
             _ => vec![],
         };
-        let problem = Problem {
-            problem_type: format!(
-                "urn:problem:{}",
-                self.code().to_ascii_lowercase().replace(['.', '_'], "-")
-            ),
-            title: self.to_string(),
-            status: status.as_u16(),
-            detail: self.to_string(),
-            code: self.code().into(),
-            request_id: None,
-            errors,
-        };
-        let mut response = (status, Json(problem)).into_response();
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            header::HeaderValue::from_static("application/problem+json"),
-        );
-        response
+        error_response(status, self.code(), self.to_string(), errors)
     }
 }

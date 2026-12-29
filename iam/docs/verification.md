@@ -226,3 +226,18 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - 同一镜像执行 `scripts/verify-restore.sh iam-phase01-verify` 通过；独立的 `scripts/verify-initial-restore.py` 验证了初始化前备份恢复保留历史元数据、表所有者与审计，匹配镜像只应用一次数据迁移，恢复副本无凭据且拒绝跨越初始化边界的 down。
 
 收尾：专用 PostgreSQL 测试容器已清理。隔离 Compose 项目 `iam-phase01-verify` 与验证卷的清理命令因自动审批配额耗尽而未执行，未绕过审批；该项目只包含本次验证容器与测试卷，未操作其他项目或生产数据。
+
+## 统一响应信封复验（2026-12-29，当前实现）
+
+变更 `unified-response-envelope` 将业务及健康探针成功响应统一为 HTTP 200、整数业务码 200、message 为 success 的信封；无数据操作的 data 为 null，分页保留顶层 pagination。错误保留既有 HTTP 状态、字符串业务码与必要 Header，只返回 code/message/data/request_id。健康探针独立生成 UUID v7，响应体与 x-request-id 一致，不依赖 Snowflake、认证或租户解析。详细校验与脱敏错误来源分别写入 http.error 和 http.error.detail，由 request_id 关联。
+
+验证使用本机隔离 PostgreSQL 容器 `iam-phase01-test-db`（127.0.0.1:55439），未连接生产数据库。实际通过：
+
+- `cargo fmt --all --check`。
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`。
+- 设置隔离库 DATABASE_URL 后执行 `SQLX_OFFLINE=true cargo test --workspace --locked --quiet`，所有单元、集成、CLI 进程与 doctest 通过，0 失败。
+- 使用现有 `/tmp/sqlx-cli/bin/cargo-sqlx` 执行 `cargo sqlx prepare --workspace --check`，查询元数据一致。
+- 将现有 `/tmp/iam-openapi-venv/bin` 加入 PATH 后执行 `make openapi`，结果为 `api/openapi.yaml: OK`。
+- `openspec validate unified-response-envelope --strict` 与 `git diff --check`。
+
+新增验证覆盖精确信封字段、无数据与分页成功、错误 Header、字段校验日志与密码哨兵、SQLSTATE/约束保留且数据库消息不泄露、健康探针并发 ID 唯一，以及健康 405/Panic/超时的响应与关联日志。当前契约文档已清理旧响应描述；本节之前的记录为各历史版本的验收结果。本次未新增依赖或数据库迁移，保留已有测试容器。

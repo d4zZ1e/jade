@@ -49,7 +49,7 @@
 | 方法 | 路径 | 权限 | 成功响应 |
 |---|---|---|---|
 | GET | `/api/v1/tenants/{tenant_id}/members` | `platform:member:read` | 200 分页列表 |
-| POST | `/api/v1/tenants/{tenant_id}/members` | `platform:member:write` | 201、`Location` |
+| POST | `/api/v1/tenants/{tenant_id}/members` | `platform:member:write` | 200、`Location` |
 | GET | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:read` | 200 成员 |
 | PATCH | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:write` | 200 成员 |
 | POST | `/api/v1/tenants/{tenant_id}/members/{member_id}/restore` | `platform:member:write` | 200 成员 |
@@ -59,7 +59,7 @@
 | 方法 | 路径 | 权限 | 成功响应 |
 |---|---|---|---|
 | GET | `/api/v1/tenant/members` | `iam:member:read` | 200 分页列表 |
-| POST | `/api/v1/tenant/members` | `iam:member:write` | 201、`Location` |
+| POST | `/api/v1/tenant/members` | `iam:member:write` | 200、`Location` |
 | GET | `/api/v1/tenant/members/{member_id}` | `iam:member:read` | 200 成员 |
 | PATCH | `/api/v1/tenant/members/{member_id}` | `iam:member:write` | 200 成员 |
 | POST | `/api/v1/tenant/members/{member_id}/restore` | `iam:member:write` | 200 成员 |

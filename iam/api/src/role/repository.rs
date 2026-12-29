@@ -2,8 +2,8 @@ use super::domain::{Role, RoleFilter, RoleStatus};
 use super::error::RoleError;
 use crate::resource::{Permission, PermissionStatus, ResourceScope};
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
@@ -79,7 +79,9 @@ pub(super) async fn find_by_id(
     .bind(id.get())
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     row.map(RoleRow::into_domain).transpose()
 }
 
@@ -97,7 +99,9 @@ pub(super) async fn lock_by_id(
     .bind(id.get())
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     row.map(RoleRow::into_domain).transpose()
 }
 
@@ -115,7 +119,9 @@ pub(super) async fn find_by_code(
     .bind(code)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     row.map(RoleRow::into_domain).transpose()
 }
 
@@ -133,7 +139,9 @@ pub(super) async fn lock_by_domain_code(
     .bind(code)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     row.map(RoleRow::into_domain).transpose()
 }
 
@@ -233,7 +241,9 @@ pub(super) async fn count(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+        })?;
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
@@ -264,7 +274,9 @@ pub(super) async fn page(
         .build_query_as::<RoleRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+        })?;
     rows.into_iter().map(RoleRow::into_domain).collect()
 }
 
@@ -406,7 +418,9 @@ pub(super) async fn list_role_permissions(
     .bind(scope.as_str())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     rows.into_iter()
         .map(RolePermissionRow::into_domain)
         .collect()
@@ -424,7 +438,7 @@ pub(super) async fn list_role_permission_ids(
     .bind(role_id.get())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| RepositoryError::Db(crate::error::sql_error("role.repository", error).into()))?;
     rows.into_iter()
         .map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Db(DbError::Internal)))
         .collect()
@@ -444,7 +458,9 @@ pub(super) async fn count_assignments_for_role(
     .bind(role_id.get())
     .fetch_one(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     Ok(count)
 }
 
@@ -557,7 +573,9 @@ pub(super) async fn list_member_roles(
     .bind(domain)
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     rows.into_iter().map(RoleRow::into_domain).collect()
 }
 
@@ -576,7 +594,9 @@ pub(super) async fn list_platform_user_roles(
     .bind(user_id.get())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     rows.into_iter().map(RoleRow::into_domain).collect()
 }
 
@@ -606,7 +626,9 @@ pub(super) async fn active_role_permissions_for_domain(
     .bind(domain)
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     Ok(rows)
 }
 
@@ -630,7 +652,9 @@ pub(super) async fn active_role_ids_for_member(
     .bind(member_id.get())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     rows.into_iter()
         .map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Db(DbError::Internal)))
         .collect()
@@ -651,7 +675,9 @@ pub(super) async fn active_role_ids_for_platform_user(
     .bind(user_id.get())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     rows.into_iter()
         .map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Db(DbError::Internal)))
         .collect()
@@ -673,7 +699,9 @@ pub(super) async fn has_active_platform_role(
     .bind(user_id.get())
     .fetch_one(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("role.repository", error).into())
+    })?;
     Ok(exists)
 }
 
@@ -730,6 +758,7 @@ pub(super) async fn upsert_system_role(
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("role.repository.write", error);
     let mapped = map_known_constraints(
         error,
         &[

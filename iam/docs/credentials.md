@@ -13,7 +13,7 @@
 
 ## 密码与验证器
 
-密码输入在请求边界进入 `secrecy::SecretString`，DTO 只有只写字段，不派生 Serialize 或包含明文的 Debug 输出。长度按原始 UTF-8 字节计算为 12～128，不 trim、不折叠大小写或执行 Unicode 规范化。非法长度在哈希和数据库操作前返回 `CREDENTIAL.VALIDATION_FAILED`，响应带字段 `errors`。
+密码输入在请求边界进入 `secrecy::SecretString`，DTO 只有只写字段，不派生 Serialize 或包含明文的 Debug 输出。长度按原始 UTF-8 字节计算为 12～128，不 trim、不折叠大小写或执行 Unicode 规范化。非法长度在哈希和数据库操作前返回 `CREDENTIAL.VALIDATION_FAILED`，响应只含简短 message，字段校验明细仅写入 request_id 关联日志。
 
 设置或轮换时，服务在数据库事务之外通过 `tokio::task::spawn_blocking` 调用 RustCrypto `argon2` 默认 Argon2id v19 配置，使用操作系统随机源为每次操作生成独立盐并输出 PHC 字符串。`SecretString` 移入阻塞任务，离开作用域后清零；验证器以普通不可逆字符串仅在内部持久化。响应、日志、错误、Panic payload 与审计都不包含明文、验证器或盐，也不持久化可逆密文。内部记录不实现 Serialize，自定义 Debug 将验证器显示为 `[REDACTED]`。
 
@@ -36,10 +36,10 @@
 `/api/v1/users/{user_id}/credentials/password` 提供：
 
 - `GET`：返回 `id`、`user_id`、`credential_type`、`created_at`、`updated_at` 五项元数据，要求 `Platform` + `platform:credential:read`。
-- `PUT`：创建返回 201，轮换返回 200，要求 `Platform` + `platform:credential:write`。
-- `DELETE`：成功返回 204 空 body，要求 `Platform` + `platform:credential:write`。
+- `PUT`：创建返回 200，轮换返回 200，要求 `Platform` + `platform:credential:write`。
+- `DELETE`：成功返回 200 统一成功信封（data 为 null），要求 `Platform` + `platform:credential:write`。
 
-请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 Problem Details 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，凭据管理路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 `platform:credential:read` / `platform:credential:write` 执行 allow-only 授权；仅持登录 Access Token 或没有显式角色授权仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
+请求体仅接受 `password` 字段；未知字段或缺失字段返回 400，非法长度返回 422，缺失用户或凭据返回 404。所有响应和 统一错误信封 都不回显密码或 credential_hash。生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token，凭据管理路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 `platform:credential:read` / `platform:credential:write` 执行 allow-only 授权；仅持登录 Access Token 或没有显式角色授权仍返回 403，不因能登录而获得凭据管理权限。密码字段不能作为 Bearer Token 或 query Token 使用。
 
 实现位于 `api/src/credential/`，真实 PostgreSQL 与敏感哨兵测试位于 `api/tests/credentials.rs`、`api/tests/http_api.rs`；完整权限模型见 [统一授权体系](authorization.md)。
 

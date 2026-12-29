@@ -460,38 +460,37 @@ fn openapi_credential_contract_is_metadata_only() {
 }
 
 #[test]
-fn openapi_problem_and_health_contracts() {
+fn openapi_unified_envelopes_cover_all_operations() {
     let doc = openapi();
     let schemas = &doc["components"]["schemas"];
-    assert!(
-        !schemas["HealthProblem"]["required"]
-            .as_array()
-            .unwrap()
-            .contains(&serde_json::json!("request_id"))
+    for removed in ["Problem", "HealthProblem", "FieldError"] {
+        assert!(schemas.get(removed).is_none());
+    }
+    assert_eq!(
+        object_keys(&schemas["ErrorEnvelope"]["properties"]),
+        vec!["code", "data", "message", "request_id"]
     );
-    assert!(
-        schemas["Problem"]["required"]
-            .as_array()
-            .unwrap()
-            .contains(&serde_json::json!("request_id"))
+    assert_eq!(
+        schemas["ErrorEnvelope"]["properties"]["data"]["type"],
+        "null"
     );
-    assert_eq!(schemas["Problem"]["additionalProperties"], false);
-    assert_eq!(schemas["FieldError"]["additionalProperties"], false);
-    assert_eq!(schemas["Health"]["additionalProperties"], false);
-    let delete = &doc["paths"]["/api/v1/users/{user_id}/credentials/password"]["delete"];
-    assert!(delete["responses"].get("204").is_some());
-    assert!(delete["responses"]["204"].get("content").is_none());
-    let put = &doc["paths"]["/api/v1/users/{user_id}/credentials/password"]["put"];
-    assert!(put["responses"].get("201").is_some());
-    assert!(put["responses"].get("200").is_some());
-    let create = &doc["paths"]["/api/v1/users"]["post"];
-    assert!(create["responses"].get("201").is_some());
-    assert!(create["responses"]["201"].get("headers").is_some());
-    assert!(
-        doc["paths"]["/api/v1/users/{user_id}"]
-            .get("delete")
-            .is_none()
-    );
+    for (name, schema) in schemas.as_object().unwrap() {
+        if name.ends_with("Success") {
+            assert_eq!(schema["properties"]["code"]["const"], 200, "{name}");
+            assert_eq!(
+                schema["properties"]["message"]["const"], "success",
+                "{name}"
+            );
+        }
+    }
+    for methods in doc["paths"].as_object().unwrap().values() {
+        for operation in methods.as_object().unwrap().values() {
+            assert!(operation["responses"].get("200").is_some());
+            for removed in ["201", "202", "204"] {
+                assert!(operation["responses"].get(removed).is_none());
+            }
+        }
+    }
 }
 
 #[test]
@@ -506,7 +505,7 @@ fn openapi_request_id_is_canonical_uuid_v7() {
         "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     );
     for schema in [
-        "Problem",
+        "ErrorEnvelope",
         "LoginSuccess",
         "RefreshSuccess",
         "UserSuccess",
@@ -650,7 +649,7 @@ fn openapi_authentication_contract_is_public_and_write_only() {
     for schema in ["LoginSuccess", "RefreshSuccess"] {
         assert_eq!(
             object_keys(&schemas[schema]["properties"]),
-            vec!["data", "request_id"]
+            vec!["code", "data", "message", "request_id"]
         );
         assert_eq!(schemas[schema]["additionalProperties"], false);
     }
@@ -783,8 +782,8 @@ fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
     }
     for path in ["/api/v1/tenants", "/api/v1/tenants/{tenant_id}/members"] {
         let create = &doc["paths"][path]["post"];
-        assert!(create["responses"].get("201").is_some());
-        assert!(create["responses"]["201"].get("headers").is_some());
+        assert!(create["responses"].get("200").is_some());
+        assert!(create["responses"]["200"].get("headers").is_some());
     }
     for path in [
         "/api/v1/tenant/members",
@@ -1081,9 +1080,9 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
 
     for path in ["/api/v1/tenant/roles", "/api/v1/platform/roles"] {
         let create = &doc["paths"][path]["post"];
-        assert!(create["responses"].get("201").is_some());
+        assert!(create["responses"].get("200").is_some());
         assert!(
-            create["responses"]["201"]["headers"]
+            create["responses"]["200"]["headers"]
                 .get("Location")
                 .is_some()
         );
@@ -1113,11 +1112,11 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
     ] {
         let item = doc["paths"][path].as_object().unwrap();
         for operation in item.values() {
-            if operation.get("requestBody").is_none() && operation["responses"].get("204").is_some()
+            if operation.get("requestBody").is_none() && operation["responses"].get("200").is_some()
             {
                 assert!(
-                    operation["responses"]["204"].get("content").is_none(),
-                    "204 response must not contain a body"
+                    operation["responses"]["200"].get("content").is_some(),
+                    "success response must contain an envelope"
                 );
             }
         }
@@ -1127,18 +1126,18 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
         "/api/v1/platform/roles/{role_id}/permissions",
     ] {
         let grant = &doc["paths"][path]["post"];
-        assert!(grant["responses"].get("201").is_some());
+        assert!(grant["responses"].get("200").is_some());
         assert!(
-            grant["responses"]["201"]["headers"]
+            grant["responses"]["200"]["headers"]
                 .get("Location")
                 .is_some()
         );
     }
     assert!(
         doc["paths"]["/api/v1/tenant/roles/{role_id}/permissions/{permission_id}"]
-            ["delete"]["responses"]["204"]
+            ["delete"]["responses"]["200"]
             .get("content")
-            .is_none()
+            .is_some()
     );
 }
 

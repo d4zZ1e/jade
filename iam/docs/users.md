@@ -37,7 +37,7 @@
 - `PATCH /api/v1/users/{user_id}`：`platform:user:update`
 - `GET /api/v1/users`、`GET /api/v1/users/{user_id}`：`platform:user:read`
 
-创建返回 201 与 `Location`；列表返回分页 envelope；`PATCH /api/v1/users/{user_id}` 仅接受 `email`、`display_name`、`status`。不存在用户硬删除路径，对用户资源发送 DELETE 返回 405 且保留用户及其凭据。错误使用 `USER.NOT_FOUND`、`USER.USERNAME_CONFLICT`、`USER.EMAIL_CONFLICT`、`USER.VALIDATION_FAILED` 等稳定 Problem Details code。
+创建返回 200 与 `Location`；列表返回分页 envelope；`PATCH /api/v1/users/{user_id}` 仅接受 `email`、`display_name`、`status`。不存在用户硬删除路径，对用户资源发送 DELETE 返回 405 且保留用户及其凭据。错误使用 `USER.NOT_FOUND`、`USER.USERNAME_CONFLICT`、`USER.EMAIL_CONFLICT`、`USER.VALIDATION_FAILED` 等稳定 统一错误信封 code。
 
 平台用户角色分配使用独立端点 `GET /api/v1/platform/users/{user_id}/roles` 与 `PUT`/`DELETE /api/v1/platform/users/{user_id}/roles/{role_id}`，分别要求 `platform:role:read` 与 `platform:role:assign`；只允许 active 全局用户和 active 平台域角色，不产生成员关系或 `TenantContext`。详见 [统一授权体系](authorization.md)。
 

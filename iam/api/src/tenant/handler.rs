@@ -1,9 +1,6 @@
 use super::{
     domain::{TenantFilter, TenantStatus, ValidationIssue},
-    dto::{
-        CreateTenantRequest, ListTenantsQuery, TenantListResponse, TenantResponse,
-        UpdateTenantRequest,
-    },
+    dto::{CreateTenantRequest, ListTenantsQuery, TenantResponse, UpdateTenantRequest},
     error::TenantError,
 };
 use crate::{AppState, AuditActor};
@@ -13,8 +10,8 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use iam_core::{RequestContext, SnowflakeId};
 use iam_http::{ApiJson, ApiPath, ApiQuery, Success};
+use iam_http::{RequestContext, SnowflakeId};
 
 pub(super) async fn create(
     State(state): State<AppState>,
@@ -27,11 +24,11 @@ pub(super) async fn create(
     let location = HeaderValue::from_str(&format!("/api/v1/tenants/{tenant_id}"))
         .map_err(|_| TenantError::Internal)?;
     let mut response = (
-        StatusCode::CREATED,
-        Json(Success {
-            data: TenantResponse::from(tenant),
-            request_id: context.request_id,
-        }),
+        StatusCode::OK,
+        Json(Success::new(
+            TenantResponse::from(tenant),
+            context.request_id,
+        )),
     )
         .into_response();
     response.headers_mut().insert(header::LOCATION, location);
@@ -60,11 +57,11 @@ pub(super) async fn list(
         .tenant
         .list(filter, query.page_request())
         .await?;
-    Ok(Json(TenantListResponse {
-        data: tenants.into_iter().map(TenantResponse::from).collect(),
+    Ok(Json(iam_http::PaginatedSuccess::new(
+        tenants.into_iter().map(TenantResponse::from).collect(),
         pagination,
-        request_id: context.request_id,
-    })
+        context.request_id,
+    ))
     .into_response())
 }
 
@@ -74,10 +71,10 @@ pub(super) async fn get(
     ApiPath(tenant_id): ApiPath<SnowflakeId>,
 ) -> Result<Response, TenantError> {
     let tenant = state.services.tenant.get(tenant_id).await?;
-    Ok(Json(Success {
-        data: TenantResponse::from(tenant),
-        request_id: context.request_id,
-    })
+    Ok(Json(Success::new(
+        TenantResponse::from(tenant),
+        context.request_id,
+    ))
     .into_response())
 }
 
@@ -94,10 +91,10 @@ pub(super) async fn update(
         .tenant
         .update(tenant_id, changes, actor)
         .await?;
-    Ok(Json(Success {
-        data: TenantResponse::from(tenant),
-        request_id: context.request_id,
-    })
+    Ok(Json(Success::new(
+        TenantResponse::from(tenant),
+        context.request_id,
+    ))
     .into_response())
 }
 

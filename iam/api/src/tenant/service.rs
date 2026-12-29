@@ -5,9 +5,9 @@ use super::{
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService};
 use chrono::Utc;
-use iam_core::{SnowflakeGenerator, SnowflakeId};
 use iam_database::{PgConnection, PgPool};
 use iam_http::{PageRequest, Pagination};
+use iam_http::{SnowflakeGenerator, SnowflakeId};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -46,7 +46,10 @@ impl TenantService {
         let tenant_id = self.next_id()?;
         let audit_id = self.next_id()?;
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| TenantError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("tenant.begin", error);
+            TenantError::Internal
+        })?;
         let tenant = match repository::insert(
             &mut tx,
             tenant_id,
@@ -90,6 +93,7 @@ impl TenantService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("tenant.service");
             let error = TenantError::Internal;
             self.record_failure(
                 actor,
@@ -102,7 +106,9 @@ impl TenantService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("tenant.commit", error);
+            crate::error::internal("tenant.service");
             let error = TenantError::Internal;
             self.record_failure(
                 actor,
@@ -119,11 +125,10 @@ impl TenantService {
     }
 
     pub async fn get(&self, id: SnowflakeId) -> Result<Tenant, TenantError> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| TenantError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("tenant.acquire", error);
+            TenantError::Internal
+        })?;
         repository::find_by_id(&mut connection, id)
             .await?
             .ok_or(TenantError::NotFound)
@@ -140,17 +145,26 @@ impl TenantService {
         let sort = page
             .sort_columns(TENANT_SORT_COLUMNS)
             .map_err(TenantError::from_pagination)?;
-        let mut tx = self.pool.begin().await.map_err(|_| TenantError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("tenant.begin", error);
+            TenantError::Internal
+        })?;
         let total = repository::count(&mut tx, filter).await?;
         let tenants = repository::page(
             &mut tx,
             filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| TenantError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("tenant.service");
+                TenantError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| TenantError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("tenant.commit", error);
+            TenantError::Internal
+        })?;
         Ok((tenants, page.pagination(total)))
     }
 
@@ -178,7 +192,10 @@ impl TenantService {
             }
         };
         let audit_id = self.next_id()?;
-        let mut tx = self.pool.begin().await.map_err(|_| TenantError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("tenant.begin", error);
+            TenantError::Internal
+        })?;
         let mut tenant = match repository::lock_by_id(&mut tx, id).await {
             Ok(Some(tenant)) => tenant,
             Ok(None) => {
@@ -263,6 +280,7 @@ impl TenantService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("tenant.service");
             let error = TenantError::Internal;
             self.record_failure(
                 actor,
@@ -275,7 +293,9 @@ impl TenantService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("tenant.commit", error);
+            crate::error::internal("tenant.service");
             let error = TenantError::Internal;
             self.record_failure(
                 actor,
@@ -309,7 +329,10 @@ impl TenantService {
     }
 
     fn next_id(&self) -> Result<SnowflakeId, TenantError> {
-        self.ids.next_id().map_err(|_| TenantError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("tenant.service");
+            TenantError::Internal
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -4,11 +4,11 @@ use iam_api::{
     AuditActor, MemberChanges, MemberFilter, MemberStatus, NewMember, NewTenant, NewUser,
     OwnershipRule, Services, TenantFilter, UserFilter, UserStatus,
 };
-use iam_core::{
+use iam_database::PgPool;
+use iam_http::{
     IdentityEvidence, Principal, PrincipalScope, RequestId, RoutePolicy, Security, SecurityBackend,
     SecurityError, SnowflakeId,
 };
-use iam_database::PgPool;
 use iam_http::{PageRequest, Pagination};
 use sqlx::{FromRow, Postgres, QueryBuilder};
 use std::collections::HashSet;
@@ -55,7 +55,6 @@ impl SecurityBackend for FixtureBackend {
         }
         Ok(IdentityEvidence {
             user_id: self.user_id,
-            session_id: None,
             internal: false,
         })
     }

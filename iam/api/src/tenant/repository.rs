@@ -3,8 +3,8 @@ use super::{
     error::TenantError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
@@ -61,7 +61,9 @@ pub(super) async fn find_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("tenant.repository", error).into())
+    })?;
     row.map(TenantRow::into_domain).transpose()
 }
 
@@ -77,7 +79,9 @@ pub(super) async fn lock_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("tenant.repository", error).into())
+    })?;
     row.map(TenantRow::into_domain).transpose()
 }
 
@@ -140,7 +144,9 @@ pub(super) async fn count(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("tenant.repository", error).into())
+        })?;
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
@@ -150,7 +156,9 @@ pub(super) async fn list_ids(
     let rows: Vec<i64> = sqlx::query_scalar("SELECT id FROM tenants ORDER BY id")
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("tenant.repository", error).into())
+        })?;
     rows.into_iter()
         .map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Db(DbError::Internal)))
         .collect()
@@ -180,7 +188,9 @@ pub(super) async fn page(
         .build_query_as::<TenantRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("tenant.repository", error).into())
+        })?;
     rows.into_iter().map(TenantRow::into_domain).collect()
 }
 
@@ -191,6 +201,7 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, filter: TenantFilter) {
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("tenant.repository.write", error);
     let constraint = match &error {
         sqlx::Error::Database(database) => database.constraint().map(str::to_owned),
         _ => None,

@@ -9,8 +9,8 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use iam_core::{RequestContext, SnowflakeId};
 use iam_http::{ApiJson, ApiPath, Success};
+use iam_http::{RequestContext, SnowflakeId};
 
 pub(super) async fn get(
     State(state): State<AppState>,
@@ -22,10 +22,10 @@ pub(super) async fn get(
         .credential
         .get_password_metadata(user_id)
         .await?;
-    Ok(Json(Success {
-        data: CredentialMetadataResponse::from(metadata),
-        request_id: context.request_id,
-    })
+    Ok(Json(Success::new(
+        CredentialMetadataResponse::from(metadata),
+        context.request_id,
+    ))
     .into_response())
 }
 
@@ -36,22 +36,18 @@ pub(super) async fn put(
     ApiJson(request): ApiJson<SetCredentialRequest>,
 ) -> Result<Response, CredentialError> {
     let actor = actor(&context)?;
-    let (metadata, created) = state
+    let (metadata, _) = state
         .services
         .credential
         .set_password(user_id, request.password, actor)
         .await?;
-    let status = if created {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
+    let status = StatusCode::OK;
     Ok((
         status,
-        Json(Success {
-            data: CredentialMetadataResponse::from(metadata),
-            request_id: context.request_id,
-        }),
+        Json(Success::new(
+            CredentialMetadataResponse::from(metadata),
+            context.request_id,
+        )),
     )
         .into_response())
 }
@@ -67,7 +63,7 @@ pub(super) async fn delete(
         .credential
         .revoke_password(user_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 fn actor(context: &RequestContext) -> Result<AuditActor, CredentialError> {

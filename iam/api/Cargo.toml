@@ -19,7 +19,6 @@ thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
 iam-http.workspace = true
-iam-core.workspace = true
 iam-database.workspace = true
 argon2.workspace = true
 secrecy.workspace = true

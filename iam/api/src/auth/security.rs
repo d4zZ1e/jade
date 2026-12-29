@@ -1,6 +1,6 @@
 use super::service::AuthService;
 use crate::{AuthorizationService, MemberService, RoleService, UserService, UserStatus};
-use iam_core::{
+use iam_http::{
     IdentityEvidence, Principal, PrincipalScope, SecurityBackend, SecurityError, SnowflakeId,
 };
 
@@ -42,7 +42,6 @@ impl SecurityBackend for JwtSecurityBackend {
             .map_err(|_| SecurityError::Unauthorized)?;
         Ok(IdentityEvidence {
             user_id,
-            session_id: None,
             internal: false,
         })
     }
@@ -106,9 +105,9 @@ mod tests {
         http::{Request, StatusCode, header},
         routing::get,
     };
-    use iam_core::{RequestId, RoutePolicy, Security, SnowflakeGenerator};
     use iam_database::{PgPool, PgPoolOptions};
     use iam_http::{HttpOptions, PolicyRouter, policy_route, protect};
+    use iam_http::{RequestId, RoutePolicy, Security, SnowflakeGenerator};
     use secrecy::{ExposeSecret, SecretString};
     use std::sync::{Arc, Mutex, atomic::AtomicUsize, atomic::Ordering};
     use tower::ServiceExt;
@@ -538,7 +537,6 @@ mod tests {
                 }
                 Ok(IdentityEvidence {
                     user_id: "9007199254740993".parse().unwrap(),
-                    session_id: None,
                     internal: false,
                 })
             }

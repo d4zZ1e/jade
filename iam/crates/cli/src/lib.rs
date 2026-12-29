@@ -1,6 +1,6 @@
 //! Command parsing validates secret inputs without rendering their values.
 use clap::{Args, Parser, Subcommand};
-use iam_core::SnowflakeId;
+use iam_http::SnowflakeId;
 use secrecy::SecretString;
 use std::{net::IpAddr, path::PathBuf};
 #[derive(Parser)]

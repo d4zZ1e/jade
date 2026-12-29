@@ -16,6 +16,8 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/login \
 
 ```json
 {
+  "code": 200,
+  "message": "success",
   "data": {
     "token_type": "Bearer",
     "access_token": "<signed-access-jwt>",
@@ -56,6 +58,8 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/refresh \
 
 ```json
 {
+  "code": 200,
+  "message": "success",
   "data": {
     "token_type": "Bearer",
     "access_token": "<new-signed-access-jwt>",
@@ -93,6 +97,6 @@ Token 不包含 email、display_name、password、验证器或其他资料。成
 
 ## 配置与安全边界
 
-`auth.jwt_secret` 必须通过 `APP_AUTH__JWT_SECRET` 或只读配置注入，原始长度为至少 32 字节；生成方式和配置优先级见 [配置与命令](configuration.md)。密钥在启动前校验，不进入默认配置、日志、Problem Details、审计或公开 DTO。更换密钥会使所有已签发 Token 失效，多实例必须共享同一密钥。
+`auth.jwt_secret` 必须通过 `APP_AUTH__JWT_SECRET` 或只读配置注入，原始长度为至少 32 字节；生成方式和配置优先级见 [配置与命令](configuration.md)。密钥在启动前校验，不进入默认配置、日志、统一错误信封、审计或公开 DTO。更换密钥会使所有已签发 Token 失效，多实例必须共享同一密钥。
 
 当前没有注册、邮箱登录、Cookie 会话、登出、Refresh Token 轮换或服务端撤销。Access Token 仍是无状态 JWT，服务端不维护撤销列表；验签本身不查询数据库，但每个受保护请求都会在认证后从数据库重新确认全局 User 仍为 active，`Tenant` 策略还会重新校验目标租户与唯一 active 成员。因此停用用户、禁用租户或移除成员后，已签发但未过期的 Access Token 会在后续受保护请求的 Handler 前被拒绝；已经在途的请求不会被中断。这仍不是对在途请求的即时撤销或全局 Token 吊销；若需要中断在途请求、改密失效或登出，必须另行设计撤销或版本状态。

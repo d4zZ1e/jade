@@ -1,6 +1,6 @@
 use super::{
     domain::{UserFilter, UserStatus, ValidationIssue},
-    dto::{CreateUserRequest, ListUsersQuery, UpdateUserRequest, UserListResponse, UserResponse},
+    dto::{CreateUserRequest, ListUsersQuery, UpdateUserRequest, UserResponse},
     error::UserError,
 };
 use crate::{AppState, AuditActor};
@@ -10,8 +10,8 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use iam_core::{RequestContext, SnowflakeId};
 use iam_http::{ApiJson, ApiPath, ApiQuery, Success};
+use iam_http::{RequestContext, SnowflakeId};
 
 pub(super) async fn create(
     State(state): State<AppState>,
@@ -24,11 +24,8 @@ pub(super) async fn create(
     let location = HeaderValue::from_str(&format!("/api/v1/users/{user_id}"))
         .map_err(|_| UserError::Internal)?;
     let mut response = (
-        StatusCode::CREATED,
-        Json(Success {
-            data: UserResponse::from(user),
-            request_id: context.request_id,
-        }),
+        StatusCode::OK,
+        Json(Success::new(UserResponse::from(user), context.request_id)),
     )
         .into_response();
     response.headers_mut().insert(header::LOCATION, location);
@@ -57,11 +54,11 @@ pub(super) async fn list(
         .user
         .list(filter, query.page_request())
         .await?;
-    Ok(Json(UserListResponse {
-        data: users.into_iter().map(UserResponse::from).collect(),
+    Ok(Json(iam_http::PaginatedSuccess::new(
+        users.into_iter().map(UserResponse::from).collect(),
         pagination,
-        request_id: context.request_id,
-    })
+        context.request_id,
+    ))
     .into_response())
 }
 
@@ -71,11 +68,7 @@ pub(super) async fn get(
     ApiPath(user_id): ApiPath<SnowflakeId>,
 ) -> Result<Response, UserError> {
     let user = state.services.user.get(user_id).await?;
-    Ok(Json(Success {
-        data: UserResponse::from(user),
-        request_id: context.request_id,
-    })
-    .into_response())
+    Ok(Json(Success::new(UserResponse::from(user), context.request_id)).into_response())
 }
 
 pub(super) async fn update(
@@ -87,11 +80,7 @@ pub(super) async fn update(
     let actor = actor(&context)?;
     let changes = request.into_changes()?;
     let user = state.services.user.update(user_id, changes, actor).await?;
-    Ok(Json(Success {
-        data: UserResponse::from(user),
-        request_id: context.request_id,
-    })
-    .into_response())
+    Ok(Json(Success::new(UserResponse::from(user), context.request_id)).into_response())
 }
 
 fn actor(context: &RequestContext) -> Result<AuditActor, UserError> {

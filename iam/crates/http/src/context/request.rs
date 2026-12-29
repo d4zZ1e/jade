@@ -1,5 +1,6 @@
+use super::identity::Principal;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use std::{fmt, str::FromStr};
+use std::{fmt, net::IpAddr, str::FromStr, time::Instant};
 use uuid::Uuid;
 
 /// Server-generated request correlation identifier (RFC 9562 UUID version 7).
@@ -59,6 +60,15 @@ impl<'de> Deserialize<'de> for RequestId {
         }
         deserializer.deserialize_str(Visitor)
     }
+}
+
+#[derive(Clone)]
+pub struct RequestContext {
+    pub request_id: RequestId,
+    pub trace_id: Option<String>,
+    pub principal: Option<Principal>,
+    pub client_ip: IpAddr,
+    pub started_at: Instant,
 }
 
 #[cfg(test)]

@@ -8,9 +8,9 @@ use crate::{
     TenantStatus, UserError, UserService, UserStatus,
 };
 use chrono::Utc;
-use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId, TenantContext};
 use iam_database::PgPool;
 use iam_http::{PageRequest, Pagination};
+use iam_http::{RequestId, SnowflakeGenerator, SnowflakeId, TenantContext};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -273,11 +273,10 @@ impl MemberService {
         tenant_id: SnowflakeId,
         member_id: SnowflakeId,
     ) -> Result<Member, MemberError> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| MemberError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("member.acquire", error);
+            MemberError::Internal
+        })?;
         repository::find_by_id(&mut connection, tenant_id, member_id)
             .await?
             .ok_or(MemberError::NotFound)
@@ -295,7 +294,10 @@ impl MemberService {
         let sort = page
             .sort_columns(MEMBER_SORT_COLUMNS)
             .map_err(MemberError::from_pagination)?;
-        let mut tx = self.pool.begin().await.map_err(|_| MemberError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("member.begin", error);
+            MemberError::Internal
+        })?;
         let total = repository::count(&mut tx, tenant_id, filter).await?;
         let members = repository::page(
             &mut tx,
@@ -303,10 +305,16 @@ impl MemberService {
             filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| MemberError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("member.service");
+                MemberError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| MemberError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("member.commit", error);
+            MemberError::Internal
+        })?;
         Ok((members, page.pagination(total)))
     }
 
@@ -319,7 +327,10 @@ impl MemberService {
         let member_id = self.next_id()?;
         let audit_id = self.next_id()?;
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| MemberError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("member.begin", error);
+            MemberError::Internal
+        })?;
         if let Err(error) = self.tenants.lock_existing(&mut tx, tenant_id).await {
             let _ = tx.rollback().await;
             let error = map_tenant_lock_error(error);
@@ -391,6 +402,7 @@ impl MemberService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -403,7 +415,9 @@ impl MemberService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("member.commit", error);
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -427,7 +441,10 @@ impl MemberService {
         actor: OperationActor,
     ) -> Result<Member, MemberError> {
         let audit_id = self.next_id()?;
-        let mut tx = self.pool.begin().await.map_err(|_| MemberError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("member.begin", error);
+            MemberError::Internal
+        })?;
         let member = match repository::lock_by_id(&mut tx, tenant_id, member_id).await {
             Ok(Some(member)) => member,
             Ok(None) => {
@@ -542,6 +559,7 @@ impl MemberService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -554,7 +572,9 @@ impl MemberService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("member.commit", error);
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -577,7 +597,10 @@ impl MemberService {
         actor: OperationActor,
     ) -> Result<Member, MemberError> {
         let audit_id = self.next_id()?;
-        let mut tx = self.pool.begin().await.map_err(|_| MemberError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("member.begin", error);
+            MemberError::Internal
+        })?;
         let member = match repository::lock_by_id(&mut tx, tenant_id, member_id).await {
             Ok(Some(member)) => member,
             Ok(None) => {
@@ -684,6 +707,7 @@ impl MemberService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -696,7 +720,9 @@ impl MemberService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("member.commit", error);
+            crate::error::internal("member.service");
             let error = MemberError::Internal;
             self.record_failure(
                 actor,
@@ -713,7 +739,10 @@ impl MemberService {
     }
 
     fn next_id(&self) -> Result<SnowflakeId, MemberError> {
-        self.ids.next_id().map_err(|_| MemberError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("member.service");
+            MemberError::Internal
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -769,8 +798,8 @@ mod tests {
         NewMember, NewTenant, NewUser, Services, TenantChanges, TenantStatus, UserChanges,
         UserStatus,
     };
-    use iam_core::{RequestId, SnowflakeGenerator};
     use iam_database::PgPool;
+    use iam_http::{RequestId, SnowflakeGenerator};
     use secrecy::SecretString;
 
     fn actor(ids: &SnowflakeGenerator) -> AuditActor {

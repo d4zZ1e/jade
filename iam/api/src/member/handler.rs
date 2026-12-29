@@ -1,9 +1,6 @@
 use super::{
     domain::Member,
-    dto::{
-        CreateMemberRequest, ListMembersQuery, MemberListResponse, MemberResponse,
-        UpdateMemberRequest,
-    },
+    dto::{CreateMemberRequest, ListMembersQuery, MemberResponse, UpdateMemberRequest},
     error::MemberError,
 };
 use crate::{AppState, AuditActor};
@@ -13,8 +10,8 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use iam_core::{PrincipalScope, RequestContext, RequestId, SnowflakeId, TenantContext};
 use iam_http::{ApiJson, ApiPath, ApiQuery, Success};
+use iam_http::{PrincipalScope, RequestContext, RequestId, SnowflakeId, TenantContext};
 
 pub(super) async fn list_platform(
     State(state): State<AppState>,
@@ -169,20 +166,16 @@ fn list_response(
     pagination: iam_http::Pagination,
     request_id: RequestId,
 ) -> Response {
-    Json(MemberListResponse {
-        data: members.into_iter().map(MemberResponse::from).collect(),
+    Json(iam_http::PaginatedSuccess::new(
+        members.into_iter().map(MemberResponse::from).collect(),
         pagination,
         request_id,
-    })
+    ))
     .into_response()
 }
 
 fn single_response(member: Member, request_id: RequestId) -> Response {
-    Json(Success {
-        data: MemberResponse::from(member),
-        request_id,
-    })
-    .into_response()
+    Json(Success::new(MemberResponse::from(member), request_id)).into_response()
 }
 
 fn created_response(
@@ -192,11 +185,8 @@ fn created_response(
 ) -> Result<Response, MemberError> {
     let location = HeaderValue::from_str(location).map_err(|_| MemberError::Internal)?;
     let mut response = (
-        StatusCode::CREATED,
-        Json(Success {
-            data: MemberResponse::from(member),
-            request_id,
-        }),
+        StatusCode::OK,
+        Json(Success::new(MemberResponse::from(member), request_id)),
     )
         .into_response();
     response.headers_mut().insert(header::LOCATION, location);

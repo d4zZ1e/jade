@@ -4,8 +4,8 @@ use super::{
 };
 use crate::{Permission, PermissionStatus, ResourceScope};
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeId};
-use iam_http::{PageRequest, Pagination, PatchField};
+use iam_http::SnowflakeId;
+use iam_http::{PageRequest, PatchField};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -215,13 +215,6 @@ impl From<Permission> for RolePermissionResponse {
             updated_at: permission.updated_at,
         }
     }
-}
-
-#[derive(Serialize)]
-pub(super) struct RoleListResponse {
-    pub data: Vec<RoleResponse>,
-    pub pagination: Pagination,
-    pub request_id: RequestId,
 }
 
 fn validation(field: &str, code: &str, message: &str) -> RoleError {

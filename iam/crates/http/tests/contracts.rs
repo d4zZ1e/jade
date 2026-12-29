@@ -4,8 +4,8 @@ use axum::{
     http::{Request, StatusCode},
     routing::{get, post},
 };
-use iam_core::{DenyAll, RequestContext, RequestId, RoutePolicy, Security};
 use iam_http::{ApiJson, ApiPath, ApiQuery, AppError, HttpOptions, Success, policy_route, protect};
+use iam_http::{DenyAll, RequestContext, RequestId, RoutePolicy, Security};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -37,10 +37,7 @@ fn app(options: HttpOptions) -> Router {
                 "/ok",
                 policy_route(
                     get(|Extension(context): Extension<RequestContext>| async move {
-                        Json(Success {
-                            data: json!({"ok":true}),
-                            request_id: context.request_id,
-                        })
+                        Json(Success::new(json!({"ok":true}), context.request_id))
                     }),
                     security.clone(),
                     RoutePolicy::Public,
@@ -131,10 +128,7 @@ async fn errors_ids_and_headers() {
             .await
             .unwrap();
         assert_eq!(response.status().as_u16(), status, "{path}");
-        assert_eq!(
-            response.headers()["content-type"],
-            "application/problem+json"
-        );
+        assert_eq!(response.headers()["content-type"], "application/json");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
         let id = response.headers()["x-request-id"]
             .to_str()
@@ -150,6 +144,10 @@ async fn errors_ids_and_headers() {
         }
         let body = payload(response).await;
         assert_eq!(body["request_id"], id);
+        assert_eq!(body.as_object().unwrap().len(), 4);
+        assert_eq!(body["data"], Value::Null);
+        assert!(body["message"].is_string());
+        assert!(body["code"].is_string());
         assert!(!body.to_string().contains("SECRET_PANIC_SENTINEL"));
     }
     let response = router
@@ -270,12 +268,14 @@ async fn response_status_and_patch_contract() {
     }])
     .with_request_id(Some(id));
     assert_eq!(e.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(payload(e).await["errors"][0]["field"], "name");
+    assert!(payload(e).await.get("errors").is_none());
     let router = protect(
         iam_http::PolicyRouter::new().route(
             "/empty",
             policy_route(
-                get(|| async { StatusCode::NO_CONTENT }),
+                get(|Extension(context): Extension<RequestContext>| async move {
+                    Json(Success::empty(context.request_id))
+                }),
                 Arc::new(Security::new(DenyAll)),
                 RoutePolicy::Public,
                 "",
@@ -293,8 +293,8 @@ async fn response_status_and_patch_contract() {
         )
         .await
         .unwrap();
-    assert_eq!(r.status(), StatusCode::NO_CONTENT);
-    assert!(to_bytes(r.into_body(), 1024).await.unwrap().is_empty());
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(payload(r).await["data"], Value::Null);
 }
 #[tokio::test]
 async fn all_protected_classes_deny_and_public_is_explicit() {
@@ -389,7 +389,7 @@ async fn concurrent_request_ids_are_unique_uuid_v7() {
 }
 #[tokio::test]
 async fn verified_contexts_subject_budget_and_authorization_order() {
-    use iam_core::{
+    use iam_http::{
         IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId, TenantContext,
     };
     use std::sync::Mutex;
@@ -407,7 +407,6 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
             };
             Ok(IdentityEvidence {
                 user_id: id.parse().unwrap(),
-                session_id: None,
                 internal: false,
             })
         }
@@ -525,7 +524,7 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
 }
 #[tokio::test]
 async fn creation_and_async_statuses_use_success_envelopes() {
-    for status in [StatusCode::CREATED, StatusCode::ACCEPTED] {
+    for status in [StatusCode::OK] {
         let router = protect(
             iam_http::PolicyRouter::new().route(
                 "/action",
@@ -534,10 +533,7 @@ async fn creation_and_async_statuses_use_success_envelopes() {
                         move |Extension(ctx): Extension<RequestContext>| async move {
                             (
                                 status,
-                                Json(Success {
-                                    data: json!({"accepted":true}),
-                                    request_id: ctx.request_id,
-                                }),
+                                Json(Success::new(json!({"accepted":true}), ctx.request_id)),
                             )
                         },
                     ),
@@ -582,7 +578,7 @@ async fn authentication_precedes_tenant_selection_format_errors() {
 
 #[tokio::test]
 async fn user_validation_precedes_tenant_selection_and_membership() {
-    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use iam_http::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
     use std::sync::Mutex;
 
     #[derive(Clone)]
@@ -592,7 +588,6 @@ async fn user_validation_precedes_tenant_selection_and_membership() {
             self.0.lock().unwrap().push("authentication");
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
-                session_id: None,
                 internal: false,
             })
         }
@@ -659,7 +654,7 @@ async fn user_validation_precedes_tenant_selection_and_membership() {
 
 #[tokio::test]
 async fn non_tenant_policies_ignore_malformed_tenant_header() {
-    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use iam_http::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
     use std::sync::Mutex;
 
     #[derive(Clone)]
@@ -675,7 +670,6 @@ async fn non_tenant_policies_ignore_malformed_tenant_header() {
             }
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
-                session_id: None,
                 internal: true,
             })
         }
@@ -770,7 +764,7 @@ async fn non_tenant_policies_ignore_malformed_tenant_header() {
 
 #[tokio::test]
 async fn authorization_denial_precedes_handler_and_context_exposure() {
-    use iam_core::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use iam_http::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
     use std::sync::{Mutex, atomic::AtomicUsize, atomic::Ordering};
 
     #[derive(Clone)]
@@ -780,7 +774,6 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
             self.0.lock().unwrap().push("authentication");
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
-                session_id: None,
                 internal: false,
             })
         }
@@ -808,7 +801,7 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let handler_calls = Arc::new(AtomicUsize::new(0));
     let calls = handler_calls.clone();
-    let handler = move |Extension(_): Extension<iam_core::TenantContext>| {
+    let handler = move |Extension(_): Extension<iam_http::TenantContext>| {
         let calls = calls.clone();
         async move {
             calls.fetch_add(1, Ordering::Relaxed);

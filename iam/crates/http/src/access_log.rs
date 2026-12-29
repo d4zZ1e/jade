@@ -1,10 +1,10 @@
 use crate::AppError;
+use crate::context::RequestContext;
 use axum::{
     extract::Request,
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use iam_core::RequestContext;
 
 /// Records one access event after the inner error and recovery layers finish.
 ///
@@ -23,9 +23,6 @@ pub(crate) async fn middleware(request: Request, next: Next) -> Response {
     let status_code = response.status().as_u16();
     let duration_ms = started_at.elapsed().as_millis() as u64;
 
-    if response.status().is_server_error() {
-        tracing::error!(event = "http.error", status_code, "request failed");
-    }
     tracing::info!(
         event = "http.access",
         status_code,

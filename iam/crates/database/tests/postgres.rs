@@ -803,7 +803,7 @@ async fn runtime_role_has_dml_but_no_ddl_on_user_tables(pool: PgPool) {
 }
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn identifier_roundtrip_without_worker_database_state(pool: PgPool) {
-    let generator = iam_core::SnowflakeGenerator::new(1).unwrap();
+    let generator = iam_http::SnowflakeGenerator::new(1).unwrap();
     let id = generator.next_id().unwrap();
     let value: i64 = sqlx::query_scalar("SELECT $1::BIGINT")
         .bind(id.get())

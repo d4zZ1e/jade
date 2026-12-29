@@ -36,11 +36,11 @@
 - **THEN** live 保持可用，ready 在有界时间内返回 503 和统一错误响应
 
 ### Requirement: 健康探针独立于发号依赖
-健康探针 MUST 不生成 request_id、不经过依赖型限流、认证或租户解析；MUST 保留安全 Header、Panic Recovery 和短超时。ready 错误使用不含 request_id 的脱敏 Problem Details，此例外仅限两个健康探针。
+健康探针 MUST 不依赖 Snowflake 发号器，不经过依赖型限流、认证或租户解析；MUST 保留安全 Header、Panic Recovery 和短超时。每次健康探针请求 MUST 独立生成 UUID v7 `request_id` 并返回统一响应信封：live/ready 成功为 HTTP 200 与 `{"code":200,"message":"success","data":{"status":"alive|ready"},"request_id":"<uuid-v7>"}`，ready 不可用返回 HTTP 503 与无内部细节的统一错误信封（含 request_id、`code: COMMON.UNAVAILABLE`、简短 message、`data: null`）；405 与超时同样使用统一错误信封并保留 Allow 等 Header。
 
 #### Scenario: 发号器停用后探针仍可响应
 - **WHEN** 进程内发号器因时钟错误停用
-- **THEN** live 仍返回 200，ready 有界返回 503 且无伪造 request_id，业务请求安全拒绝；数据库中断同样使 ready 返回 503，但不直接停用发号器
+- **THEN** live 仍返回 200 统一成功信封并携带独立 request_id，ready 有界返回 503 统一错误信封并携带独立 request_id，业务请求安全拒绝；数据库中断同样使 ready 返回 503，但不直接停用发号器
 
 ### Requirement: 限时优雅关闭
 系统 MUST 在 SIGTERM 或 Ctrl-C 后标记不就绪、停止接收新请求、限时等待在途请求并关闭连接池；默认关闭期限 15 秒。阻塞及 CPU 密集任务 MUST 不占用 Tokio worker 长时间执行。
@@ -69,7 +69,7 @@
 
 #### Scenario: 配置哨兵扫描
 - **WHEN** 将唯一哨兵设置为 `auth.jwt_secret` 后执行配置加载、配置失败、服务启动与认证请求
-- **THEN** 除受控签名过程外，哨兵不出现在 stdout、stderr、Problem Details、审计或可调试公开类型中
+- **THEN** 除受控签名过程外，哨兵不出现在 stdout、stderr、统一响应信封、审计或可调试公开类型中
 
 ### Requirement: seed 密码参数及按需执行
 seed MUST 提供可选命令行参数 --initial-admin-password <password>，该值只用于初始管理员凭据服务，不作为通用配置覆盖、不设默认值、不从迁移文件读取。该参数 MUST 与 --platform-admin-user-id 互斥，避免将凭据目标与角色分配目标混淆；两个选项分别执行时保留各自语义。无新参数的既有命令 MUST 保持兼容，seed 仍要求独立 worker_id、完整迁移和数据库配置，不要求 JWT 密钥，不启动 HTTP。

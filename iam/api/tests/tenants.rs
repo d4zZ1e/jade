@@ -5,9 +5,9 @@ use common::{
     PLATFORM_TOKEN, TENANT_TOKEN, TestResponse, platform_harness, request, tenant_harness,
 };
 use iam_api::{AuditActor, NewTenant, TenantChanges, TenantError, TenantFilter, TenantStatus};
-use iam_core::{RequestId, SnowflakeGenerator};
 use iam_database::PgPool;
 use iam_http::PageRequest;
+use iam_http::{RequestId, SnowflakeGenerator};
 use serde_json::{Value, json};
 use sqlx::Row;
 use std::sync::Arc;
@@ -19,11 +19,11 @@ fn actor(ids: &SnowflakeGenerator) -> AuditActor {
     }
 }
 
-fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Value {
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) -> Value {
     assert_eq!(response.status, status);
     assert_eq!(
         response.headers.get(header::CONTENT_TYPE).unwrap(),
-        "application/problem+json"
+        "application/json"
     );
     let body = response.json();
     assert_eq!(body["code"], code);
@@ -417,7 +417,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &unauthenticated,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -434,7 +434,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_eq!(create.status, StatusCode::CREATED);
+    assert_eq!(create.status, StatusCode::OK);
     let created = create.json();
     let tenant_id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
@@ -467,7 +467,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(&duplicate, StatusCode::CONFLICT, "TENANT.CODE_CONFLICT");
+    assert_error(&duplicate, StatusCode::CONFLICT, "TENANT.CODE_CONFLICT");
     let duplicate_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM tenants WHERE code='acme.prod-01'")
             .fetch_one(&pool)
@@ -484,12 +484,12 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    let invalid_body = assert_problem(
+    let invalid_body = assert_error(
         &invalid,
         StatusCode::UNPROCESSABLE_ENTITY,
         "TENANT.VALIDATION_FAILED",
     );
-    assert_eq!(invalid_body["errors"][0]["field"], "code");
+    assert!(invalid_body.get("errors").is_none());
     let unknown = request(
         &harness.router,
         Method::POST,
@@ -499,7 +499,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(&unknown, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&unknown, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
 
     let detail = request(
         &harness.router,
@@ -521,7 +521,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(&missing, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
+    assert_error(&missing, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
     let missing_update = request(
         &harness.router,
         Method::PATCH,
@@ -531,7 +531,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(&missing_update, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
+    assert_error(&missing_update, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
 
     let immutable = request(
         &harness.router,
@@ -542,7 +542,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(&immutable, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&immutable, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
     let null_name = request(
         &harness.router,
         Method::PATCH,
@@ -552,12 +552,12 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    let null_name_body = assert_problem(
+    let null_name_body = assert_error(
         &null_name,
         StatusCode::UNPROCESSABLE_ENTITY,
         "TENANT.VALIDATION_FAILED",
     );
-    assert_eq!(null_name_body["errors"][0]["field"], "name");
+    assert!(null_name_body.get("errors").is_none());
     let disabled = request(
         &harness.router,
         Method::PATCH,
@@ -629,7 +629,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
             &[],
         )
         .await;
-        assert_problem(&response, expected_status, expected_code);
+        assert_error(&response, expected_status, expected_code);
     }
 
     let delete = request(
@@ -670,7 +670,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_create,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -704,7 +704,7 @@ async fn tenant_http_contract_preserves_state_and_enforces_platform_access(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_scope,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",

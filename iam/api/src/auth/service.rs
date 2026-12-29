@@ -5,7 +5,7 @@ use super::{
     token::JwtCodec,
 };
 use crate::{CredentialError, CredentialService, UserError, UserService, UserStatus};
-use iam_core::SnowflakeId;
+use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use std::{
     collections::hash_map::DefaultHasher,
@@ -109,6 +109,7 @@ impl AuthService {
                 Ok(pair)
             }
             Err(TokenError::Signing | TokenError::Invalid) => {
+                crate::error::internal("authentication.token_issue");
                 tracing::error!(
                     event = "authentication.token_issue_failed",
                     "login token issuance failed"
@@ -169,6 +170,7 @@ impl AuthService {
                 Ok(token)
             }
             Err(TokenError::Signing | TokenError::Invalid) => {
+                crate::error::internal("authentication.refresh.token_issue");
                 tracing::error!(
                     event = "authentication.token_issue_failed",
                     "refresh token issuance failed"
@@ -194,8 +196,8 @@ mod tests {
     use super::*;
     use crate::{AuditActor, AuditService, NewUser, User, UserChanges};
     use chrono::Utc;
-    use iam_core::{RequestId, SnowflakeGenerator};
     use iam_database::PgPool;
+    use iam_http::{RequestId, SnowflakeGenerator};
     use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
     use std::{
         io,

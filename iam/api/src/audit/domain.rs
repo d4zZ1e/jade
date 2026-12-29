@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use iam_core::{PrincipalScope, RequestContext, RequestId, SnowflakeId};
+use iam_http::{PrincipalScope, RequestContext, RequestId, SnowflakeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

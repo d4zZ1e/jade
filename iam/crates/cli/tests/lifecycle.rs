@@ -169,7 +169,7 @@ async fn serve_health_and_sigterm(pool: PgPool) {
         access["request_id"]
             .as_str()
             .unwrap()
-            .parse::<iam_core::RequestId>()
+            .parse::<iam_http::RequestId>()
             .is_ok()
     );
 }

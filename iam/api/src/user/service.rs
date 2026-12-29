@@ -5,9 +5,9 @@ use super::{
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService};
 use chrono::Utc;
-use iam_core::{SnowflakeGenerator, SnowflakeId};
 use iam_database::{PgConnection, PgPool};
 use iam_http::{PageRequest, Pagination};
+use iam_http::{SnowflakeGenerator, SnowflakeId};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -53,7 +53,10 @@ impl UserService {
         let user_id = self.next_id()?;
         let audit_id = self.next_id()?;
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| UserError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("user.begin", error);
+            UserError::Internal
+        })?;
         let user = match repository::insert(
             &mut tx,
             user_id,
@@ -98,6 +101,7 @@ impl UserService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("user.service");
             let error = UserError::Internal;
             self.record_failure(
                 actor,
@@ -110,7 +114,9 @@ impl UserService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("user.commit", error);
+            crate::error::internal("user.service");
             let error = UserError::Internal;
             self.record_failure(
                 actor,
@@ -127,7 +133,10 @@ impl UserService {
     }
 
     pub async fn get(&self, id: SnowflakeId) -> Result<User, UserError> {
-        let mut connection = self.pool.acquire().await.map_err(|_| UserError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("user.acquire", error);
+            UserError::Internal
+        })?;
         repository::find_by_id(&mut connection, id)
             .await?
             .ok_or(UserError::NotFound)
@@ -141,7 +150,10 @@ impl UserService {
         &self,
         username: &str,
     ) -> Result<Option<User>, UserError> {
-        let mut connection = self.pool.acquire().await.map_err(|_| UserError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("user.acquire", error);
+            UserError::Internal
+        })?;
         repository::find_by_username(&mut connection, username)
             .await
             .map_err(Into::into)
@@ -158,17 +170,26 @@ impl UserService {
         let sort = page
             .sort_columns(USER_SORT_COLUMNS)
             .map_err(UserError::from_pagination)?;
-        let mut tx = self.pool.begin().await.map_err(|_| UserError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("user.begin", error);
+            UserError::Internal
+        })?;
         let total = repository::count(&mut tx, filter).await?;
         let users = repository::page(
             &mut tx,
             filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| UserError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("user.service");
+                UserError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| UserError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("user.commit", error);
+            UserError::Internal
+        })?;
         Ok((users, page.pagination(total)))
     }
 
@@ -196,7 +217,10 @@ impl UserService {
             }
         };
         let audit_id = self.next_id()?;
-        let mut tx = self.pool.begin().await.map_err(|_| UserError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("user.begin", error);
+            UserError::Internal
+        })?;
         let mut user = match repository::lock_by_id(&mut tx, id).await {
             Ok(Some(user)) => user,
             Ok(None) => {
@@ -289,6 +313,7 @@ impl UserService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("user.service");
             let error = UserError::Internal;
             self.record_failure(
                 actor,
@@ -301,7 +326,9 @@ impl UserService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("user.commit", error);
+            crate::error::internal("user.service");
             let error = UserError::Internal;
             self.record_failure(
                 actor,
@@ -328,7 +355,10 @@ impl UserService {
     }
 
     fn next_id(&self) -> Result<SnowflakeId, UserError> {
-        self.ids.next_id().map_err(|_| UserError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("user.service");
+            UserError::Internal
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -367,7 +397,7 @@ impl UserService {
 mod tests {
     use super::*;
     use crate::AuditService;
-    use iam_core::RequestId;
+    use iam_http::RequestId;
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
     async fn normalized_lookup_finds_active_disabled_and_missing_users(pool: PgPool) {

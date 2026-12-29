@@ -17,7 +17,8 @@ tower-http.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 ipnet.workspace = true
-iam-core.workspace = true
+flakemint.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true

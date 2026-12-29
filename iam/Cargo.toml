@@ -10,7 +10,6 @@ publish = false
 [workspace.dependencies]
 iam-api = { path = "api" }
 iam-config = { path = "crates/config" }
-iam-core = { path = "crates/core" }
 iam-database = { path = "crates/database" }
 iam-http = { path = "crates/http" }
 iam-observability = { path = "crates/observability" }

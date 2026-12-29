@@ -22,18 +22,18 @@
 
 #### Scenario: 非法与敏感哨兵输入
 - **WHEN** 提交过短、过长或包含唯一敏感哨兵的密码，并覆盖成功、校验失败、冲突与 Panic 路径
-- **THEN** HTTP 非法长度在哈希和数据库前返回带字段 errors 的 422，seed 非法长度在业务副作用前非零退出；所有应用响应、日志、错误与审计均不包含哨兵值、明文或验证器
+- **THEN** HTTP 非法长度在哈希和数据库前返回统一 422 错误信封（`CREDENTIAL.VALIDATION_FAILED`、简短 message、`data:null`），字段校验明细仅写入带 request_id 的日志；seed 非法长度在业务副作用前非零退出；所有应用响应、日志、错误与审计均不包含哨兵值、明文或验证器
 
 ### Requirement: 平台凭据管理 API
-系统 MUST 在 `/api/v1/users/{user_id}/credentials/password` 提供 GET、PUT 和 DELETE：GET 返回凭据元数据，PUT 创建或轮换凭据，DELETE 撤销凭据。响应 MUST 只包含 credential id、user_id、credential_type、created_at 与 updated_at；创建返回 201、轮换返回 200、撤销返回 204，缺失用户或凭据返回 404。路由 MUST 声明 Platform 策略，并通过平台域 allow-only 授权：读取校验 `platform:credential:read`，写入与撤销校验 `platform:credential:write`，缺失显式授权即拒绝。
+系统 MUST 在 `/api/v1/users/{user_id}/credentials/password` 提供 GET、PUT 和 DELETE：GET 返回凭据元数据，PUT 创建或轮换凭据，DELETE 撤销凭据。响应 `data` 中的凭据元数据 MUST 只包含 credential id、user_id、credential_type、created_at 与 updated_at；GET、PUT 创建/轮换与 DELETE 撤销均返回 HTTP 200 统一成功信封，DELETE 的 `data` 为 `null`，缺失用户或凭据返回 404 统一错误信封。路由 MUST 声明 Platform 策略，并通过平台域 allow-only 授权：读取校验 `platform:credential:read`，写入与撤销校验 `platform:credential:write`，缺失显式授权即拒绝。
 
 #### Scenario: 凭据管理完整生命周期
 - **WHEN** 具有平台凭据管理权限的主体依次 PUT 新凭据、GET 元数据、PUT 轮换、DELETE 撤销并再次 GET
-- **THEN** 状态码依次为 201、200、200、204、404，轮换保留同一 credential id，响应白名单不含任何 password 或 credential_hash
+- **THEN** 状态码依次为 200、200、200、200、404，前四次为统一成功信封（DELETE 的 data 为 null），轮换保留同一 credential id，响应白名单不含任何 password 或 credential_hash
 
 #### Scenario: 缺失与拒绝路径
 - **WHEN** 请求不存在的用户、撤销不存在的凭据，或提交伪造身份、仅登录 Token 或缺少所需平台权限
-- **THEN** 分别返回 404、404、401 或 403，不创建、修改或撤销任何凭据
+- **THEN** 分别返回 404、404、401 或 403 统一错误响应信封，不创建、修改或撤销任何凭据
 
 ### Requirement: 凭据写入原子性与并发一致性
 凭据写入 MUST 在完成密码哈希后开启事务，并在同一 SQLx 连接内完成用户存在性验证、凭据写入和成功审计；任一环节失败 MUST 回滚全部业务变更，失败事件 MUST 在回滚后独立持久化。并发设置同一用户同类型凭据 MUST 串行化或由唯一约束消解，最终至多存在一条记录且不得产生未审计的成功响应。

@@ -1,5 +1,5 @@
-use iam_core::SnowflakeGenerator;
 use iam_database::PgPool;
+use iam_http::SnowflakeGenerator;
 use secrecy::SecretString;
 use std::sync::{
     Arc,

@@ -34,7 +34,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 - `api/src/user/`：全局用户模型、规范化与校验在 `domain.rs`；`service.rs` 暴露公开的 `UserService`（create/list/get/update/lock_existing）；`repository.rs` 为模块私有，不导出 SQL Row 或 SQLx 类型。
 - `api/src/credential/`：凭据类型、密码字节长度与验证器记录在 `domain.rs`；`service.rs` 暴露 `CredentialService`（get_password_metadata、set_password、revoke_password、凭据验证入口 `verify_password`，以及仅 crate 内认证可用的 `verify_login_password`）；`repository.rs` 私有。
 - 跨模块协作只经公开服务接口：凭据设置在同一 `PgConnection`/事务上调用 `UserService::lock_existing` 锁住用户行，随后调用本模块 repository 与 `AuditService::record_success`，不直接访问 `users` 表。
-- 可信身份与租户上下文由 api 控制：`AuditActor` 只能从未经客户端伪造的已验证 `RequestContext` 构造；`crates/http` 提供通用提取器、策略路由与中间件机制，不依赖 api，也不包含用户或凭据业务；`crates/core` 只提供 `SnowflakeId`、`RequestId`（UUID v7）等通用类型。实体主键仍为 Snowflake BIGINT，`request_id` 独立采用 UUID v7 字符串。
+- 可信身份与租户上下文由 api 控制：`AuditActor` 只能从未经客户端伪造的已验证 `RequestContext` 构造；`crates/http` 提供通用提取器、策略路由、中间件、请求/认证上下文（`context/request.rs`、`context/auth.rs`）与 `SnowflakeId`、`RequestId`（UUID v7）等通用标识，不依赖 api，也不包含用户或凭据业务。实体主键仍为 Snowflake BIGINT，`request_id` 独立采用 UUID v7 字符串。
 - `build_router_with_security<B: SecurityBackend>` 供启动装配与测试注入安全后端；生产 `build_router` 使用从 `Services` 注入认证、用户、成员、角色与授权服务构造的 `JwtSecurityBackend`。
 
 ## 租户与成员模块
@@ -55,6 +55,6 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 - `service.rs` 编排登录、刷新和 Access Token 验证；登录复用 `UserService` 的规范化 username 查询与 `CredentialService` 的内部验证入口。`verify_access_token` 本身只做 JWT 验签并返回候选用户 ID，不查询数据库；受保护路由随后由 `JwtSecurityBackend::validate_user` 校验全局 User 状态。刷新仍重新确认用户为 active。Token 无服务端撤销列表，状态变化只对后续请求生效，边界见 [身份认证](authentication.md)。
 - `limiter.rs` 持有进程内、有界的账号/IP 双维度固定窗口状态；容量来自 `http.rate_limit_capacity`，仅提供单实例额度，不承诺跨副本共享。
 - 生产 `JwtSecurityBackend` 在 Authentication 成功后先由 `validate_user` 通过 `UserService` 确认全局用户存在且为 `active`，失败时 `Tenant` 策略统一映射为 `TenantDenied`、其他策略透传 `Forbidden`；随后 `membership` 调用 `MemberService::resolve_active_membership`（只检查 active 租户与唯一 active 成员，不重复查 User）返回成员 ID；`MemberService::resolve_active` 保留“先查 active User 再委托”的完整服务语义供直接调用方使用。`platform_access` 通过 `RoleService::has_active_platform_role` 验证 active 平台角色分配；`authorize(&Principal, permission)` 位于可信上下文构造、主体限流之后与 Handler 之前，委托 `AuthorizationService` 在对应 Casbin 域执行精确权限决策。active 成员关系不等于管理权限，具体顺序与边界见 [HTTP 安全机制](http-security.md)。
-- `dto.rs`、`handler.rs`、`router.rs` 与 `error.rs` 维持 Public 登录/刷新接口、`Success<T>`/Problem Details、敏感字段 `SecretString`、401 `WWW-Authenticate` 与 429 `Retry-After` 契约。
+- `dto.rs`、`handler.rs`、`router.rs` 与 `error.rs` 维持 Public 登录/刷新接口、`Success<T>`/统一错误信封、敏感字段 `SecretString`、401 `WWW-Authenticate` 与 429 `Retry-After` 契约。
 
 `crates/config` 的 `auth.jwt_secret` 必须由环境变量 `APP_AUTH__JWT_SECRET` 或只读配置注入，`serve` 与 `config check` 在启动前要求原始长度至少 32 字节；CLI 只把 `SecretString` 移入 `Services::new`，不通过 `AppState` 或公开 DTO 暴露原值。密钥配置与生成见 [配置与命令](configuration.md)。认证成功与失败使用脱敏安全日志，不新增持久化认证审计或服务端 Token 状态。

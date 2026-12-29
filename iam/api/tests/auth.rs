@@ -7,9 +7,9 @@ use axum::{
 use chrono::Utc;
 use common::{PLATFORM_TOKEN, TestResponse, platform_harness_with_options, request};
 use iam_api::{AppState, AuditActor, NewUser, Services, User, UserChanges, UserStatus};
-use iam_core::{RequestId, SnowflakeGenerator};
 use iam_database::PgPool;
 use iam_http::HttpOptions;
+use iam_http::{RequestId, SnowflakeGenerator};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -213,7 +213,10 @@ fn assert_success_envelope(response: &TestResponse, body: &Value, supplied_id: &
         response.headers.get(header::CACHE_CONTROL).unwrap(),
         "no-store"
     );
-    assert_eq!(object_keys(body), vec!["data", "request_id"]);
+    assert_eq!(
+        object_keys(body),
+        vec!["code", "data", "message", "request_id"]
+    );
     let request_id = body["request_id"].as_str().unwrap();
     assert_ne!(request_id, supplied_id);
     assert_eq!(
@@ -235,18 +238,19 @@ fn assert_success_envelope(response: &TestResponse, body: &Value, supplied_id: &
     );
 }
 
-fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Value {
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) -> Value {
     assert_eq!(response.status, status);
     assert_eq!(
         response.headers.get(header::CONTENT_TYPE).unwrap(),
-        "application/problem+json"
+        "application/json"
     );
     assert_eq!(
         response.headers.get(header::CACHE_CONTROL).unwrap(),
         "no-store"
     );
     let body = response.json();
-    assert_eq!(body["status"], status.as_u16());
+    assert_eq!(body.as_object().unwrap().len(), 4);
+    assert_eq!(body["data"], Value::Null);
     assert_eq!(body["code"], code);
     let request_id = body["request_id"].as_str().unwrap();
     assert_eq!(
@@ -369,13 +373,13 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
     assert_ne!(refreshed[0], refreshed[1]);
 
     let access_as_refresh = refresh_request(&router, access, &[]).await;
-    let body = assert_problem(
+    let body = assert_error(
         &access_as_refresh,
         StatusCode::UNAUTHORIZED,
         "AUTH.INVALID_REFRESH_TOKEN",
     );
-    assert_eq!(body["title"], "invalid refresh token");
-    assert_eq!(body["detail"], "invalid refresh token");
+    assert_eq!(body["message"], "invalid refresh token");
+    assert_eq!(body["message"], "invalid refresh token");
     assert_response_omits(&access_as_refresh, &[access, refresh, LOGIN_SECRET]);
 
     let extra_field = request(
@@ -391,7 +395,7 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         &[],
     )
     .await;
-    assert_problem(&extra_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&extra_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
     assert_response_omits(&extra_field, &[LOGIN_SECRET]);
 
     let missing_field = request(
@@ -403,7 +407,7 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_field,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -415,10 +419,10 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         "/api/v1/auth/session",
     ] {
         let response = request(&router, Method::POST, path, None, None, &[]).await;
-        assert_problem(&response, StatusCode::NOT_FOUND, "COMMON.NOT_FOUND");
+        assert_error(&response, StatusCode::NOT_FOUND, "COMMON.NOT_FOUND");
     }
     let wrong_method = request(&router, Method::GET, "/api/v1/auth/login", None, None, &[]).await;
-    assert_problem(
+    assert_error(
         &wrong_method,
         StatusCode::METHOD_NOT_ALLOWED,
         "COMMON.METHOD_NOT_ALLOWED",
@@ -451,14 +455,14 @@ async fn login_failures_are_uniform_and_do_not_leak(pool: PgPool) {
     let mut baseline = None;
     for (username, credential) in cases {
         let response = login_request(&router, username, credential, &[]).await;
-        let body = assert_problem(
+        let body = assert_error(
             &response,
             StatusCode::UNAUTHORIZED,
             "AUTH.INVALID_CREDENTIALS",
         );
-        assert_eq!(body["title"], "invalid credentials");
-        assert_eq!(body["detail"], "invalid credentials");
-        assert!(body.get("data").is_none());
+        assert_eq!(body["message"], "invalid credentials");
+        assert_eq!(body["message"], "invalid credentials");
+        assert!(body["data"].is_null());
         assert_response_omits(
             &response,
             &[LOGIN_SECRET, WRONG_SECRET, &credential_hash, "eyJ"],
@@ -497,12 +501,12 @@ async fn login_account_limit_is_normalized_and_precedes_credentials(pool: PgPool
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
     }
     let limited = login_request(&router, " LIMIT.USER ", LOGIN_SECRET, &[]).await;
-    let body = assert_problem(
+    let body = assert_error(
         &limited,
         StatusCode::TOO_MANY_REQUESTS,
         "COMMON.RATE_LIMITED",
     );
-    assert_eq!(body["title"], "login rate limit exceeded");
+    assert_eq!(body["message"], "login rate limit exceeded");
     let retry_after = limited
         .headers
         .get(header::RETRY_AFTER)
@@ -539,7 +543,7 @@ async fn login_ip_limit_ignores_untrusted_forwarded_for(pool: PgPool) {
         &[("x-forwarded-for", "203.0.113.200")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &limited,
         StatusCode::TOO_MANY_REQUESTS,
         "COMMON.RATE_LIMITED",
@@ -597,7 +601,7 @@ async fn protected_routes_require_valid_access_tokens_and_keep_default_deny(pool
         &[],
     )
     .await;
-    assert_problem(&valid, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
+    assert_error(&valid, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
     assert_response_omits(&valid, &[access.as_str()]);
 
     let invalid_tokens = [
@@ -638,7 +642,7 @@ async fn protected_routes_require_valid_access_tokens_and_keep_default_deny(pool
             )
             .await
         };
-        assert_problem(
+        assert_error(
             &response,
             StatusCode::UNAUTHORIZED,
             "AUTH.AUTHENTICATION_REQUIRED",
@@ -674,7 +678,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &invalid_token,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -689,7 +693,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &malformed_header,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -704,7 +708,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &platform_with_header,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -720,7 +724,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_malformed,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -734,7 +738,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_missing,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -748,7 +752,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_platform,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -783,7 +787,7 @@ async fn subject_limit_precedes_authorization_and_invalid_auth_does_not_consume_
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &invalid,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -811,7 +815,7 @@ async fn subject_limit_precedes_authorization_and_invalid_auth_does_not_consume_
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &limited,
         StatusCode::TOO_MANY_REQUESTS,
         "COMMON.RATE_LIMITED",
@@ -875,7 +879,7 @@ async fn authentication_sentinels_do_not_reach_logs_audit_or_error_responses(poo
     let capture = global_capture();
     let log_start = capture.0.lock().unwrap().len();
     let failed = login_request(&router, "sentinel.user", WRONG_SENTINEL, &[]).await;
-    assert_problem(
+    assert_error(
         &failed,
         StatusCode::UNAUTHORIZED,
         "AUTH.INVALID_CREDENTIALS",
@@ -897,7 +901,7 @@ async fn authentication_sentinels_do_not_reach_logs_audit_or_error_responses(poo
     assert_ne!(new_access, access);
 
     let refresh_bad = refresh_request(&router, &access, &[]).await;
-    assert_problem(
+    assert_error(
         &refresh_bad,
         StatusCode::UNAUTHORIZED,
         "AUTH.INVALID_REFRESH_TOKEN",
@@ -911,7 +915,7 @@ async fn authentication_sentinels_do_not_reach_logs_audit_or_error_responses(poo
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &protected_bad,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -925,7 +929,7 @@ async fn authentication_sentinels_do_not_reach_logs_audit_or_error_responses(poo
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &protected_valid,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",

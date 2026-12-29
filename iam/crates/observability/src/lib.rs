@@ -99,6 +99,14 @@ mod tests {
                     status_code = 404u64,
                     duration_ms = 1u64,
                     authorization = "SECRET_SENTINEL",
+                    error_code = "USER.VALIDATION_FAILED",
+                    error_message = "user validation failed",
+                    validation_errors = "[]",
+                    stage = "user.insert",
+                    error_kind = "database",
+                    source_chain = "[\"sqlx.database\"]",
+                    sql_state = "23505",
+                    constraint = "users_username_key",
                     "request completed"
                 )
             });
@@ -118,6 +126,14 @@ mod tests {
         assert_eq!(events.len(), 3);
         assert!(!text.contains("SECRET_DEPENDENCY_SENTINEL"));
         assert_eq!(events[1]["event"], "dependency.event");
+        assert_eq!(events[0]["error_code"], "USER.VALIDATION_FAILED");
+        assert_eq!(events[0]["error_message"], "user validation failed");
+        assert_eq!(events[0]["validation_errors"], "[]");
+        assert_eq!(events[0]["stage"], "user.insert");
+        assert_eq!(events[0]["error_kind"], "database");
+        assert_eq!(events[0]["source_chain"], "[\"sqlx.database\"]");
+        assert_eq!(events[0]["sql_state"], "23505");
+        assert_eq!(events[0]["constraint"], "users_username_key");
         for event in &events {
             assert_eq!(event["service"], "iam-api");
             assert_eq!(event["environment"], "test");

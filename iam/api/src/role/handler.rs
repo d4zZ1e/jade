@@ -1,7 +1,7 @@
 use super::{
     dto::{
         CreateRoleRequest, DeleteRoleQuery, GrantPermissionRequest, ListRolesQuery,
-        RoleListResponse, RolePermissionResponse, RoleResponse, UpdateRoleRequest,
+        RolePermissionResponse, RoleResponse, UpdateRoleRequest,
     },
     error::RoleError,
 };
@@ -12,8 +12,8 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use iam_core::{PrincipalScope, RequestContext, RequestId, SnowflakeId, TenantContext};
 use iam_http::{ApiJson, ApiPath, ApiQuery, Success};
+use iam_http::{PrincipalScope, RequestContext, RequestId, SnowflakeId, TenantContext};
 
 pub(super) async fn list_tenant_roles(
     State(state): State<AppState>,
@@ -83,7 +83,7 @@ pub(super) async fn delete_tenant_role(
         .role
         .delete_for_tenant(tenant, role_id, query.version(), context.request_id)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_tenant_role_permissions(
@@ -135,7 +135,7 @@ pub(super) async fn revoke_tenant_role_permission(
         .role
         .revoke_permission_for_tenant(tenant, role_id, permission_id, context.request_id)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_tenant_member_roles(
@@ -163,7 +163,7 @@ pub(super) async fn assign_tenant_member_role(
         .role
         .assign_member_role_for_tenant(tenant, member_id, role_id, context.request_id)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn unassign_tenant_member_role(
@@ -177,7 +177,7 @@ pub(super) async fn unassign_tenant_member_role(
         .role
         .unassign_member_role_for_tenant(tenant, member_id, role_id, context.request_id)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_platform_roles(
@@ -246,7 +246,7 @@ pub(super) async fn delete_platform_role(
         .role
         .delete_platform(role_id, query.version(), actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_platform_role_permissions(
@@ -292,7 +292,7 @@ pub(super) async fn revoke_platform_role_permission(
         .role
         .revoke_permission_for_platform(role_id, permission_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_platform_user_roles(
@@ -319,7 +319,7 @@ pub(super) async fn assign_platform_user_role(
         .role
         .assign_platform_user_role(user_id, role_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn unassign_platform_user_role(
@@ -333,7 +333,7 @@ pub(super) async fn unassign_platform_user_role(
         .role
         .unassign_platform_user_role(user_id, role_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn list_platform_tenant_roles(
@@ -375,7 +375,7 @@ pub(super) async fn assign_platform_tenant_member_role(
         .role
         .assign_member_role_for_platform(tenant_id, member_id, role_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 pub(super) async fn unassign_platform_tenant_member_role(
@@ -389,7 +389,7 @@ pub(super) async fn unassign_platform_tenant_member_role(
         .role
         .unassign_member_role_for_platform(tenant_id, member_id, role_id, actor)
         .await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
 fn list_response(
@@ -397,20 +397,16 @@ fn list_response(
     pagination: iam_http::Pagination,
     request_id: RequestId,
 ) -> Response {
-    Json(RoleListResponse {
-        data: roles.into_iter().map(RoleResponse::from).collect(),
+    Json(iam_http::PaginatedSuccess::new(
+        roles.into_iter().map(RoleResponse::from).collect(),
         pagination,
         request_id,
-    })
+    ))
     .into_response()
 }
 
 fn single_role_response(role: Role, request_id: RequestId) -> Response {
-    Json(Success {
-        data: RoleResponse::from(role),
-        request_id,
-    })
-    .into_response()
+    Json(Success::new(RoleResponse::from(role), request_id)).into_response()
 }
 
 fn created_role_response(
@@ -422,24 +418,24 @@ fn created_role_response(
 }
 
 fn role_array_response(roles: Vec<Role>, request_id: RequestId) -> Response {
-    Json(Success {
-        data: roles
+    Json(Success::new(
+        roles
             .into_iter()
             .map(RoleResponse::from)
             .collect::<Vec<_>>(),
         request_id,
-    })
+    ))
     .into_response()
 }
 
 fn permission_list_response(permissions: Vec<Permission>, request_id: RequestId) -> Response {
-    Json(Success {
-        data: permissions
+    Json(Success::new(
+        permissions
             .into_iter()
             .map(RolePermissionResponse::from)
             .collect::<Vec<_>>(),
         request_id,
-    })
+    ))
     .into_response()
 }
 
@@ -461,7 +457,7 @@ fn created_response<T: serde::Serialize>(
     location: &str,
 ) -> Result<Response, RoleError> {
     let location = HeaderValue::from_str(location).map_err(|_| RoleError::Internal)?;
-    let mut response = (StatusCode::CREATED, Json(Success { data, request_id })).into_response();
+    let mut response = (StatusCode::OK, Json(Success::new(data, request_id))).into_response();
     response.headers_mut().insert(header::LOCATION, location);
     Ok(response)
 }

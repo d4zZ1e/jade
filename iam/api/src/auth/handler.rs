@@ -8,7 +8,7 @@ use axum::{
     extract::State,
     response::{IntoResponse, Response},
 };
-use iam_core::RequestContext;
+use iam_http::RequestContext;
 use iam_http::{ApiJson, Success};
 
 pub(super) async fn login(
@@ -21,11 +21,7 @@ pub(super) async fn login(
         .auth
         .login(request.username, request.password, context.client_ip)
         .await?;
-    Ok(Json(Success {
-        data: LoginResponse::from(pair),
-        request_id: context.request_id,
-    })
-    .into_response())
+    Ok(Json(Success::new(LoginResponse::from(pair), context.request_id)).into_response())
 }
 
 pub(super) async fn refresh(
@@ -34,9 +30,9 @@ pub(super) async fn refresh(
     ApiJson(request): ApiJson<RefreshRequest>,
 ) -> Result<Response, AuthError> {
     let access = state.services.auth.refresh(request.refresh_token).await?;
-    Ok(Json(Success {
-        data: RefreshResponse::new(access),
-        request_id: context.request_id,
-    })
+    Ok(Json(Success::new(
+        RefreshResponse::new(access),
+        context.request_id,
+    ))
     .into_response())
 }

@@ -3,8 +3,8 @@ use super::{
     error::TenantError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeId};
-use iam_http::{PageRequest, Pagination, PatchField};
+use iam_http::SnowflakeId;
+use iam_http::{PageRequest, PatchField};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -117,13 +117,6 @@ impl From<Tenant> for TenantResponse {
             updated_at: tenant.updated_at,
         }
     }
-}
-
-#[derive(Serialize)]
-pub(super) struct TenantListResponse {
-    pub data: Vec<TenantResponse>,
-    pub pagination: Pagination,
-    pub request_id: RequestId,
 }
 
 #[cfg(test)]

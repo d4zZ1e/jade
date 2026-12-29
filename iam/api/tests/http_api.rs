@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode, header};
 use common::{
-    CREDENTIAL_SEGMENT, PLATFORM_TOKEN, TENANT_TOKEN, TestResponse, platform_harness, problem_code,
+    CREDENTIAL_SEGMENT, PLATFORM_TOKEN, TENANT_TOKEN, TestResponse, error_code, platform_harness,
     request, state, tenant_harness,
 };
 use iam_database::PgPool;
@@ -12,18 +12,18 @@ fn credential_path(user_id: &str) -> String {
     format!("/api/v1/users/{user_id}/{CREDENTIAL_SEGMENT}")
 }
 
-fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Value {
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) -> Value {
     assert_eq!(response.status, status);
     assert_eq!(
         response.headers.get(header::CONTENT_TYPE).unwrap(),
-        "application/problem+json"
+        "application/json"
     );
     let body = response.json();
     assert_eq!(body["code"], code);
     let request_id = body["request_id"].as_str().unwrap();
     assert_eq!(
         request_id
-            .parse::<iam_core::RequestId>()
+            .parse::<iam_http::RequestId>()
             .unwrap()
             .as_uuid()
             .get_version_num(),
@@ -68,7 +68,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_eq!(create.status, StatusCode::CREATED);
+    assert_eq!(create.status, StatusCode::OK);
     let created = create.json();
     let alice_id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
@@ -93,7 +93,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         created["request_id"]
             .as_str()
             .unwrap()
-            .parse::<iam_core::RequestId>()
+            .parse::<iam_http::RequestId>()
             .is_ok()
     );
     assert!(created["data"].get("password").is_none());
@@ -111,7 +111,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &duplicate_username,
         StatusCode::CONFLICT,
         "USER.USERNAME_CONFLICT",
@@ -128,7 +128,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &duplicate_email,
         StatusCode::CONFLICT,
         "USER.EMAIL_CONFLICT",
@@ -142,13 +142,13 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    let invalid_body = assert_problem(
+    let invalid_body = assert_error(
         &invalid,
         StatusCode::UNPROCESSABLE_ENTITY,
         "USER.VALIDATION_FAILED",
     );
-    assert_eq!(invalid_body["errors"][0]["field"], "username");
-    assert_eq!(problem_code(&invalid), "USER.VALIDATION_FAILED");
+    assert!(invalid_body.get("errors").is_none());
+    assert_eq!(error_code(&invalid), "USER.VALIDATION_FAILED");
 
     let bob = request(
         &harness.router,
@@ -159,7 +159,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_eq!(bob.status, StatusCode::CREATED);
+    assert_eq!(bob.status, StatusCode::OK);
     let bob_id = bob.json()["data"]["id"].as_str().unwrap().to_owned();
 
     let empty_disabled = request(
@@ -210,12 +210,12 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    let bad_page_body = assert_problem(
+    let bad_page_body = assert_error(
         &bad_page,
         StatusCode::UNPROCESSABLE_ENTITY,
         "USER.VALIDATION_FAILED",
     );
-    assert_eq!(bad_page_body["errors"][0]["field"], "page");
+    assert!(bad_page_body.get("errors").is_none());
     let bad_sort = request(
         &harness.router,
         Method::GET,
@@ -225,12 +225,12 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    let bad_sort_body = assert_problem(
+    let bad_sort_body = assert_error(
         &bad_sort,
         StatusCode::UNPROCESSABLE_ENTITY,
         "USER.VALIDATION_FAILED",
     );
-    assert_eq!(bad_sort_body["errors"][0]["field"], "sort");
+    assert!(bad_sort_body.get("errors").is_none());
 
     let detail = request(
         &harness.router,
@@ -252,7 +252,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_problem(&missing, StatusCode::NOT_FOUND, "USER.NOT_FOUND");
+    assert_error(&missing, StatusCode::NOT_FOUND, "USER.NOT_FOUND");
 
     let missing_display = request(
         &harness.router,
@@ -296,7 +296,7 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &immutable_field,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -320,12 +320,12 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    let null_email_body = assert_problem(
+    let null_email_body = assert_error(
         &null_email,
         StatusCode::UNPROCESSABLE_ENTITY,
         "USER.VALIDATION_FAILED",
     );
-    assert_eq!(null_email_body["errors"][0]["field"], "email");
+    assert!(null_email_body.get("errors").is_none());
     let invalid_status = request(
         &harness.router,
         Method::PATCH,
@@ -335,12 +335,12 @@ async fn user_http_contract_preserves_state_on_errors_and_forbids_delete(pool: P
         &[],
     )
     .await;
-    let invalid_status_body = assert_problem(
+    let invalid_status_body = assert_error(
         &invalid_status,
         StatusCode::UNPROCESSABLE_ENTITY,
         "USER.VALIDATION_FAILED",
     );
-    assert_eq!(invalid_status_body["errors"][0]["field"], "status");
+    assert!(invalid_status_body.get("errors").is_none());
     let disabled = request(
         &harness.router,
         Method::PATCH,
@@ -431,7 +431,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(&missing, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
+    assert_error(&missing, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
 
     let first_passphrase = "valid-http-passphrase-one";
     let created = request(
@@ -443,7 +443,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(created.status, StatusCode::OK);
     let created_body = created.json();
     let metadata = &created_body["data"];
     assert_eq!(metadata.as_object().unwrap().len(), 5);
@@ -496,12 +496,12 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    let invalid_body = assert_problem(
+    let invalid_body = assert_error(
         &invalid,
         StatusCode::UNPROCESSABLE_ENTITY,
         "CREDENTIAL.VALIDATION_FAILED",
     );
-    assert_eq!(invalid_body["errors"][0]["field"], "password");
+    assert!(invalid_body.get("errors").is_none());
     assert!(!invalid.text().contains(invalid_sentinel));
 
     let extra_field = request(
@@ -516,7 +516,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(&extra_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&extra_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
     let missing_field = request(
         &harness.router,
         Method::PUT,
@@ -526,7 +526,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_field,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -556,7 +556,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(&missing_put, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
+    assert_error(&missing_put, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM user_credentials WHERE user_id=$1")
         .bind(missing_user.get())
         .fetch_one(&pool)
@@ -573,8 +573,8 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
-    assert!(deleted.body.is_empty());
+    assert_eq!(deleted.status, StatusCode::OK);
+    assert_eq!(deleted.json()["data"], Value::Null);
     let gone = request(
         &harness.router,
         Method::GET,
@@ -584,7 +584,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(&gone, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
+    assert_error(&gone, StatusCode::NOT_FOUND, "CREDENTIAL.NOT_FOUND");
     let deleted_again = request(
         &harness.router,
         Method::DELETE,
@@ -594,7 +594,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &deleted_again,
         StatusCode::NOT_FOUND,
         "CREDENTIAL.NOT_FOUND",
@@ -608,7 +608,7 @@ async fn credential_http_contract_whitelists_metadata_and_handles_missing(pool: 
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_delete,
         StatusCode::NOT_FOUND,
         "CREDENTIAL.NOT_FOUND",
@@ -649,7 +649,7 @@ async fn all_six_policy_declarations_map_to_exact_permissions(pool: PgPool) {
         &[],
     )
     .await;
-    assert_eq!(credential.status, StatusCode::CREATED);
+    assert_eq!(credential.status, StatusCode::OK);
     harness.authorized.lock().unwrap().clear();
 
     let responses = [
@@ -724,12 +724,12 @@ async fn all_six_policy_declarations_map_to_exact_permissions(pool: PgPool) {
         ));
     }
     assert_eq!(responses[0].status, StatusCode::OK);
-    assert_eq!(responses[1].status, StatusCode::CREATED);
+    assert_eq!(responses[1].status, StatusCode::OK);
     assert_eq!(responses[2].status, StatusCode::OK);
     assert_eq!(responses[3].status, StatusCode::OK);
     assert_eq!(responses[4].status, StatusCode::OK);
     assert_eq!(responses[5].status, StatusCode::OK);
-    assert_eq!(responses[6].status, StatusCode::NO_CONTENT);
+    assert_eq!(responses[6].status, StatusCode::OK);
     let authorized = harness.authorized.lock().unwrap().clone();
     assert_eq!(
         authorized,
@@ -768,7 +768,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_create,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -782,7 +782,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_credential,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -814,7 +814,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &tenant_create,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -833,7 +833,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         ],
     )
     .await;
-    assert_problem(
+    assert_error(
         &forged,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -847,7 +847,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         &[("x-tenant-id", "9007199254740994")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &forged_bearer,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -871,7 +871,7 @@ async fn missing_permissions_forged_identity_and_production_deny_all_have_no_eff
         &[("x-user-id", "9007199254740993")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &production_create,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -889,8 +889,8 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
     pool: PgPool,
 ) {
     use iam_api::{AuditActor, NewUser, UserChanges, UserStatus};
-    use iam_core::RequestId;
     use iam_http::HttpOptions;
+    use iam_http::RequestId;
     use secrecy::SecretString;
 
     let ids = common::ids();
@@ -961,7 +961,7 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &create_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -975,7 +975,7 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &list_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -989,7 +989,7 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &tenant_list_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1052,7 +1052,7 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1078,8 +1078,8 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool: PgPool) {
     use iam_api::{AuditActor, NewMember, NewRole, NewTenant, NewUser};
-    use iam_core::RequestId;
     use iam_http::HttpOptions;
+    use iam_http::RequestId;
     use secrecy::SecretString;
 
     let ids = common::ids();
@@ -1148,7 +1148,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         &headers,
     )
     .await;
-    assert_problem(
+    assert_error(
         &no_membership,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1169,7 +1169,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         &headers,
     )
     .await;
-    assert_problem(
+    assert_error(
         &no_permission,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1209,7 +1209,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         &headers,
     )
     .await;
-    assert_problem(
+    assert_error(
         &platform_domain_does_not_leak,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",

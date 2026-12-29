@@ -5,12 +5,12 @@ enum Status {
     Active,
 }
 struct CredentialRow {
-    id: iam_core::SnowflakeId,
+    id: iam_http::SnowflakeId,
     password: String,
 }
 #[derive(Serialize)]
 struct ResponseDto {
-    id: iam_core::SnowflakeId,
+    id: iam_http::SnowflakeId,
     created_at: chrono::DateTime<chrono::Utc>,
     status: Status,
 }

@@ -4,7 +4,7 @@ use axum::{
     extract::{FromRequest, FromRequestParts, Path, Query, Request},
     http::{StatusCode, request::Parts},
 };
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 pub struct ApiJson<T>(pub T);
 pub struct ApiQuery<T>(pub T);
 pub struct ApiPath<T>(pub T);
@@ -37,5 +37,52 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for ApiPath
             .await
             .map(|Path(v)| Self(v))
             .map_err(|_| AppError::BadRequest)
+    }
+}
+#[derive(Default, Debug, PartialEq, Eq)]
+pub enum PatchField<T> {
+    #[default]
+    Missing,
+    Null,
+    Value(T),
+}
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for PatchField<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match Option::<T>::deserialize(d)? {
+            None => Self::Null,
+            Some(value) => Self::Value(value),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PatchField;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Update {
+        #[serde(default)]
+        name: PatchField<String>,
+    }
+
+    #[test]
+    fn patch_preserves_three_states() {
+        assert_eq!(
+            serde_json::from_str::<Update>("{}").unwrap().name,
+            PatchField::Missing
+        );
+        assert_eq!(
+            serde_json::from_str::<Update>("{\"name\":null}")
+                .unwrap()
+                .name,
+            PatchField::Null
+        );
+        assert_eq!(
+            serde_json::from_str::<Update>("{\"name\":\"x\"}")
+                .unwrap()
+                .name,
+            PatchField::Value("x".into())
+        );
     }
 }

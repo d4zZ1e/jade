@@ -2,8 +2,8 @@ use super::model::RBAC_WITH_DOMAINS_MODEL;
 use crate::CatalogService;
 use crate::role::{RolePermissionPolicy, RoleService};
 use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi};
-use iam_core::{Principal, PrincipalScope, SecurityError, SnowflakeId};
 use iam_database::PgPool;
+use iam_http::{Principal, PrincipalScope, SecurityError, SnowflakeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnershipRule {
@@ -181,8 +181,8 @@ async fn evaluate_snapshot(
 mod tests {
     use super::*;
     use crate::{AuditService, MemberService, TenantService, UserService};
-    use iam_core::{IdentityEvidence, RequestId, RoutePolicy, Security, SecurityBackend};
     use iam_database::{PgPool, PgPoolOptions};
+    use iam_http::{IdentityEvidence, RequestId, RoutePolicy, Security, SecurityBackend};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -215,7 +215,6 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: self.user_id,
-                session_id: None,
                 internal: false,
             })
         }
@@ -269,7 +268,7 @@ mod tests {
     }
 
     fn services(pool: PgPool) -> (CatalogService, RoleService, AuthorizationService) {
-        let ids = Arc::new(iam_core::SnowflakeGenerator::new(53).unwrap());
+        let ids = Arc::new(iam_http::SnowflakeGenerator::new(53).unwrap());
         let audit = AuditService::new(pool.clone());
         let tenants = TenantService::new(pool.clone(), ids.clone(), audit.clone());
         let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
@@ -493,7 +492,7 @@ mod tests {
         seed_principals(&pool).await;
         let (catalog, roles, authorization) = services(pool.clone());
         catalog.sync().await.unwrap();
-        let tenant_a = iam_core::Security::new(PrincipalBackend {
+        let tenant_a = iam_http::Security::new(PrincipalBackend {
             user_id: role_id(10),
             member_id: role_id(100),
             platform: false,
@@ -503,7 +502,7 @@ mod tests {
         .unwrap()
         .unwrap();
         let tenant_a = tenant_a.tenant().unwrap().clone();
-        let tenant_b = iam_core::Security::new(PrincipalBackend {
+        let tenant_b = iam_http::Security::new(PrincipalBackend {
             user_id: role_id(10),
             member_id: role_id(101),
             platform: false,

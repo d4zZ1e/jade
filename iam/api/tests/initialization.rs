@@ -1,5 +1,5 @@
 use iam_api::{AuditService, CredentialService, UserService};
-use iam_core::SnowflakeGenerator;
+use iam_http::SnowflakeGenerator;
 use secrecy::SecretString;
 use sqlx::PgPool;
 use std::sync::Arc;

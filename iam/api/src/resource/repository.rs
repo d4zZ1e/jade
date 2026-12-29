@@ -4,8 +4,8 @@ use super::domain::{
 };
 use super::error::ResourceError;
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
@@ -113,7 +113,9 @@ pub(super) async fn find_resource_by_id(
     .bind(id.get())
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(ResourceRow::into_domain).transpose()
 }
 
@@ -128,7 +130,9 @@ pub(super) async fn lock_resource_by_code(
     .bind(code)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(ResourceRow::into_domain).transpose()
 }
 
@@ -223,7 +227,9 @@ pub(super) async fn count_resources(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+        })?;
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
@@ -245,7 +251,9 @@ pub(super) async fn page_resources(
         .build_query_as::<ResourceRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+        })?;
     rows.into_iter().map(ResourceRow::into_domain).collect()
 }
 
@@ -287,7 +295,9 @@ pub(super) async fn find_permission_by_code(
     .bind(code)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(PermissionRow::into_domain).transpose()
 }
 
@@ -303,7 +313,9 @@ pub(super) async fn find_permission_by_id(
     .bind(id.get())
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(PermissionRow::into_domain).transpose()
 }
 
@@ -320,7 +332,9 @@ pub(super) async fn find_active_permission_by_id(
     .bind(id.get())
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(PermissionRow::into_domain).transpose()
 }
 
@@ -337,7 +351,9 @@ pub(super) async fn find_active_permission_by_code(
     .bind(code)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     row.map(PermissionRow::into_domain).transpose()
 }
 
@@ -361,7 +377,9 @@ pub(super) async fn upsert_permission(
         .bind(code)
         .fetch_optional(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+        })?
         .map(PermissionRow::into_domain)
         .transpose()?
     };
@@ -451,7 +469,9 @@ pub(super) async fn count_permissions(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+        })?;
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
@@ -475,7 +495,9 @@ pub(super) async fn page_permissions(
         .build_query_as::<PermissionRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+        })?;
     rows.into_iter().map(PermissionRow::into_domain).collect()
 }
 
@@ -522,7 +544,9 @@ pub(super) async fn list_active_permissions_by_scope(
     .bind(scope.as_str())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
     rows.into_iter().map(PermissionRow::into_domain).collect()
 }
 
@@ -550,6 +574,7 @@ fn push_order(
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("resource.repository.write", error);
     let mapped = map_known_constraints(
         error,
         &[

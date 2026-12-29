@@ -26,7 +26,7 @@ SQL 的失败由迁移命令非零退出和脱敏部署日志记录；该边界�
 ## 初始化数据的冻结标识
 
 `initial-iam-ids.json` 为 `202612290002` 的一次性发号清单，由
-`cargo run -p iam-core --example allocate_initial_iam_ids` 使用独立 worker 1023
+`cargo run -p iam-http --example allocate_initial_iam_ids` 使用独立 worker 1023
 生成。清单记录真实生成时间、epoch 和每条业务记录对应的审计 Snowflake ID、
 RequestId UUID v7。不要重新生成或替换已发布数据迁移中的标识。
 

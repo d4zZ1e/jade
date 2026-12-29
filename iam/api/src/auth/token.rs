@@ -3,7 +3,7 @@ use super::{
     error::TokenError,
 };
 use chrono::Utc;
-use iam_core::SnowflakeId;
+use iam_http::SnowflakeId;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use secrecy::{ExposeSecret, SecretString};
 use uuid::Uuid;

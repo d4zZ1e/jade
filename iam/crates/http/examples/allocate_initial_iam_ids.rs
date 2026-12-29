@@ -1,5 +1,5 @@
 //! One-shot allocation provenance. Never regenerate a published migration.
-use iam_core::{EPOCH_MS, RequestId, SnowflakeGenerator};
+use iam_http::{EPOCH_MS, RequestId, SnowflakeGenerator};
 use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 

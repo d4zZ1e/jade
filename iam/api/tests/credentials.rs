@@ -8,8 +8,8 @@ use axum::{
     routing::post,
 };
 use iam_api::{AuditActor, CredentialError, NewUser};
-use iam_core::{DenyAll, RequestId, RoutePolicy, Security, SnowflakeGenerator};
 use iam_database::PgPool;
+use iam_http::{DenyAll, RequestId, RoutePolicy, Security, SnowflakeGenerator};
 use iam_http::{HttpOptions, PolicyRouter, policy_route, protect};
 use secrecy::SecretString;
 use serde::Deserialize;
@@ -466,12 +466,13 @@ async fn unique_sensitive_sentinel_never_escapes_success_invalid_conflict_or_pan
         .await
         .unwrap_err();
     assert!(matches!(invalid_error, CredentialError::Validation(_)));
-    let invalid_response = invalid_error.into_response();
+    let invalid_response =
+        iam_http::finalize_error_response(invalid_error.into_response(), RequestId::now_v7()).await;
     assert_eq!(invalid_response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let invalid_body = to_bytes(invalid_response.into_body(), 65536).await.unwrap();
     let invalid_json: Value = serde_json::from_slice(&invalid_body).unwrap();
     assert_eq!(invalid_json["code"], "CREDENTIAL.VALIDATION_FAILED");
-    assert_eq!(invalid_json["errors"][0]["field"], "password");
+    assert!(invalid_json.get("errors").is_none());
     assert!(!String::from_utf8_lossy(&invalid_body).contains(invalid_sentinel));
 
     sqlx::raw_sql(
@@ -497,7 +498,9 @@ async fn unique_sensitive_sentinel_never_escapes_success_invalid_conflict_or_pan
         .await
         .unwrap_err();
     assert!(matches!(conflict_error, CredentialError::Internal));
-    let conflict_response = conflict_error.into_response();
+    let conflict_response =
+        iam_http::finalize_error_response(conflict_error.into_response(), RequestId::now_v7())
+            .await;
     let conflict_body = to_bytes(conflict_response.into_body(), 65536)
         .await
         .unwrap();

@@ -28,16 +28,23 @@ fn allowed(name: &str) -> bool {
             | "route"
             | "status_code"
             | "duration_ms"
+            | "error_code"
+            | "error_message"
+            | "validation_errors"
+            | "stage"
+            | "error_kind"
+            | "source_chain"
+            | "sql_state"
+            | "constraint"
             | "file"
             | "line"
     )
 }
 struct Fields(Map<String, Value>);
 impl Visit for Fields {
-    fn record_str(&mut self, field: &Field, value: &str) {
+    fn record_i64(&mut self, field: &Field, value: i64) {
         if allowed(field.name()) {
-            self.0
-                .insert(field.name().into(), Value::String(value.into()));
+            self.0.insert(field.name().into(), value.into());
         }
     }
     fn record_u64(&mut self, field: &Field, value: u64) {
@@ -45,14 +52,15 @@ impl Visit for Fields {
             self.0.insert(field.name().into(), value.into());
         }
     }
-    fn record_i64(&mut self, field: &Field, value: i64) {
+    fn record_bool(&mut self, field: &Field, value: bool) {
         if allowed(field.name()) {
             self.0.insert(field.name().into(), value.into());
         }
     }
-    fn record_bool(&mut self, field: &Field, value: bool) {
+    fn record_str(&mut self, field: &Field, value: &str) {
         if allowed(field.name()) {
-            self.0.insert(field.name().into(), value.into());
+            self.0
+                .insert(field.name().into(), Value::String(value.into()));
         }
     }
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {

@@ -7,8 +7,8 @@ use argon2::{
     password_hash::{Error as HashError, SaltString, rand_core::OsRng},
 };
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::FromRow;
 
@@ -76,7 +76,9 @@ pub(super) async fn find_by_user_and_type(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("credential.repository", error).into())
+    })?;
     row.map(CredentialRow::into_domain).transpose()
 }
 
@@ -147,7 +149,9 @@ pub(super) async fn delete(
     )
     .execute(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("credential.repository", error).into())
+    })?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -157,10 +161,16 @@ pub(super) async fn hash_password(secret: SecretString) -> Result<String, Reposi
         Argon2::default()
             .hash_password(secret.expose_secret().as_bytes(), &salt)
             .map(|hash| hash.to_string())
-            .map_err(|_| RepositoryError::Crypto)
+            .map_err(|_| {
+                crate::error::internal("credential.crypto");
+                RepositoryError::Crypto
+            })
     })
     .await
-    .map_err(|_| RepositoryError::Crypto)?
+    .map_err(|_| {
+        crate::error::internal("credential.crypto");
+        RepositoryError::Crypto
+    })?
 }
 
 pub(super) async fn verify_password(
@@ -171,7 +181,10 @@ pub(super) async fn verify_password(
         if !credential_hash.starts_with("$argon2id$") {
             return Err(RepositoryError::Crypto);
         }
-        let parsed = PasswordHash::new(&credential_hash).map_err(|_| RepositoryError::Crypto)?;
+        let parsed = PasswordHash::new(&credential_hash).map_err(|_| {
+            crate::error::internal("credential.crypto");
+            RepositoryError::Crypto
+        })?;
         match Argon2::default().verify_password(secret.expose_secret().as_bytes(), &parsed) {
             Ok(()) => Ok(true),
             Err(HashError::Password) => Ok(false),
@@ -179,10 +192,14 @@ pub(super) async fn verify_password(
         }
     })
     .await
-    .map_err(|_| RepositoryError::Crypto)?
+    .map_err(|_| {
+        crate::error::internal("credential.crypto");
+        RepositoryError::Crypto
+    })?
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("credential.repository.write", error);
     RepositoryError::Db(map_known_constraints(
         error,
         &[("23505", "user_credentials_user_type_key", DbError::Conflict)],

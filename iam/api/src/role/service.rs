@@ -13,9 +13,9 @@ use crate::{
     UserService, UserStatus,
 };
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId, TenantContext};
 use iam_database::{PgConnection, PgPool};
 use iam_http::{PageRequest, Pagination};
+use iam_http::{RequestId, SnowflakeGenerator, SnowflakeId, TenantContext};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -227,7 +227,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::insert(
             &mut tx,
             role_id,
@@ -275,6 +278,7 @@ impl RoleService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -287,7 +291,9 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -309,7 +315,10 @@ impl RoleService {
         id: SnowflakeId,
     ) -> Result<Role, RoleError> {
         let domain = role_domain(tenant_id);
-        let mut connection = self.pool.acquire().await.map_err(|_| RoleError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("role.acquire", error);
+            RoleError::Internal
+        })?;
         repository::find_by_id(&mut connection, &domain, id)
             .await?
             .ok_or(RoleError::NotFound)
@@ -328,7 +337,10 @@ impl RoleService {
             .sort_columns(ROLE_SORT_COLUMNS)
             .map_err(RoleError::from_pagination)?;
         let domain = role_domain(tenant_id);
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let total = repository::count(&mut tx, &domain, &filter).await?;
         let roles = repository::page(
             &mut tx,
@@ -336,10 +348,16 @@ impl RoleService {
             &filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| RoleError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("role.service");
+                RoleError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| RoleError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("role.commit", error);
+            RoleError::Internal
+        })?;
         Ok((roles, page.pagination(total)))
     }
 
@@ -369,7 +387,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let before = match repository::lock_by_id(&mut tx, &domain, id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -490,6 +511,7 @@ impl RoleService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -502,7 +524,9 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -537,7 +561,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::lock_by_id(&mut tx, &domain, id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -628,12 +655,15 @@ impl RoleService {
         };
         if self.audit.record_success(&mut tx, &event).await.is_err() {
             let _ = tx.rollback().await;
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(actor, "role.delete", Some(id), Some(&role), None, &error)
                 .await;
             return Err(error);
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(actor, "role.delete", Some(id), Some(&role), None, &error)
                 .await;
@@ -665,7 +695,10 @@ impl RoleService {
     ) -> Result<Vec<Permission>, RoleError> {
         let domain = role_domain(tenant_id);
         let scope = scope_for_tenant(tenant_id);
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         if repository::find_by_id(&mut tx, &domain, role_id)
             .await?
             .is_none()
@@ -675,7 +708,10 @@ impl RoleService {
         }
         let permissions =
             repository::list_role_permissions(&mut tx, &domain, role_id, scope).await?;
-        tx.commit().await.map_err(|_| RoleError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("role.commit", error);
+            RoleError::Internal
+        })?;
         Ok(permissions)
     }
 
@@ -714,7 +750,10 @@ impl RoleService {
         let relation_id = self.next_id()?;
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::lock_by_id(&mut tx, &domain, role_id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -855,6 +894,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -868,7 +908,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -918,7 +960,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::lock_by_id(&mut tx, &domain, role_id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -1055,6 +1100,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -1068,7 +1114,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -1116,7 +1164,10 @@ impl RoleService {
         member_id: SnowflakeId,
     ) -> Result<Vec<Role>, RoleError> {
         let domain = tenant_domain(tenant_id);
-        let mut connection = self.pool.acquire().await.map_err(|_| RoleError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("role.acquire", error);
+            RoleError::Internal
+        })?;
         repository::list_member_roles(&mut connection, &domain, tenant_id, member_id)
             .await
             .map_err(Into::into)
@@ -1130,7 +1181,10 @@ impl RoleService {
             UserError::NotFound => RoleError::NotFound,
             _ => RoleError::Internal,
         })?;
-        let mut connection = self.pool.acquire().await.map_err(|_| RoleError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("role.acquire", error);
+            RoleError::Internal
+        })?;
         repository::list_platform_user_roles(&mut connection, user_id)
             .await
             .map_err(Into::into)
@@ -1180,7 +1234,10 @@ impl RoleService {
         let relation_id = self.next_id()?;
         let domain = tenant_domain(tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match self.lock_assignment_role(&mut tx, &domain, role_id).await {
             Ok(role) => role,
             Err(error) => {
@@ -1274,6 +1331,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -1287,7 +1345,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -1354,7 +1414,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let domain = tenant_domain(tenant_id);
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match self.lock_assignment_role(&mut tx, &domain, role_id).await {
             Ok(role) => role,
             Err(error) => {
@@ -1424,6 +1487,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -1437,7 +1501,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -1472,7 +1538,10 @@ impl RoleService {
         let audit_id = self.next_id()?;
         let relation_id = self.next_id()?;
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::lock_by_id(&mut tx, "platform", role_id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -1566,6 +1635,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -1579,7 +1649,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -1613,7 +1685,10 @@ impl RoleService {
     ) -> Result<(), RoleError> {
         let audit_id = self.next_id()?;
         let now = Utc::now();
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let role = match repository::lock_by_id(&mut tx, "platform", role_id).await {
             Ok(Some(role)) => role,
             Ok(None) => {
@@ -1683,6 +1758,7 @@ impl RoleService {
             };
             if self.audit.record_success(&mut tx, &event).await.is_err() {
                 let _ = tx.rollback().await;
+                crate::error::internal("role.service");
                 let error = RoleError::Internal;
                 self.record_failure(
                     actor,
@@ -1696,7 +1772,9 @@ impl RoleService {
                 return Err(error);
             }
         }
-        if tx.commit().await.is_err() {
+        if let Err(error) = tx.commit().await {
+            crate::error::sql_error("role.commit", error);
+            crate::error::internal("role.service");
             let error = RoleError::Internal;
             self.record_failure(
                 actor,
@@ -1713,7 +1791,10 @@ impl RoleService {
     }
 
     pub async fn has_active_platform_role(&self, user_id: SnowflakeId) -> Result<bool, RoleError> {
-        let mut connection = self.pool.acquire().await.map_err(|_| RoleError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("role.acquire", error);
+            RoleError::Internal
+        })?;
         repository::has_active_platform_role(&mut connection, user_id)
             .await
             .map_err(Into::into)
@@ -1762,7 +1843,10 @@ impl RoleService {
             .map(|row| {
                 Ok(RolePermissionPolicy {
                     domain: row.domain,
-                    role_id: SnowflakeId::try_from(row.role_id).map_err(|_| RoleError::Internal)?,
+                    role_id: SnowflakeId::try_from(row.role_id).map_err(|_| {
+                        crate::error::internal("role.service");
+                        RoleError::Internal
+                    })?,
                     resource_code: row.resource_code,
                     action: row.action,
                 })
@@ -1784,12 +1868,18 @@ impl RoleService {
     pub async fn sync_system_roles(&self) -> Result<(), RoleError> {
         system::validate_template(&system::PLATFORM_ADMIN)?;
         system::validate_template(&system::TENANT_ADMIN)?;
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let result = self
             .sync_role_templates(&mut tx, &system::PLATFORM_ADMIN, &system::TENANT_ADMIN)
             .await;
         match result {
-            Ok(()) => tx.commit().await.map_err(|_| RoleError::Internal),
+            Ok(()) => tx.commit().await.map_err(|error| {
+                crate::error::sql_error("role.commit", error);
+                RoleError::Internal
+            }),
             Err(error) => {
                 let _ = tx.rollback().await;
                 Err(error)
@@ -1801,8 +1891,14 @@ impl RoleService {
     pub async fn bootstrap_platform_admin(&self, user_id: SnowflakeId) -> Result<(), RoleError> {
         let request_id = RequestId::now_v7();
         let now = Utc::now();
-        let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).map_err(|_| RoleError::Internal)?;
-        let mut tx = self.pool.begin().await.map_err(|_| RoleError::Internal)?;
+        let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).map_err(|_| {
+            crate::error::internal("role.service");
+            RoleError::Internal
+        })?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
         let result = async {
             let user = self
                 .users
@@ -1851,13 +1947,19 @@ impl RoleService {
                 self.audit
                     .record_success(&mut tx, &event)
                     .await
-                    .map_err(|_| RoleError::Internal)?;
+                    .map_err(|_| {
+                        crate::error::internal("role.service");
+                        RoleError::Internal
+                    })?;
             }
             Ok(())
         }
         .await;
         match result {
-            Ok(()) => tx.commit().await.map_err(|_| RoleError::Internal),
+            Ok(()) => tx.commit().await.map_err(|error| {
+                crate::error::sql_error("role.commit", error);
+                RoleError::Internal
+            }),
             Err(error) => {
                 let _ = tx.rollback().await;
                 self.record_system_failure(request_id, error.failure_reason())
@@ -1877,9 +1979,15 @@ impl RoleService {
             .bind(ROLE_SYNC_LOCK)
             .execute(&mut *connection)
             .await
-            .map_err(|_| RoleError::Internal)?;
+            .map_err(|_| {
+                crate::error::internal("role.service");
+                RoleError::Internal
+            })?;
         let now = Utc::now();
-        let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).map_err(|_| RoleError::Internal)?;
+        let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).map_err(|_| {
+            crate::error::internal("role.service");
+            RoleError::Internal
+        })?;
         let platform_permissions = self
             .catalog
             .list_active_permissions_in_tx(connection, ResourceScope::Platform)
@@ -1988,7 +2096,10 @@ impl RoleService {
     }
 
     fn next_id(&self) -> Result<SnowflakeId, RoleError> {
-        self.ids.next_id().map_err(|_| RoleError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("role.service");
+            RoleError::Internal
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2106,11 +2217,11 @@ fn map_member_error(error: MemberError) -> RoleError {
 mod tests {
     use super::*;
     use crate::{AuditResult, AuditService, RoleStatus};
-    use iam_core::{
+    use iam_database::PgPool;
+    use iam_http::{
         IdentityEvidence, Principal, RoutePolicy, Security, SecurityBackend, SecurityError,
         TenantContext,
     };
-    use iam_database::PgPool;
 
     fn services(pool: PgPool) -> (CatalogService, RoleService) {
         let ids = Arc::new(SnowflakeGenerator::new(41).unwrap());
@@ -2152,7 +2263,6 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: self.user_id,
-                session_id: None,
                 internal: false,
             })
         }

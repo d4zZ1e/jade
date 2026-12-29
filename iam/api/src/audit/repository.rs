@@ -19,7 +19,7 @@ pub(super) async fn append(
     let failure = event.failure_reason.map(|r| r.as_str());
     sqlx::query!("INSERT INTO audit_events (id,request_id,tenant_id,actor_type,actor_id,action,resource_type,resource_id,before_data,after_data,result,failure_reason,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
         id,request_id,tenant,actor_type,actor,&event.action,&event.resource_type,resource,before,after,result,failure,event.created_at)
-        .execute(connection).await.map_err(DbError::from)?;
+        .execute(connection).await.map_err(|error| DbError::from(crate::error::sql_error("audit.append", error)))?;
     Ok(())
 }
 

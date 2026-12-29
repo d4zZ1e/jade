@@ -41,11 +41,7 @@ impl AuthError {
 
 impl axum::response::IntoResponse for AuthError {
     fn into_response(self) -> axum::response::Response {
-        use axum::{
-            Json,
-            http::{HeaderValue, StatusCode, header},
-        };
-        use iam_http::Problem;
+        use axum::http::{HeaderValue, StatusCode, header};
 
         let status = match self {
             Self::InvalidCredentials | Self::InvalidRefreshToken => StatusCode::UNAUTHORIZED,
@@ -55,23 +51,7 @@ impl axum::response::IntoResponse for AuthError {
         };
         let code = self.code();
         let retry_after = self.retry_after_secs();
-        let problem = Problem {
-            problem_type: format!(
-                "urn:problem:{}",
-                code.to_ascii_lowercase().replace(['.', '_'], "-")
-            ),
-            title: self.to_string(),
-            status: status.as_u16(),
-            detail: self.to_string(),
-            code: code.into(),
-            request_id: None,
-            errors: vec![],
-        };
-        let mut response = (status, Json(problem)).into_response();
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/problem+json"),
-        );
+        let mut response = iam_http::error_response(status, code, self.to_string(), vec![]);
         if matches!(status, StatusCode::UNAUTHORIZED) {
             response
                 .headers_mut()

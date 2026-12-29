@@ -6,6 +6,7 @@ pub mod state;
 mod audit;
 mod auth;
 mod credential;
+mod error;
 mod health;
 mod member;
 mod permission;

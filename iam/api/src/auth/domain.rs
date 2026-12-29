@@ -1,4 +1,4 @@
-use iam_core::SnowflakeId;
+use iam_http::SnowflakeId;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 

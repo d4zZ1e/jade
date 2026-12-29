@@ -6,12 +6,12 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use iam_api::{AppState, Services, build_router_with_security};
-use iam_core::{
+use iam_database::PgPool;
+use iam_http::HttpOptions;
+use iam_http::{
     IdentityEvidence, Principal, Security, SecurityBackend, SecurityError, SnowflakeGenerator,
     SnowflakeId,
 };
-use iam_database::PgPool;
-use iam_http::HttpOptions;
 use secrecy::SecretString;
 use serde_json::Value;
 use std::{
@@ -79,7 +79,6 @@ impl SecurityBackend for TestBackend {
         }
         Ok(IdentityEvidence {
             user_id: self.user_id,
-            session_id: None,
             internal: false,
         })
     }
@@ -259,8 +258,41 @@ pub async fn request(
     }
 }
 
-pub fn problem_code(response: &TestResponse) -> String {
+pub fn error_code(response: &TestResponse) -> String {
     response.json()["code"].as_str().unwrap().to_owned()
+}
+
+pub fn assert_success(response: &TestResponse, paginated: bool) {
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");
+    let body = response.json();
+    assert_eq!(body["code"], 200);
+    assert_eq!(body["message"], "success");
+    assert_eq!(
+        body.as_object().unwrap().len(),
+        if paginated { 5 } else { 4 }
+    );
+    assert_eq!(
+        body["request_id"],
+        response.headers["x-request-id"].to_str().unwrap()
+    );
+    if paginated {
+        assert!(body["data"].is_array());
+        assert!(body["pagination"].is_object());
+    }
+}
+
+pub fn assert_error_envelope(response: &TestResponse, status: StatusCode, code: &str) {
+    assert_eq!(response.status, status);
+    let body = response.json();
+    assert_eq!(body.as_object().unwrap().len(), 4);
+    assert_eq!(body["code"], code);
+    assert!(body["message"].is_string());
+    assert!(body["data"].is_null());
+    assert_eq!(
+        body["request_id"],
+        response.headers["x-request-id"].to_str().unwrap()
+    );
 }
 
 pub fn json_body(value: Value) -> Value {

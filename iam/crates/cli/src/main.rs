@@ -128,7 +128,7 @@ async fn seed(
         .await
         .map_err(|e| e.to_string())?;
     let ids = Arc::new(
-        iam_core::SnowflakeGenerator::new(
+        iam_http::SnowflakeGenerator::new(
             config
                 .snowflake
                 .worker_id
@@ -192,7 +192,7 @@ async fn serve(config: &iam_config::AppConfig, pool: iam_database::PgPool) -> Re
         .await
         .map_err(|e| e.to_string())?;
     let ids = Arc::new(
-        iam_core::SnowflakeGenerator::new(config.snowflake.worker_id.ok_or("missing worker")?)
+        iam_http::SnowflakeGenerator::new(config.snowflake.worker_id.ok_or("missing worker")?)
             .map_err(|e| e.to_string())?,
     );
     let jwt_secret = config

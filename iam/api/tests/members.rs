@@ -9,9 +9,9 @@ use iam_api::{
     AuditActor, MemberChanges, MemberError, MemberFilter, MemberStatus, NewMember, NewTenant,
     NewUser, TenantChanges, TenantStatus, UserChanges, UserStatus,
 };
-use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId};
 use iam_database::PgPool;
 use iam_http::{HttpOptions, PageRequest};
+use iam_http::{RequestId, SnowflakeGenerator, SnowflakeId};
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -30,11 +30,11 @@ fn status_only(value: &Value) -> bool {
         .is_some_and(|object| object.len() == 1 && object.get("status").is_some())
 }
 
-fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Value {
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) -> Value {
     assert_eq!(response.status, status);
     assert_eq!(
         response.headers.get(header::CONTENT_TYPE).unwrap(),
-        "application/problem+json"
+        "application/json"
     );
     let body = response.json();
     assert_eq!(body["code"], code);
@@ -962,7 +962,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &unauthenticated,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -976,7 +976,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_eq!(create.status, StatusCode::CREATED);
+    assert_eq!(create.status, StatusCode::OK);
     let created = create.json();
     let member_id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
@@ -1006,7 +1006,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(&duplicate, StatusCode::CONFLICT, "MEMBER.ALREADY_EXISTS");
+    assert_error(&duplicate, StatusCode::CONFLICT, "MEMBER.ALREADY_EXISTS");
     let pair_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
             .bind(tenant_a.id.get())
@@ -1028,7 +1028,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &unknown_field,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -1042,7 +1042,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_user,
         StatusCode::NOT_FOUND,
         "MEMBER.USER_NOT_FOUND",
@@ -1057,7 +1057,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_tenant_create,
         StatusCode::NOT_FOUND,
         "TENANT.NOT_FOUND",
@@ -1071,7 +1071,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_tenant_list,
         StatusCode::NOT_FOUND,
         "TENANT.NOT_FOUND",
@@ -1136,7 +1136,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
             &[],
         )
         .await;
-        assert_problem(&response, status, code);
+        assert_error(&response, status, code);
     }
 
     let cross_tenant_get = request(
@@ -1148,7 +1148,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(&cross_tenant_get, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
+    assert_error(&cross_tenant_get, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
     let cross_tenant_update = request(
         &harness.router,
         Method::PATCH,
@@ -1158,7 +1158,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &cross_tenant_update,
         StatusCode::NOT_FOUND,
         "MEMBER.NOT_FOUND",
@@ -1211,7 +1211,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
             &[],
         )
         .await;
-        assert_problem(
+        assert_error(
             &response,
             StatusCode::UNPROCESSABLE_ENTITY,
             "MEMBER.VALIDATION_FAILED",
@@ -1226,7 +1226,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(&immutable, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&immutable, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
 
     let removed = request(
         &harness.router,
@@ -1248,7 +1248,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &restore_via_patch,
         StatusCode::CONFLICT,
         "MEMBER.INVALID_TRANSITION",
@@ -1279,7 +1279,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &restore_again,
         StatusCode::CONFLICT,
         "MEMBER.INVALID_TRANSITION",
@@ -1293,7 +1293,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(&missing_member, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
+    assert_error(&missing_member, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
     let delete = request(
         &harness.router,
         Method::DELETE,
@@ -1332,7 +1332,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_create,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1361,7 +1361,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_read,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1380,7 +1380,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_scope,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1436,7 +1436,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_header,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1450,7 +1450,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &malformed_header,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -1464,7 +1464,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", tenant_b_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &wrong_tenant_header,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1478,7 +1478,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", tenant_b_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &wrong_tenant_create,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1516,7 +1516,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &unknown_query,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -1533,7 +1533,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(&unknown_body, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&unknown_body, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
 
     let create = request(
         &harness.router,
@@ -1544,7 +1544,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_eq!(create.status, StatusCode::CREATED);
+    assert_eq!(create.status, StatusCode::OK);
     let created = create.json();
     let bob_member_id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(created["data"]["tenant_id"], tenant_a_header);
@@ -1584,7 +1584,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(&duplicate, StatusCode::CONFLICT, "MEMBER.ALREADY_EXISTS");
+    assert_error(&duplicate, StatusCode::CONFLICT, "MEMBER.ALREADY_EXISTS");
     let member_uri = format!("/api/v1/tenant/members/{bob_member_id}");
     let cross_tenant_uri = format!("/api/v1/tenant/members/{}", tenant_b_member.id);
     for (method, body) in [
@@ -1606,7 +1606,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
             &trusted_headers(),
         )
         .await;
-        assert_problem(&response, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
+        assert_error(&response, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
     }
     assert_eq!(
         seed.services
@@ -1638,7 +1638,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_restore,
         StatusCode::CONFLICT,
         "MEMBER.INVALID_TRANSITION",
@@ -1698,7 +1698,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_create,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1729,7 +1729,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &trusted_headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_read,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1802,7 +1802,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &invalid_token,
         StatusCode::UNAUTHORIZED,
         "AUTH.AUTHENTICATION_REQUIRED",
@@ -1816,7 +1816,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &malformed_header,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -1831,7 +1831,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &platform_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1845,7 +1845,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &tenant_named_permission_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1859,7 +1859,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &tenant_named_permission_create_denied,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1899,7 +1899,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", missing_tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_tenant_denied,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1927,7 +1927,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_member_denied,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1955,7 +1955,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &removed_denied,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -1989,7 +1989,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_tenant_denied,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -2030,7 +2030,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", tenant_header.as_str())],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_user_denied,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",
@@ -2044,7 +2044,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_user_malformed_header,
         StatusCode::FORBIDDEN,
         "TENANT.ACCESS_DENIED",

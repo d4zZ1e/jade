@@ -6,9 +6,9 @@ use super::{
 };
 use crate::{ActorType, AuditEvent, AuditResult, AuditService};
 use chrono::Utc;
-use iam_core::{RequestId, SnowflakeGenerator, SnowflakeId};
 use iam_database::{PgConnection, PgPool};
 use iam_http::{PageRequest, Pagination};
+use iam_http::{RequestId, SnowflakeGenerator, SnowflakeId};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -48,14 +48,16 @@ impl CatalogService {
 
     pub async fn sync(&self) -> Result<(), ResourceError> {
         validate_definitions(PERMISSION_DEFINITIONS)?;
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| ResourceError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("resource.begin", error);
+            ResourceError::Internal
+        })?;
         let result = self.sync_in_transaction(&mut tx).await;
         match result {
-            Ok(()) => tx.commit().await.map_err(|_| ResourceError::Internal),
+            Ok(()) => tx.commit().await.map_err(|error| {
+                crate::error::sql_error("resource.commit", error);
+                ResourceError::Internal
+            }),
             Err(error) => {
                 let _ = tx.rollback().await;
                 Err(error)
@@ -74,21 +76,26 @@ impl CatalogService {
         let sort = page
             .sort_columns(RESOURCE_SORT_COLUMNS)
             .map_err(ResourceError::from_pagination)?;
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| ResourceError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("resource.begin", error);
+            ResourceError::Internal
+        })?;
         let total = repository::count_resources(&mut tx, &filter).await?;
         let resources = repository::page_resources(
             &mut tx,
             &filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| ResourceError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("resource.service");
+                ResourceError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| ResourceError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("resource.commit", error);
+            ResourceError::Internal
+        })?;
         Ok((resources, page.pagination(total)))
     }
 
@@ -104,30 +111,34 @@ impl CatalogService {
             .sort_columns(PERMISSION_SORT_COLUMNS)
             .map_err(ResourceError::from_pagination)?;
         let sort = permission_sort_columns(&sort);
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| ResourceError::Internal)?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("resource.begin", error);
+            ResourceError::Internal
+        })?;
         let total = repository::count_permissions(&mut tx, &filter).await?;
         let permissions = repository::page_permissions(
             &mut tx,
             &filter,
             &sort,
             i64::from(page.page_size),
-            i64::try_from(offset).map_err(|_| ResourceError::Internal)?,
+            i64::try_from(offset).map_err(|_| {
+                crate::error::internal("resource.service");
+                ResourceError::Internal
+            })?,
         )
         .await?;
-        tx.commit().await.map_err(|_| ResourceError::Internal)?;
+        tx.commit().await.map_err(|error| {
+            crate::error::sql_error("resource.commit", error);
+            ResourceError::Internal
+        })?;
         Ok((permissions, page.pagination(total)))
     }
 
     pub async fn get_active_permission(&self, code: &str) -> Result<Permission, ResourceError> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| ResourceError::Internal)?;
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("resource.acquire", error);
+            ResourceError::Internal
+        })?;
         repository::find_active_permission_by_code(&mut connection, code)
             .await?
             .ok_or(ResourceError::PermissionNotFound)
@@ -191,7 +202,10 @@ impl CatalogService {
             .bind(CATALOG_SYNC_LOCK)
             .execute(&mut *connection)
             .await
-            .map_err(|_| ResourceError::Internal)?;
+            .map_err(|_| {
+                crate::error::internal("resource.service");
+                ResourceError::Internal
+            })?;
         let now = Utc::now();
         let mut keep_resources = Vec::new();
         let mut keep_permissions = Vec::with_capacity(PERMISSION_DEFINITIONS.len());
@@ -287,7 +301,10 @@ impl CatalogService {
         self.audit
             .record_success(connection, &event)
             .await
-            .map_err(|_| ResourceError::Internal)
+            .map_err(|_| {
+                crate::error::internal("resource.service");
+                ResourceError::Internal
+            })
     }
 
     async fn record_permission_change(
@@ -317,11 +334,17 @@ impl CatalogService {
         self.audit
             .record_success(connection, &event)
             .await
-            .map_err(|_| ResourceError::Internal)
+            .map_err(|_| {
+                crate::error::internal("resource.service");
+                ResourceError::Internal
+            })
     }
 
     fn next_id(&self) -> Result<SnowflakeId, ResourceError> {
-        self.ids.next_id().map_err(|_| ResourceError::Internal)
+        self.ids.next_id().map_err(|_| {
+            crate::error::internal("resource.service");
+            ResourceError::Internal
+        })
     }
 }
 

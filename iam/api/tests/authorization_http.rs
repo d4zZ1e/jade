@@ -9,9 +9,9 @@ use iam_api::{
     AuditActor, Member, MemberChanges, MemberStatus, NewMember, NewTenant, NewUser, Services,
     Tenant, User, UserChanges, UserStatus,
 };
-use iam_core::{RequestId, SnowflakeGenerator};
 use iam_database::PgPool;
 use iam_http::HttpOptions;
+use iam_http::{RequestId, SnowflakeGenerator};
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -124,11 +124,11 @@ async fn seed(pool: &PgPool, ids: &Arc<SnowflakeGenerator>) -> Seed {
     }
 }
 
-fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Value {
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) -> Value {
     assert_eq!(response.status, status);
     assert_eq!(
         response.headers.get(header::CONTENT_TYPE).unwrap(),
-        "application/problem+json"
+        "application/json"
     );
     let body = response.json();
     assert_eq!(body["code"], code);
@@ -146,8 +146,8 @@ fn assert_problem(response: &TestResponse, status: StatusCode, code: &str) -> Va
 }
 
 fn assert_no_content(response: &TestResponse) {
-    assert_eq!(response.status, StatusCode::NO_CONTENT);
-    assert!(response.body.is_empty());
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.json()["data"], Value::Null);
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
@@ -179,7 +179,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(created.status, StatusCode::OK);
     let created_body = created.json();
     let role_id = created_body["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
@@ -211,7 +211,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &unknown_field,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -231,7 +231,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&conflict, StatusCode::CONFLICT, "ROLE.CODE_CONFLICT");
+    assert_error(&conflict, StatusCode::CONFLICT, "ROLE.CODE_CONFLICT");
 
     let invalid = request(
         &harness.router,
@@ -242,12 +242,12 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    let invalid_body = assert_problem(
+    let invalid_body = assert_error(
         &invalid,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.VALIDATION_FAILED",
     );
-    assert_eq!(invalid_body["errors"][0]["field"], "code");
+    assert!(invalid_body.get("errors").is_none());
 
     let second = request(
         &harness.router,
@@ -258,7 +258,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_eq!(second.status, StatusCode::CREATED);
+    assert_eq!(second.status, StatusCode::OK);
 
     let listed = request(
         &harness.router,
@@ -302,7 +302,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&scope_query, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_error(&scope_query, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
 
     let bad_status = request(
         &harness.router,
@@ -313,7 +313,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &bad_status,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.VALIDATION_FAILED",
@@ -355,7 +355,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &stale,
         StatusCode::PRECONDITION_FAILED,
         "ROLE.VERSION_CONFLICT",
@@ -369,7 +369,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_version,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.VALIDATION_FAILED",
@@ -383,7 +383,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &patched_scope,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -407,7 +407,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &other_headers(),
     )
     .await;
-    assert_eq!(other_role.status, StatusCode::CREATED);
+    assert_eq!(other_role.status, StatusCode::OK);
     let other_role_id = other_role.json()["data"]["id"].as_str().unwrap().to_owned();
 
     for response in [
@@ -439,7 +439,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         )
         .await,
     ] {
-        assert_problem(&response, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+        assert_error(&response, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
     }
 
     let system = request(
@@ -463,7 +463,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &system_updated,
         StatusCode::CONFLICT,
         "ROLE.SYSTEM_PROTECTED",
@@ -477,7 +477,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &system_deleted,
         StatusCode::CONFLICT,
         "ROLE.SYSTEM_PROTECTED",
@@ -519,7 +519,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &forbidden_query,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -534,7 +534,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_eq!(granted.status, StatusCode::CREATED);
+    assert_eq!(granted.status, StatusCode::OK);
     assert_eq!(granted.json()["data"]["code"], "iam:role:read");
     assert_eq!(
         granted.headers.get(header::LOCATION).unwrap(),
@@ -549,7 +549,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_eq!(repeated_grant.status, StatusCode::CREATED);
+    assert_eq!(repeated_grant.status, StatusCode::OK);
 
     let role_permissions = request(
         &harness.router,
@@ -573,7 +573,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &unknown_permission,
         StatusCode::NOT_FOUND,
         "PERMISSION.NOT_FOUND",
@@ -587,7 +587,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &platform_permission,
         StatusCode::UNPROCESSABLE_ENTITY,
         "PERMISSION.NOT_ASSIGNABLE",
@@ -606,7 +606,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_permission,
         StatusCode::NOT_FOUND,
         "PERMISSION.NOT_FOUND",
@@ -625,7 +625,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&system_grant, StatusCode::CONFLICT, "ROLE.SYSTEM_PROTECTED");
+    assert_error(&system_grant, StatusCode::CONFLICT, "ROLE.SYSTEM_PROTECTED");
     let system_revoke = request(
         &harness.router,
         Method::DELETE,
@@ -635,7 +635,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &system_revoke,
         StatusCode::CONFLICT,
         "ROLE.SYSTEM_PROTECTED",
@@ -744,7 +744,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&cross_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&cross_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
     let cross_role = request(
         &harness.router,
         Method::PUT,
@@ -757,7 +757,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&cross_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&cross_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
     let in_use = request(
         &harness.router,
@@ -768,7 +768,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&in_use, StatusCode::CONFLICT, "ROLE.IN_USE");
+    assert_error(&in_use, StatusCode::CONFLICT, "ROLE.IN_USE");
 
     let unassign = request(
         &harness.router,
@@ -840,7 +840,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_target,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.ASSIGNMENT_TARGET_INVALID",
@@ -855,7 +855,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &missing_version_delete,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.VALIDATION_FAILED",
@@ -869,7 +869,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &stale_delete,
         StatusCode::PRECONDITION_FAILED,
         "ROLE.VERSION_CONFLICT",
@@ -893,7 +893,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&deleted_get, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&deleted_get, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
     let denied_harness = tenant_member_harness(
         pool.clone(),
@@ -912,7 +912,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &headers(),
     )
     .await;
-    assert_problem(&denied, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
+    assert_error(&denied, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
     let forbidden_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM roles WHERE code = 'forbidden'")
             .fetch_one(&pool)
@@ -982,7 +982,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &invalid_scope,
         StatusCode::UNPROCESSABLE_ENTITY,
         "CATALOG.VALIDATION_FAILED",
@@ -1027,7 +1027,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &forbidden_role,
         StatusCode::BAD_REQUEST,
         "COMMON.BAD_REQUEST",
@@ -1047,7 +1047,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(created.status, StatusCode::OK);
     let created_body = created.json();
     assert!(created_body["data"]["tenant_id"].is_null());
     assert_eq!(created_body["data"]["version"], 1);
@@ -1062,7 +1062,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(&conflict, StatusCode::CONFLICT, "ROLE.CODE_CONFLICT");
+    assert_error(&conflict, StatusCode::CONFLICT, "ROLE.CODE_CONFLICT");
 
     let platform_roles = request(
         &harness.router,
@@ -1109,7 +1109,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &stale,
         StatusCode::PRECONDITION_FAILED,
         "ROLE.VERSION_CONFLICT",
@@ -1124,7 +1124,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_eq!(grant.status, StatusCode::CREATED);
+    assert_eq!(grant.status, StatusCode::OK);
     let permission_id = grant.json()["data"]["id"].as_str().unwrap().to_owned();
     let wrong_scope = request(
         &harness.router,
@@ -1135,7 +1135,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &wrong_scope,
         StatusCode::UNPROCESSABLE_ENTITY,
         "PERMISSION.NOT_ASSIGNABLE",
@@ -1231,7 +1231,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &disabled_user,
         StatusCode::UNPROCESSABLE_ENTITY,
         "ROLE.ASSIGNMENT_TARGET_INVALID",
@@ -1275,7 +1275,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &tenant_headers(),
     )
     .await;
-    assert_eq!(tenant_role.status, StatusCode::CREATED);
+    assert_eq!(tenant_role.status, StatusCode::OK);
     let tenant_role_id = tenant_role.json()["data"]["id"]
         .as_str()
         .unwrap()
@@ -1293,7 +1293,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(&cross_domain_user, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&cross_domain_user, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
     let cross_tenant_roles = request(
         &harness.router,
@@ -1329,7 +1329,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(&missing_tenant, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
+    assert_error(&missing_tenant, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
 
     let mismatch_member = request(
         &harness.router,
@@ -1343,7 +1343,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[("x-tenant-id", tenant_b.as_str())],
     )
     .await;
-    assert_problem(&mismatch_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&mismatch_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
     let mismatch_role = request(
         &harness.router,
@@ -1357,7 +1357,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[("x-tenant-id", tenant_a.as_str())],
     )
     .await;
-    assert_problem(&mismatch_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
+    assert_error(&mismatch_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
     let assigned_cross = request(
         &harness.router,
@@ -1435,7 +1435,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(
+    assert_error(
         &system_delete,
         StatusCode::CONFLICT,
         "ROLE.SYSTEM_PROTECTED",
@@ -1455,7 +1455,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &[],
     )
     .await;
-    assert_problem(&denied, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
+    assert_error(&denied, StatusCode::FORBIDDEN, "AUTH.PERMISSION_DENIED");
     let denied_count: i64 = sqlx::query_scalar("SELECT count(*) FROM roles WHERE code = 'denied'")
         .fetch_one(&pool)
         .await
@@ -1530,7 +1530,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_before_grant,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -1553,7 +1553,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         &headers(),
     )
     .await;
-    assert_eq!(role.status, StatusCode::CREATED);
+    assert_eq!(role.status, StatusCode::OK);
     let role_id = role.json()["data"]["id"].as_str().unwrap().to_owned();
     let grant = request(
         &setup.router,
@@ -1564,7 +1564,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         &headers(),
     )
     .await;
-    assert_eq!(grant.status, StatusCode::CREATED);
+    assert_eq!(grant.status, StatusCode::OK);
     let assign = request(
         &setup.router,
         Method::PUT,
@@ -1619,7 +1619,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         &headers(),
     )
     .await;
-    assert_problem(
+    assert_error(
         &denied_after_revoke,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",

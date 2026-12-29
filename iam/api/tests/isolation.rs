@@ -2,12 +2,12 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use iam_api::{AuditActor, NewMember, NewTenant, NewUser, UserChanges, UserStatus};
-use iam_core::{
+use iam_database::{DbError, PgPool, PgPoolOptions};
+use iam_http::{HttpOptions, PageRequest};
+use iam_http::{
     IdentityEvidence, Principal, RequestId, RoutePolicy, Security, SecurityBackend, SecurityError,
     SnowflakeId, TenantContext,
 };
-use iam_database::{DbError, PgPool, PgPoolOptions};
-use iam_http::{HttpOptions, PageRequest};
 use secrecy::SecretString;
 use serde_json::json;
 use sqlx::{ConnectOptions, Postgres, QueryBuilder, Row};
@@ -109,7 +109,7 @@ async fn table_counts(pool: &PgPool) -> [i64; 6] {
     ]
 }
 
-fn assert_problem(response: &common::TestResponse, status: StatusCode, code: &str) {
+fn assert_error(response: &common::TestResponse, status: StatusCode, code: &str) {
     assert_eq!(response.status, status);
     assert_eq!(response.json()["code"], code);
 }
@@ -122,7 +122,6 @@ impl SecurityBackend for VerifiedFixture {
     async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
         Ok(IdentityEvidence {
             user_id: self.user,
-            session_id: None,
             internal: false,
         })
     }
@@ -186,7 +185,7 @@ async fn list(pool: &PgPool, context: &TenantContext, p: &PageRequest) -> (Vec<i
 }
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
-    let g = std::sync::Arc::new(iam_core::SnowflakeGenerator::new(22).unwrap());
+    let g = std::sync::Arc::new(iam_http::SnowflakeGenerator::new(22).unwrap());
     let a = g.next_id().unwrap();
     let b = g.next_id().unwrap();
     let role_a = g.next_id().unwrap();
@@ -412,7 +411,7 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
             "/cancel",
             iam_http::policy_route(
                 route,
-                std::sync::Arc::new(Security::new(iam_core::DenyAll)),
+                std::sync::Arc::new(Security::new(iam_http::DenyAll)),
                 RoutePolicy::Public,
                 "",
             ),
@@ -610,7 +609,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
             &headers,
         )
         .await;
-        assert_problem(&response, StatusCode::FORBIDDEN, "TENANT.ACCESS_DENIED");
+        assert_error(&response, StatusCode::FORBIDDEN, "TENANT.ACCESS_DENIED");
         let sql = capture.take();
         assert!(
             sql.contains("FROM users"),
@@ -677,7 +676,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         &[("x-tenant-id", &tenant_header)],
     )
     .await;
-    assert_problem(
+    assert_error(
         &create_response,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",
@@ -710,7 +709,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         &[("x-tenant-id", &tenant_header)],
     )
     .await;
-    assert_problem(
+    assert_error(
         &list_response,
         StatusCode::FORBIDDEN,
         "AUTH.PERMISSION_DENIED",

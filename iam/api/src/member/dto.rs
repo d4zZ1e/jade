@@ -3,8 +3,8 @@ use super::{
     error::MemberError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::{RequestId, SnowflakeId};
-use iam_http::{PageRequest, Pagination, PatchField};
+use iam_http::SnowflakeId;
+use iam_http::{PageRequest, PatchField};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -119,13 +119,6 @@ impl From<Member> for MemberResponse {
             updated_at: member.updated_at,
         }
     }
-}
-
-#[derive(Serialize)]
-pub(super) struct MemberListResponse {
-    pub data: Vec<MemberResponse>,
-    pub pagination: Pagination,
-    pub request_id: RequestId,
 }
 
 #[cfg(test)]

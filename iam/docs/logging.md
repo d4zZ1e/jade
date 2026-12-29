@@ -9,3 +9,7 @@ tracing-subscriber 输出 stdout，生产 JSON、开发可读格式，EnvFilter 
 异步调用使用 Instrument future/span，禁止跨 await 保留 entered guard。panic hook 仅记录固定事件和代码位置，不打印 payload/backtrace。审计不依赖运行日志过滤级别，见 audit.md。
 
 JSON 与开发可读格式共享相同字段白名单；第三方依赖事件只保留可信请求 span，替换其原始字段/消息为 dependency.event，防止数据库 NOTICE 或 IO 消息泄露参数。所有记录补齐 event/message 与服务环境版本元信息。
+
+每个错误响应记录一条 `http.error`：包含 request_id、status_code、error_code 和简短 error_message，4xx 为 WARN，5xx 为 ERROR。校验失败附加 validation_errors JSON 字符串，其中保留每个字段的 field/code/message，绝不包含输入值。
+
+失败边界另记录 `http.error.detail`，以同一请求 span 的 request_id 关联摘要；字段为静态 stage、error_kind、source_chain JSON 字符串，以及可用的 sql_state 和 constraint。日志只提取数据库错误类型、SQLSTATE 和约束标识，不打印数据库消息、SQL 参数、连接串或原始错误 Debug。Panic 和超时只记录受控类别。上述字段均纳入日志白名单。

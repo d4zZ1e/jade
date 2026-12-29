@@ -3,8 +3,8 @@ use super::{
     error::MemberError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
@@ -36,10 +36,18 @@ impl MemberRow {
     fn into_domain(self) -> Result<Member, RepositoryError> {
         let status = MemberStatus::parse(&self.status).ok_or(RepositoryError::Database)?;
         Ok(Member {
-            id: SnowflakeId::try_from(self.id).map_err(|_| RepositoryError::Database)?,
-            tenant_id: SnowflakeId::try_from(self.tenant_id)
-                .map_err(|_| RepositoryError::Database)?,
-            user_id: SnowflakeId::try_from(self.user_id).map_err(|_| RepositoryError::Database)?,
+            id: SnowflakeId::try_from(self.id).map_err(|_| {
+                crate::error::internal("member.repository.convert");
+                RepositoryError::Database
+            })?,
+            tenant_id: SnowflakeId::try_from(self.tenant_id).map_err(|_| {
+                crate::error::internal("member.repository.convert");
+                RepositoryError::Database
+            })?,
+            user_id: SnowflakeId::try_from(self.user_id).map_err(|_| {
+                crate::error::internal("member.repository.convert");
+                RepositoryError::Database
+            })?,
             status,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -61,7 +69,10 @@ pub(super) async fn find_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|_| RepositoryError::Database)?;
+    .map_err(|error| {
+        crate::error::sql_error("member.repository", error);
+        RepositoryError::Database
+    })?;
     row.map(MemberRow::into_domain).transpose()
 }
 
@@ -79,7 +90,10 @@ pub(super) async fn lock_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|_| RepositoryError::Database)?;
+    .map_err(|error| {
+        crate::error::sql_error("member.repository", error);
+        RepositoryError::Database
+    })?;
     row.map(MemberRow::into_domain).transpose()
 }
 
@@ -96,9 +110,17 @@ pub(super) async fn find_active_by_user(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|_| RepositoryError::Database)?;
-    id.map(|id| SnowflakeId::try_from(id).map_err(|_| RepositoryError::Database))
-        .transpose()
+    .map_err(|error| {
+        crate::error::sql_error("member.repository", error);
+        RepositoryError::Database
+    })?;
+    id.map(|id| {
+        SnowflakeId::try_from(id).map_err(|_| {
+            crate::error::internal("member.repository.convert");
+            RepositoryError::Database
+        })
+    })
+    .transpose()
 }
 
 pub(super) async fn insert(
@@ -163,8 +185,14 @@ pub(super) async fn count(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|_| RepositoryError::Database)?;
-    u64::try_from(count).map_err(|_| RepositoryError::Database)
+        .map_err(|error| {
+            crate::error::sql_error("member.repository", error);
+            RepositoryError::Database
+        })?;
+    u64::try_from(count).map_err(|_| {
+        crate::error::internal("member.repository.convert");
+        RepositoryError::Database
+    })
 }
 
 pub(super) async fn page(
@@ -193,7 +221,10 @@ pub(super) async fn page(
         .build_query_as::<MemberRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|_| RepositoryError::Database)?;
+        .map_err(|error| {
+            crate::error::sql_error("member.repository", error);
+            RepositoryError::Database
+        })?;
     rows.into_iter().map(MemberRow::into_domain).collect()
 }
 
@@ -209,6 +240,7 @@ fn push_scope_and_filter(
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("member.repository.write", error);
     let constraint = match &error {
         sqlx::Error::Database(database) => database.constraint().map(str::to_owned),
         _ => None,

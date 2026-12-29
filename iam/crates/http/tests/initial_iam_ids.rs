@@ -1,4 +1,4 @@
-use iam_core::{EPOCH_MS, RequestId, SnowflakeId};
+use iam_http::{EPOCH_MS, RequestId, SnowflakeId};
 use serde_json::Value;
 use std::collections::HashSet;
 

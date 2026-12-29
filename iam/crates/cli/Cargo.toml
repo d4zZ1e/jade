@@ -18,7 +18,6 @@ iam-config.workspace = true
 iam-database.workspace = true
 iam-observability.workspace = true
 iam-http.workspace = true
-iam-core.workspace = true
 secrecy.workspace = true
 
 [[bin]]

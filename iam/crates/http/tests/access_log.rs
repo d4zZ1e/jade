@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode},
     routing::get,
 };
-use iam_core::{DenyAll, RoutePolicy, Security};
+use iam_http::{DenyAll, RoutePolicy, Security};
 use iam_http::{HttpOptions, policy_route, protect};
 use serde_json::Value;
 use std::{
@@ -112,4 +112,65 @@ async fn records_one_final_template_event_without_query() {
         .collect();
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0]["fields"]["status_code"], 504);
+    assert_eq!(errors[0]["fields"]["error_code"], "COMMON.TIMEOUT");
+    assert_eq!(errors[0]["fields"]["error_message"], "request timed out");
+    assert_eq!(errors[0]["fields"]["request_id"], request_id);
+
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/validate",
+            policy_route(
+                get(|| async {
+                    iam_http::AppError::Validation(vec![iam_http::FieldError {
+                        field: "password".into(),
+                        code: "INVALID_LENGTH".into(),
+                        message: "Password must be 12-128 UTF-8 bytes".into(),
+                    }])
+                }),
+                Arc::new(Security::new(DenyAll)),
+                RoutePolicy::Public,
+                "",
+            ),
+        ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/validate?password=SECRET_PASSWORD_SENTINEL")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let request_id = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body.as_object().unwrap().len(), 4);
+    assert!(body.get("errors").is_none());
+    let logs = capture.contents();
+    assert!(!logs.contains("SECRET_PASSWORD_SENTINEL"));
+    let event = logs
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| {
+            event["fields"]["event"] == "http.error" && event["fields"]["request_id"] == request_id
+        })
+        .unwrap();
+    assert_eq!(event["level"], "WARN");
+    let validation: Value =
+        serde_json::from_str(event["fields"]["validation_errors"].as_str().unwrap()).unwrap();
+    assert_eq!(validation[0]["field"], "password");
+    assert_eq!(validation[0]["code"], "INVALID_LENGTH");
+    assert_eq!(
+        validation[0]["message"],
+        "Password must be 12-128 UTF-8 bytes"
+    );
 }

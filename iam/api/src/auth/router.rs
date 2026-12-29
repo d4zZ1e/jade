@@ -1,8 +1,8 @@
 use super::handler;
 use crate::AppState;
 use axum::routing::post;
-use iam_core::{RoutePolicy, Security, SecurityBackend};
 use iam_http::{PolicyRouter, policy_route};
+use iam_http::{RoutePolicy, Security, SecurityBackend};
 use std::sync::Arc;
 
 pub(crate) fn routes<B: SecurityBackend>(

@@ -1,8 +1,8 @@
 use super::handler;
 use crate::AppState;
 use axum::routing::{get, patch, post};
-use iam_core::{RoutePolicy, Security, SecurityBackend};
 use iam_http::{PolicyRouter, policy_route};
+use iam_http::{RoutePolicy, Security, SecurityBackend};
 use std::sync::Arc;
 
 pub(super) const TENANTS_READ_PERMISSION: &str = "platform:tenant:read";

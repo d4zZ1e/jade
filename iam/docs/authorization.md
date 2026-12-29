@@ -135,13 +135,13 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 | PUT | `/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}` | `platform:role:assign` |
 | DELETE | `/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}` | `platform:role:assign` |
 
-既有用户、凭据、租户与平台成员路由的权限码已统一替换为 `platform:user:*`、`platform:credential:*`、`platform:tenant:*`、`platform:member:*`，不保留点分别名或宽松回退。所有角色/分配写接口的 DTO 使用 `deny_unknown_fields`，拒绝未知字段与客户端 `tenant_id`；创建角色与 grant 返回 201 与 `Location`，DELETE/revoke/assign/unassign 成功返回 204 空 body。
+既有用户、凭据、租户与平台成员路由的权限码已统一替换为 `platform:user:*`、`platform:credential:*`、`platform:tenant:*`、`platform:member:*`，不保留点分别名或宽松回退。所有角色/分配写接口的 DTO 使用 `deny_unknown_fields`，拒绝未知字段与客户端 `tenant_id`；创建角色与 grant 返回 200 与 `Location`，DELETE/revoke/assign/unassign 成功返回 200 统一成功信封（data 为 null）。
 
 ## 错误码与事务审计
 
-统一使用 Problem Details 与稳定 code：
+统一使用 统一错误信封 与稳定 code：
 
-| HTTP | Problem.code | 语义 |
+| HTTP | ErrorEnvelope.code | 语义 |
 |---|---|---|
 | 403 | `AUTH.PERMISSION_DENIED` | 缺少路由所需权限、域/scope 不匹配、平台资格缺失或归属拒绝 |
 | 403 | `TENANT.ACCESS_DENIED` | 全局 User/Tenant 非 active、成员缺失/disabled/removed 或成员门禁失败 |

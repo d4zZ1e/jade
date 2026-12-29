@@ -1,5 +1,6 @@
-use crate::{RequestId, SnowflakeId};
-use std::{future::Future, net::IpAddr, time::Instant};
+use super::identity::{Identity, IdentityEvidence, Principal, PrincipalScope, TenantContext};
+use crate::id::SnowflakeId;
+use std::future::Future;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoutePolicy {
@@ -17,83 +18,6 @@ pub enum SecurityError {
     Forbidden,
     #[error("tenant access denied")]
     TenantDenied,
-}
-/// Untrusted evidence returned only by a startup-registered verification backend.
-pub struct IdentityEvidence {
-    pub user_id: SnowflakeId,
-    pub session_id: Option<SnowflakeId>,
-    pub internal: bool,
-}
-#[derive(Clone, Debug)]
-pub struct Identity {
-    user_id: SnowflakeId,
-    session_id: Option<SnowflakeId>,
-    internal: bool,
-}
-impl Identity {
-    pub fn user_id(&self) -> SnowflakeId {
-        self.user_id
-    }
-    pub fn session_id(&self) -> Option<SnowflakeId> {
-        self.session_id
-    }
-}
-/// Constructed only after identity and membership verification.
-/// ```compile_fail
-/// let _: iam_core::TenantContext = serde_json::from_str("{}").unwrap();
-/// ```
-/// ```compile_fail
-/// use iam_core::{TenantContext, SnowflakeId};
-/// let context = TenantContext { tenant_id: "1".parse::<SnowflakeId>().unwrap() };
-/// ```
-#[derive(Clone, Debug)]
-pub struct TenantContext {
-    tenant_id: SnowflakeId,
-    member_id: SnowflakeId,
-    identity: Identity,
-}
-impl TenantContext {
-    pub fn tenant_id(&self) -> SnowflakeId {
-        self.tenant_id
-    }
-    pub fn member_id(&self) -> SnowflakeId {
-        self.member_id
-    }
-    pub fn identity(&self) -> &Identity {
-        &self.identity
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrincipalScope {
-    Authenticated,
-    Platform,
-    Tenant,
-    Internal,
-}
-#[derive(Clone, Debug)]
-pub struct Principal {
-    identity: Identity,
-    scope: PrincipalScope,
-    tenant: Option<TenantContext>,
-}
-impl Principal {
-    pub fn identity(&self) -> &Identity {
-        &self.identity
-    }
-    pub fn scope(&self) -> PrincipalScope {
-        self.scope
-    }
-    pub fn tenant(&self) -> Option<&TenantContext> {
-        self.tenant.as_ref()
-    }
-}
-#[derive(Clone)]
-pub struct RequestContext {
-    pub request_id: RequestId,
-    pub trace_id: Option<String>,
-    pub principal: Option<Principal>,
-    pub client_ip: IpAddr,
-    pub started_at: Instant,
 }
 /// Backend installation belongs to the trusted startup composition boundary.
 /// Ordinary handlers receive verified contexts, never backend registration rights.
@@ -132,7 +56,6 @@ impl<B: SecurityBackend> Security<B> {
         let evidence = self.backend.authenticate(bearer).await?;
         Ok(Identity {
             user_id: evidence.user_id,
-            session_id: evidence.session_id,
             internal: evidence.internal,
         })
     }
@@ -263,7 +186,6 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
-                session_id: None,
                 internal: false,
             })
         }
@@ -361,7 +283,6 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
-                session_id: None,
                 internal: false,
             })
         }

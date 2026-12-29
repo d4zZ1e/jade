@@ -1,7 +1,7 @@
 use crate::{auth::JwtSecurityBackend, state::AppState};
 use axum::Router;
-use iam_core::{Security, SecurityBackend};
 use iam_http::{AppError, HttpOptions, PolicyRouter};
+use iam_http::{Security, SecurityBackend};
 use std::sync::Arc;
 
 pub fn build_router(state: AppState, options: HttpOptions) -> Result<Router, AppError> {
@@ -36,7 +36,7 @@ pub fn build_router_with_security<B: SecurityBackend>(
 #[cfg(test)]
 mod tests {
     use crate::resource::{PERMISSION_DEFINITIONS, ResourceScope, validate_permission_code};
-    use iam_core::RoutePolicy;
+    use iam_http::RoutePolicy;
     use std::collections::BTreeMap;
 
     #[test]

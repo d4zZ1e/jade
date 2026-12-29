@@ -3,8 +3,8 @@ use super::{
     error::UserError,
 };
 use chrono::{DateTime, Utc};
-use iam_core::SnowflakeId;
 use iam_database::{DbError, PgConnection, map_known_constraints};
+use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
@@ -65,7 +65,9 @@ pub(super) async fn find_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("user.repository", error).into())
+    })?;
     row.map(UserRow::into_domain).transpose()
 }
 
@@ -81,7 +83,9 @@ pub(super) async fn find_by_username(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("user.repository", error).into())
+    })?;
     row.map(UserRow::into_domain).transpose()
 }
 
@@ -97,7 +101,9 @@ pub(super) async fn lock_by_id(
     )
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| RepositoryError::Db(error.into()))?;
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("user.repository", error).into())
+    })?;
     row.map(UserRow::into_domain).transpose()
 }
 
@@ -165,7 +171,9 @@ pub(super) async fn count(
         .build_query_scalar()
         .fetch_one(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("user.repository", error).into())
+        })?;
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
@@ -194,7 +202,9 @@ pub(super) async fn page(
         .build_query_as::<UserRow>()
         .fetch_all(&mut *connection)
         .await
-        .map_err(|error| RepositoryError::Db(error.into()))?;
+        .map_err(|error| {
+            RepositoryError::Db(crate::error::sql_error("user.repository", error).into())
+        })?;
     rows.into_iter().map(UserRow::into_domain).collect()
 }
 
@@ -205,6 +215,7 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, filter: UserFilter) {
 }
 
 fn map_write_error(error: sqlx::Error) -> RepositoryError {
+    let error = crate::error::sql_error("user.repository.write", error);
     let constraint = match &error {
         sqlx::Error::Database(database) => database.constraint().map(str::to_owned),
         _ => None,

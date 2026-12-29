@@ -200,7 +200,7 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         http::{Method, Request, StatusCode},
     };
     use iam_api::{AppState, Services};
-    use iam_core::SnowflakeGenerator;
+    use iam_http::SnowflakeGenerator;
     use secrecy::SecretString;
     use serde_json::{Value, json};
     use std::sync::Arc;
@@ -309,7 +309,7 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(status, StatusCode::OK);
     let member = member["data"]["id"].as_str().unwrap();
     assert_eq!(
         call(
@@ -335,7 +335,7 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         )
         .await
         .0,
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
     assert_eq!(
         call(
