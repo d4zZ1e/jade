@@ -15,6 +15,17 @@ fn object_keys(value: &Value) -> Vec<&str> {
     keys
 }
 
+fn references(operation: &Value, name: &str) -> bool {
+    operation["parameters"].as_array().is_some_and(|items| {
+        items.iter().any(|item| {
+            item.get("$ref")
+                == Some(&serde_json::json!(format!(
+                    "#/components/parameters/{name}"
+                )))
+        })
+    })
+}
+
 #[test]
 fn openapi_matches_registered_routes_and_policies() {
     let doc = openapi();
@@ -586,11 +597,15 @@ fn openapi_authentication_contract_is_public_and_write_only() {
     let login_request = &schemas["LoginRequest"];
     assert_eq!(
         object_keys(&login_request["properties"]),
-        vec!["password", "username"]
+        vec!["password", "tenant_id", "username"]
     );
     assert_eq!(
         login_request["required"],
         serde_json::json!(["username", "password"])
+    );
+    assert_eq!(
+        login_request["properties"]["tenant_id"]["$ref"],
+        "#/components/schemas/SnowflakeId"
     );
     assert_eq!(login_request["additionalProperties"], false);
     assert_eq!(login_request["properties"]["password"]["writeOnly"], true);
@@ -793,22 +808,16 @@ fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
         let item = doc["paths"][path].as_object().unwrap();
         for operation in item.values() {
             assert_eq!(operation["x-route-policy"], "Tenant");
-            let parameters = operation["parameters"].as_array().unwrap();
-            assert!(parameters.iter().any(|parameter| {
-                parameter.get("$ref")
-                    == Some(&serde_json::json!(
-                        "#/components/parameters/TenantSelectionHeader"
-                    ))
-            }));
+            assert!(
+                !references(operation, "TenantSelectionHeader"),
+                "{path} must not accept a client tenant scope header"
+            );
         }
     }
-    assert_eq!(
-        doc["components"]["parameters"]["TenantSelectionHeader"]["name"],
-        "X-Tenant-ID"
-    );
-    assert_eq!(
-        doc["components"]["parameters"]["TenantSelectionHeader"]["in"],
-        "header"
+    assert!(
+        doc["components"]["parameters"]
+            .get("TenantSelectionHeader")
+            .is_none()
     );
 }
 
@@ -1029,17 +1038,6 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
     assert_eq!(parameters["VersionQuery"]["required"], true);
     assert_eq!(parameters["VersionQuery"]["schema"]["minimum"], 1);
 
-    let references = |operation: &Value, name: &str| {
-        operation["parameters"].as_array().is_some_and(|items| {
-            items.iter().any(|item| {
-                item.get("$ref")
-                    == Some(&serde_json::json!(format!(
-                        "#/components/parameters/{name}"
-                    )))
-            })
-        })
-    };
-
     let tenant_paths = [
         "/api/v1/tenant/permissions",
         "/api/v1/tenant/roles",
@@ -1053,8 +1051,8 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
         for (method, operation) in doc["paths"][path].as_object().unwrap() {
             assert_eq!(operation["x-route-policy"], "Tenant", "{method} {path}");
             assert!(
-                references(operation, "TenantSelectionHeader"),
-                "{method} {path} must require X-Tenant-ID"
+                !references(operation, "TenantSelectionHeader"),
+                "{method} {path} must not accept a client tenant scope header"
             );
         }
     }
@@ -1073,7 +1071,7 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
             );
             assert!(
                 !references(operation, "TenantSelectionHeader"),
-                "{method} {path} must ignore X-Tenant-ID"
+                "{method} {path} must not depend on the token tenant scope"
             );
         }
     }
@@ -1147,8 +1145,9 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
     let info = doc["info"]["description"].as_str().unwrap();
     let ordered = [
         "验证固定 HS256 Access Token",
+        "提取令牌中的 user_id 与可选 tenant_id",
         "从数据库确认全局 User 为 active",
-        "仅 Tenant 策略解析 X-Tenant-ID",
+        "仅 Tenant 策略要求令牌携带租户作用域",
         "校验目标 Tenant 为 active 且存在唯一 active 成员",
         "构造可信 TenantContext",
         "主体限流",
@@ -1164,32 +1163,35 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         last = index;
     }
     for phrase in [
-        "非 Tenant 策略忽略 X-Tenant-ID",
-        "优先于非法 Header 的 400",
+        "租户作用域只来自 Access Token 声明",
+        "登录时显式提供 tenant_id 才签发带作用域的令牌",
+        "未提供即签发无作用域令牌",
+        "Platform 策略不依赖令牌的租户作用域",
+        "缺少租户作用域且路由为 Tenant 策略时 401 AUTH.AUTHENTICATION_REQUIRED",
         "任一前置门禁失败均不构造 TenantContext",
         "授权通过前不执行 Handler 或租户业务 SQL",
         "casbin-rs",
         "缺少显式 allow、未注册/停用权限或跨域权限均拒绝",
         "平台资格与平台权限不自动产生租户域授权",
+        "X-Tenant-ID 已被移除并被忽略",
     ] {
         assert!(info.contains(phrase), "info.description missing: {phrase}");
     }
 
-    let header = doc["components"]["parameters"]["TenantSelectionHeader"]["description"]
-        .as_str()
-        .unwrap();
+    let login =
+        doc["components"]["schemas"]["LoginRequest"]["properties"]["tenant_id"]["description"]
+            .as_str()
+            .unwrap();
     for phrase in [
-        "仅用于 Tenant 策略",
-        "Access Token 与全局 User 状态校验通过后才解析",
+        "可选登录租户",
+        "唯一 active 成员关系",
         "400 COMMON.BAD_REQUEST",
-        "403 TENANT.ACCESS_DENIED",
-        "全局 User 不存在或 disabled 时先返回 403 TENANT.ACCESS_DENIED，不因非法 Header 返回 400",
-        "Platform、Authenticated 与 Internal 策略忽略该 Header",
-        "不能覆盖已验证 TenantContext 中的作用域",
+        "401 AUTH.INVALID_CREDENTIALS",
+        "不提供时签发不含租户作用域的令牌",
     ] {
         assert!(
-            header.contains(phrase),
-            "X-Tenant-ID description missing: {phrase}"
+            login.contains(phrase),
+            "LoginRequest tenant_id missing: {phrase}"
         );
     }
 
@@ -1197,10 +1199,12 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         .as_str()
         .unwrap();
     for phrase in [
-        "验签成功只得到候选用户 ID",
+        "验签成功只得到候选用户 ID 与可选租户作用域",
         "全局 User 存在且为 active",
-        "Tenant 策略在 User 校验通过后解析 X-Tenant-ID",
-        "Platform、Authenticated、Internal 不解析该 Header",
+        "Tenant 策略要求令牌携带租户作用域",
+        "401 AUTH.AUTHENTICATION_REQUIRED",
+        "Platform 策略不依赖令牌的租户作用域",
+        "不构造 TenantContext",
         "授权通过前不执行 Handler 或业务 SQL",
         "由 casbin-rs 对 active 角色与 active 权限的显式并集求值",
         "缺少显式 allow、未注册/停用或跨域权限一律拒绝",
@@ -1232,9 +1236,8 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         .as_str()
         .unwrap();
     for phrase in [
-        "X-Tenant-ID",
-        "有效 Token 且全局 User 为 active 的 Tenant 策略请求中返回 400",
-        "非 Tenant 策略忽略该 Header",
+        "请求 JSON、路径或字段不符合可写 schema/格式",
+        "登录请求的 tenant_id 格式非法同样返回 400 COMMON.BAD_REQUEST",
     ] {
         assert!(
             bad_request.contains(phrase),

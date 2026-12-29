@@ -44,6 +44,7 @@ struct OwnerOnlyFixture {
 
 struct FixtureBackend {
     user_id: SnowflakeId,
+    tenant_id: Option<SnowflakeId>,
     member_id: SnowflakeId,
     platform: bool,
 }
@@ -55,6 +56,7 @@ impl SecurityBackend for FixtureBackend {
         }
         Ok(IdentityEvidence {
             user_id: self.user_id,
+            tenant_id: self.tenant_id,
             internal: false,
         })
     }
@@ -95,10 +97,11 @@ async fn tenant_principal(
 ) -> Principal {
     Security::new(FixtureBackend {
         user_id,
+        tenant_id: Some(tenant_id),
         member_id,
         platform: false,
     })
-    .establish(RoutePolicy::Tenant, Some("fixture"), Some(tenant_id))
+    .establish(RoutePolicy::Tenant, Some("fixture"))
     .await
     .unwrap()
     .unwrap()
@@ -107,10 +110,11 @@ async fn tenant_principal(
 async fn platform_principal(user_id: SnowflakeId) -> Principal {
     Security::new(FixtureBackend {
         user_id,
+        tenant_id: None,
         member_id: user_id,
         platform: true,
     })
-    .establish(RoutePolicy::Platform, Some("fixture"), None)
+    .establish(RoutePolicy::Platform, Some("fixture"))
     .await
     .unwrap()
     .unwrap()

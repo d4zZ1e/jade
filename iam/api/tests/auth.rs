@@ -104,6 +104,30 @@ async fn login_request(
     .await
 }
 
+async fn login_request_with_tenant(
+    router: &Router,
+    username: &str,
+    credential: &str,
+    tenant_id: Option<&str>,
+) -> TestResponse {
+    let mut body = json!({
+        "username": username,
+        "password": credential,
+    });
+    if let Some(tenant_id) = tenant_id {
+        body["tenant_id"] = json!(tenant_id);
+    }
+    request(
+        router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(body),
+        &[],
+    )
+    .await
+}
+
 async fn refresh_request(
     router: &Router,
     refresh_token: &str,
@@ -130,11 +154,28 @@ async fn login_tokens(router: &Router, username: &str, credential: &str) -> (Str
     )
 }
 
+async fn login_tokens_with_tenant(
+    router: &Router,
+    username: &str,
+    credential: &str,
+    tenant_id: Option<&str>,
+) -> (String, String) {
+    let response = login_request_with_tenant(router, username, credential, tenant_id).await;
+    assert_eq!(response.status, StatusCode::OK);
+    let body = response.json();
+    (
+        body["data"]["access_token"].as_str().unwrap().to_owned(),
+        body["data"]["refresh_token"].as_str().unwrap().to_owned(),
+    )
+}
+
 #[derive(Debug, Deserialize)]
 struct JwtClaims {
     iss: String,
     aud: String,
     sub: String,
+    #[serde(default)]
+    tenant_id: Option<String>,
     jti: String,
     iat: u64,
     exp: u64,
@@ -695,8 +736,8 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
     .await;
     assert_error(
         &malformed_header,
-        StatusCode::BAD_REQUEST,
-        "COMMON.BAD_REQUEST",
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
     );
 
     let platform_with_header = request(
@@ -763,6 +804,121 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
             .await
             .unwrap();
     assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: PgPool) {
+    let ids = common::ids();
+    let state = common::state(pool, ids.clone());
+    let user = create_user(&state, &ids, "scoped.http.user", Some(LOGIN_SECRET)).await;
+    let tenant = state
+        .services
+        .tenant
+        .create(
+            iam_api::NewTenant {
+                code: "scoped-http".into(),
+                name: "Scoped HTTP".into(),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .member
+        .add_for_platform(
+            tenant.id,
+            iam_api::NewMember { user_id: user.id },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+
+    let unscoped = login_tokens(&router, "scoped.http.user", LOGIN_SECRET).await;
+    let unscoped_claims = decode_token(&unscoped.0, "iam-api", common::TEST_JWT_SECRET);
+    assert!(unscoped_claims.tenant_id.is_none());
+    let unscoped_request = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&unscoped.0),
+        None,
+        &[],
+    )
+    .await;
+    assert_error(
+        &unscoped_request,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
+    );
+
+    let scoped = login_tokens_with_tenant(
+        &router,
+        "scoped.http.user",
+        LOGIN_SECRET,
+        Some(&tenant.id.to_string()),
+    )
+    .await;
+    let scoped_claims = decode_token(&scoped.0, "iam-api", common::TEST_JWT_SECRET);
+    assert_eq!(
+        scoped_claims.tenant_id.as_deref(),
+        Some(tenant.id.to_string().as_str())
+    );
+    let refresh_claims = decode_token(&scoped.1, "iam-refresh", common::TEST_JWT_SECRET);
+    assert_eq!(
+        refresh_claims.tenant_id.as_deref(),
+        Some(tenant.id.to_string().as_str())
+    );
+
+    let refreshed = refresh_request(&router, &scoped.1, &[]).await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    let refreshed_access = refreshed.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let refreshed_claims = decode_token(&refreshed_access, "iam-api", common::TEST_JWT_SECRET);
+    assert_eq!(
+        refreshed_claims.tenant_id.as_deref(),
+        Some(tenant.id.to_string().as_str())
+    );
+
+    let tenant_route = request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&scoped.0),
+        None,
+        &[("x-tenant-id", "not-an-id")],
+    )
+    .await;
+    assert_error(
+        &tenant_route,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+
+    let unavailable_tenant = login_request_with_tenant(
+        &router,
+        "scoped.http.user",
+        LOGIN_SECRET,
+        Some(&ids.next_id().unwrap().to_string()),
+    )
+    .await;
+    assert_error(
+        &unavailable_tenant,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.INVALID_CREDENTIALS",
+    );
+
+    let malformed_tenant =
+        login_request_with_tenant(&router, "scoped.http.user", LOGIN_SECRET, Some("not-an-id"))
+            .await;
+    assert_error(
+        &malformed_tenant,
+        StatusCode::BAD_REQUEST,
+        "COMMON.BAD_REQUEST",
+    );
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]

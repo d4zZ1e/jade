@@ -36,12 +36,13 @@ impl SecurityBackend for JwtSecurityBackend {
         let token = bearer
             .filter(|token| !token.is_empty() && token.len() <= 4096)
             .ok_or(SecurityError::Unauthorized)?;
-        let user_id = self
+        let (user_id, tenant_id) = self
             .auth
             .verify_access_token(token)
             .map_err(|_| SecurityError::Unauthorized)?;
         Ok(IdentityEvidence {
             user_id,
+            tenant_id,
             internal: false,
         })
     }
@@ -137,13 +138,14 @@ mod tests {
     async fn authenticates_only_access_tokens_as_ordinary_users() {
         let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
         let user_id: SnowflakeId = "9007199254740993".parse().unwrap();
-        let pair = codec.issue_pair(user_id).unwrap();
+        let pair = codec.issue_pair(user_id, None).unwrap();
         let access = pair.access_secret().expose_secret();
         let refresh = pair.refresh_secret().expose_secret();
         let security = Security::new(backend());
 
         let identity = security.authenticate(Some(access)).await.unwrap();
         assert_eq!(identity.user_id(), user_id);
+        assert_eq!(identity.tenant_id(), None);
 
         assert!(matches!(
             security.authenticate(None).await,
@@ -155,12 +157,27 @@ mod tests {
         ));
         assert!(matches!(
             security
-                .verify(RoutePolicy::Authenticated, Some("forged"), None, "")
+                .verify(RoutePolicy::Authenticated, Some("forged"), "")
                 .await,
             Err(SecurityError::Unauthorized)
         ));
     }
 
+    #[tokio::test]
+    async fn authenticates_the_tenant_scope_carried_by_the_token() {
+        let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
+        let user_id: SnowflakeId = "9007199254740993".parse().unwrap();
+        let tenant_id: SnowflakeId = "9007199254740994".parse().unwrap();
+        let access = codec.issue_access(user_id, Some(tenant_id)).unwrap();
+        let security = Security::new(backend());
+
+        let identity = security
+            .authenticate(Some(access.expose_secret()))
+            .await
+            .unwrap();
+        assert_eq!(identity.user_id(), user_id);
+        assert_eq!(identity.tenant_id(), Some(tenant_id));
+    }
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
     async fn invalid_authentication_precedes_limit_and_authorization(pool: PgPool) {
         #[derive(Clone)]
@@ -222,7 +239,7 @@ mod tests {
             .unwrap();
         let backend = backend_for(&services);
         let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
-        let access = codec.issue_access(user.id).unwrap();
+        let access = codec.issue_access(user.id, None).unwrap();
         let authorize_calls = Arc::new(AtomicUsize::new(0));
         let security = Arc::new(Security::new(Counting {
             inner: backend,
@@ -327,10 +344,12 @@ mod tests {
         let backend = backend_for(&services);
         let security = Security::new(backend.clone());
         let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
-        let pair = codec.issue_pair(user.id).unwrap();
+        let pair = codec.issue_pair(user.id, Some(tenant.id)).unwrap();
         let access = pair.access_secret().expose_secret();
         let missing_user_id = ids.next_id().unwrap();
-        let missing_access = codec.issue_access(missing_user_id).unwrap();
+        let missing_access = codec
+            .issue_access(missing_user_id, Some(tenant.id))
+            .unwrap();
 
         assert!(backend.validate_user(user.id).await.is_ok());
         assert!(matches!(
@@ -341,25 +360,20 @@ mod tests {
             security
                 .establish(
                     RoutePolicy::Authenticated,
-                    Some(missing_access.expose_secret()),
-                    None,
+                    Some(missing_access.expose_secret())
                 )
                 .await,
             Err(SecurityError::Forbidden)
         ));
         assert!(matches!(
             security
-                .establish(
-                    RoutePolicy::Tenant,
-                    Some(missing_access.expose_secret()),
-                    Some(tenant.id),
-                )
+                .establish(RoutePolicy::Tenant, Some(missing_access.expose_secret()))
                 .await,
             Err(SecurityError::TenantDenied)
         ));
 
         let principal = security
-            .establish(RoutePolicy::Tenant, Some(access), Some(tenant.id))
+            .establish(RoutePolicy::Tenant, Some(access))
             .await
             .unwrap()
             .unwrap();
@@ -368,7 +382,7 @@ mod tests {
         assert_eq!(principal.tenant().unwrap().member_id(), member.id);
         assert_eq!(
             security
-                .verify(RoutePolicy::Authenticated, Some(access), None, "")
+                .verify(RoutePolicy::Authenticated, Some(access), "")
                 .await
                 .unwrap()
                 .unwrap()
@@ -380,8 +394,7 @@ mod tests {
                 .verify(
                     RoutePolicy::Authenticated,
                     Some(access),
-                    None,
-                    "platform:user:read",
+                    "platform:user:read"
                 )
                 .await,
             Err(SecurityError::Forbidden)
@@ -389,18 +402,13 @@ mod tests {
 
         assert!(matches!(
             security
-                .verify(
-                    RoutePolicy::Tenant,
-                    Some(access),
-                    Some(tenant.id),
-                    "iam:member:read",
-                )
+                .verify(RoutePolicy::Tenant, Some(access), "iam:member:read")
                 .await,
             Err(SecurityError::Forbidden)
         ));
         assert!(matches!(
             security
-                .establish(RoutePolicy::Platform, Some(access), None)
+                .establish(RoutePolicy::Platform, Some(access))
                 .await,
             Err(SecurityError::Forbidden)
         ));
@@ -418,9 +426,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            security
-                .establish(RoutePolicy::Tenant, Some(access), Some(tenant.id))
-                .await,
+            security.establish(RoutePolicy::Tenant, Some(access)).await,
             Err(SecurityError::TenantDenied)
         ));
 
@@ -449,9 +455,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            security
-                .establish(RoutePolicy::Tenant, Some(access), Some(tenant.id))
-                .await,
+            security.establish(RoutePolicy::Tenant, Some(access)).await,
             Err(SecurityError::TenantDenied)
         ));
         services
@@ -477,14 +481,12 @@ mod tests {
         ));
         assert!(matches!(
             security
-                .verify(RoutePolicy::Authenticated, Some(access), None, "")
+                .verify(RoutePolicy::Authenticated, Some(access), "")
                 .await,
             Err(SecurityError::Forbidden)
         ));
         assert!(matches!(
-            security
-                .establish(RoutePolicy::Tenant, Some(access), Some(tenant.id))
-                .await,
+            security.establish(RoutePolicy::Tenant, Some(access)).await,
             Err(SecurityError::TenantDenied)
         ));
 
@@ -513,9 +515,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            security
-                .establish(RoutePolicy::Tenant, Some(access), Some(tenant.id))
-                .await,
+            security.establish(RoutePolicy::Tenant, Some(access)).await,
             Err(SecurityError::TenantDenied)
         ));
     }
@@ -537,6 +537,7 @@ mod tests {
                 }
                 Ok(IdentityEvidence {
                     user_id: "9007199254740993".parse().unwrap(),
+                    tenant_id: Some("2".parse().unwrap()),
                     internal: false,
                 })
             }
@@ -602,7 +603,7 @@ mod tests {
         )
         .unwrap();
         let request = |token: Option<&str>| {
-            let mut builder = Request::builder().uri("/tenant").header("x-tenant-id", "2");
+            let mut builder = Request::builder().uri("/tenant");
             if let Some(token) = token {
                 builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
             }
@@ -703,7 +704,7 @@ mod tests {
             .await
             .unwrap();
         let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
-        let access = codec.issue_access(user.id).unwrap();
+        let access = codec.issue_access(user.id, Some(tenant.id)).unwrap();
         let token = access.expose_secret();
         let backend = backend_for(&services);
         let security = Security::new(backend.clone());
@@ -714,12 +715,7 @@ mod tests {
         ));
         assert!(matches!(
             security
-                .verify(
-                    RoutePolicy::Platform,
-                    Some(token),
-                    None,
-                    "platform:user:read"
-                )
+                .verify(RoutePolicy::Platform, Some(token), "platform:user:read")
                 .await,
             Err(SecurityError::Forbidden)
         ));
@@ -752,28 +748,18 @@ mod tests {
             .unwrap();
         assert!(backend.platform_access(user.id).await.is_ok());
         security
-            .verify(
-                RoutePolicy::Platform,
-                Some(token),
-                None,
-                "platform:user:read",
-            )
+            .verify(RoutePolicy::Platform, Some(token), "platform:user:read")
             .await
             .unwrap();
         assert!(matches!(
             security
-                .verify(
-                    RoutePolicy::Platform,
-                    Some(token),
-                    None,
-                    "platform:user:create"
-                )
+                .verify(RoutePolicy::Platform, Some(token), "platform:user:create")
                 .await,
             Err(SecurityError::Forbidden)
         ));
 
         let authenticated = security
-            .verify(RoutePolicy::Authenticated, Some(token), None, "")
+            .verify(RoutePolicy::Authenticated, Some(token), "")
             .await
             .unwrap()
             .unwrap();
@@ -783,7 +769,6 @@ mod tests {
                 .verify(
                     RoutePolicy::Authenticated,
                     Some(token),
-                    None,
                     "platform:user:read"
                 )
                 .await,
@@ -791,12 +776,7 @@ mod tests {
         ));
         assert!(matches!(
             security
-                .verify(
-                    RoutePolicy::Tenant,
-                    Some(token),
-                    Some(tenant.id),
-                    "iam:member:read"
-                )
+                .verify(RoutePolicy::Tenant, Some(token), "iam:member:read")
                 .await,
             Err(SecurityError::TenantDenied)
         ));
@@ -807,7 +787,7 @@ mod tests {
             .await
             .unwrap();
         let principal = security
-            .establish(RoutePolicy::Tenant, Some(token), Some(tenant.id))
+            .establish(RoutePolicy::Tenant, Some(token))
             .await
             .unwrap()
             .unwrap();
@@ -905,17 +885,12 @@ mod tests {
         ));
         assert!(matches!(
             security
-                .verify(
-                    RoutePolicy::Platform,
-                    Some(token),
-                    None,
-                    "platform:user:read"
-                )
+                .verify(RoutePolicy::Platform, Some(token), "platform:user:read")
                 .await,
             Err(SecurityError::Forbidden)
         ));
         security
-            .verify(RoutePolicy::Authenticated, Some(token), None, "")
+            .verify(RoutePolicy::Authenticated, Some(token), "")
             .await
             .unwrap();
         assert!(matches!(
@@ -923,7 +898,6 @@ mod tests {
                 .verify(
                     RoutePolicy::Authenticated,
                     Some(token),
-                    None,
                     "platform:user:read"
                 )
                 .await,
@@ -986,7 +960,7 @@ mod tests {
             .unwrap();
 
         let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
-        let access = codec.issue_access(user.id).unwrap();
+        let access = codec.issue_access(user.id, Some(tenant.id)).unwrap();
         let token = access.expose_secret();
         let security = Arc::new(Security::new(backend_for(&services)));
         let router = protect(
@@ -1040,12 +1014,9 @@ mod tests {
         )
         .unwrap();
         let request = |path: &str| {
-            let mut builder = Request::builder()
+            let builder = Request::builder()
                 .uri(path)
                 .header(header::AUTHORIZATION, format!("Bearer {token}"));
-            if path.starts_with("/tenant") {
-                builder = builder.header("x-tenant-id", tenant.id.get().to_string());
-            }
             builder.body(Body::empty()).unwrap()
         };
 
@@ -1085,7 +1056,7 @@ mod tests {
             .await
             .unwrap();
         let context = security
-            .establish(RoutePolicy::Tenant, Some(token), Some(tenant.id))
+            .establish(RoutePolicy::Tenant, Some(token))
             .await
             .unwrap()
             .unwrap()
@@ -1198,5 +1169,168 @@ mod tests {
             response_problem_code(denied).await,
             "AUTH.PERMISSION_DENIED"
         );
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn platform_admin_without_tenant_scope_passes_platform_routes_and_is_denied_tenant_routes(
+        pool: PgPool,
+    ) {
+        let (services, ids) = test_services(pool);
+        services.catalog.sync().await.unwrap();
+        let actor = AuditActor {
+            request_id: RequestId::now_v7(),
+            actor_id: ids.next_id().unwrap(),
+        };
+        let tenant = services
+            .tenant
+            .create(
+                NewTenant {
+                    code: "security.platform_admin".into(),
+                    name: "Security Platform Admin".into(),
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let admin = services
+            .user
+            .create(
+                NewUser {
+                    username: "security.platform_admin".into(),
+                    email: "security.platform.admin@example.com".into(),
+                    display_name: None,
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let platform_role = services
+            .role
+            .create_platform(
+                NewRole {
+                    code: "security_platform_admin".into(),
+                    name: "Security Platform Admin".into(),
+                    description: None,
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        services
+            .role
+            .grant_permission_for_platform(platform_role.id, "platform:user:read", actor)
+            .await
+            .unwrap();
+        services
+            .role
+            .assign_platform_user_role(admin.id, platform_role.id, actor)
+            .await
+            .unwrap();
+
+        let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
+        let unscoped = codec.issue_access(admin.id, None).unwrap();
+        let unscoped_token = unscoped.expose_secret();
+        let scoped = codec.issue_access(admin.id, Some(tenant.id)).unwrap();
+        let scoped_token = scoped.expose_secret();
+        let backend = backend_for(&services);
+        let security = Arc::new(Security::new(backend.clone()));
+
+        for token in [unscoped_token, scoped_token] {
+            let principal = security
+                .establish(RoutePolicy::Platform, Some(token))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(principal.scope(), PrincipalScope::Platform);
+            assert!(principal.tenant().is_none());
+            security
+                .verify(RoutePolicy::Platform, Some(token), "platform:user:read")
+                .await
+                .unwrap();
+        }
+
+        assert!(matches!(
+            security
+                .establish(RoutePolicy::Tenant, Some(unscoped_token))
+                .await,
+            Err(SecurityError::Unauthorized)
+        ));
+        assert!(matches!(
+            security
+                .establish(RoutePolicy::Tenant, Some(scoped_token))
+                .await,
+            Err(SecurityError::TenantDenied)
+        ));
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn tenant_scope_is_fixed_by_the_token_and_cannot_cross_tenants(pool: PgPool) {
+        let (services, ids) = test_services(pool);
+        services.catalog.sync().await.unwrap();
+        let actor = AuditActor {
+            request_id: RequestId::now_v7(),
+            actor_id: ids.next_id().unwrap(),
+        };
+        let tenant_a = services
+            .tenant
+            .create(
+                NewTenant {
+                    code: "security.scope_a".into(),
+                    name: "Security Scope A".into(),
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let tenant_b = services
+            .tenant
+            .create(
+                NewTenant {
+                    code: "security.scope_b".into(),
+                    name: "Security Scope B".into(),
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let user = services
+            .user
+            .create(
+                NewUser {
+                    username: "security.scope".into(),
+                    email: "security.scope@example.com".into(),
+                    display_name: None,
+                },
+                actor,
+            )
+            .await
+            .unwrap();
+        let member = services
+            .member
+            .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor)
+            .await
+            .unwrap();
+
+        let codec = super::super::token::JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()));
+        let access = codec.issue_access(user.id, Some(tenant_a.id)).unwrap();
+        let token = access.expose_secret();
+        let security = Security::new(backend_for(&services));
+
+        let principal = security
+            .establish(RoutePolicy::Tenant, Some(token))
+            .await
+            .unwrap()
+            .unwrap();
+        let context = principal.tenant().unwrap().clone();
+        assert_eq!(context.tenant_id(), tenant_a.id);
+        assert_eq!(context.member_id(), member.id);
+
+        let other = codec.issue_access(user.id, Some(tenant_b.id)).unwrap();
+        assert!(matches!(
+            security
+                .establish(RoutePolicy::Tenant, Some(other.expose_secret()))
+                .await,
+            Err(SecurityError::TenantDenied)
+        ));
     }
 }

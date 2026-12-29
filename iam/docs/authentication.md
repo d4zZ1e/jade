@@ -4,13 +4,31 @@
 
 ## 登录
 
-`POST /api/v1/auth/login` 是 Public 路由，请求只接受 `username` 和 password 字段：
+`POST /api/v1/auth/login` 是 Public 路由，请求接受 `username`、password 与可选的 `tenant_id`：
 
 ```sh
 curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"alice","password":"<correct-password>"}'
 ```
+
+需要以某个租户身份访问租户内接口时，显式给出 `tenant_id`：
+
+```sh
+curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"<correct-password>","tenant_id":"<tenant-snowflake-id>"}'
+```
+
+租户作用域规则：
+
+- 提供 `tenant_id` 时，服务端必须确认该租户为 `active` 且该用户在该租户下存在唯一 `active` 成员关系，才签发携带该租户作用域的 Access Token 与 Refresh Token；两者携带相同作用域。
+- 未提供 `tenant_id` 时签发不含租户作用域的令牌，不自动选择、查询或绑定任何租户；一个用户拥有多个租户成员关系也不影响登录。
+- 平台管理员无需任何租户成员关系即可登录，登录结果是不含租户作用域的令牌；平台资格在每次访问平台路由时现查 active 平台角色。
+- `tenant_id` 格式非法返回 400 `COMMON.BAD_REQUEST`；租户不存在、已停用或缺少 active 成员关系时返回与账号失败一致的 401 `AUTH.INVALID_CREDENTIALS`，不泄露成员关系状态。
+- 登录请求拒绝未知字段，因此不能提交 `refresh_token` 等多余字段。
+
+租户作用域一旦签发即固定在该令牌上，跨租户访问需以目标租户重新登录换取令牌。
 
 成功返回 200，Token 只出现在响应体中：
 
@@ -40,9 +58,11 @@ curl -i http://127.0.0.1:8080/api/v1/users \
   -H 'Authorization: Bearer <signed-access-jwt>'
 ```
 
-缺少、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，Authentication 阶段返回 401 `AUTH.AUTHENTICATION_REQUIRED`，不查询 User、不解析租户，Handler 不执行。验签成功只得到候选用户 ID，不直接等同于 active 主体：受保护路由随后从数据库确认全局 User 存在且为 `active`；不存在或 disabled 时，`Tenant` 策略返回 403 `TENANT.ACCESS_DENIED`（优先于非法 `X-Tenant-ID` 的 400），`Platform`、`Authenticated` 与 `Internal` 策略返回 403 `AUTH.PERMISSION_DENIED`。User 校验通过后，`Tenant` 策略才解析 `X-Tenant-ID` 并校验 active 租户与唯一 active 成员以建立可信 `TenantContext`；其他策略忽略该 Header。主体限流与授权钩子在可信上下文构造之后执行，授权通过前不执行 Handler 或租户业务 SQL。
+缺少、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，Authentication 阶段返回 401 `AUTH.AUTHENTICATION_REQUIRED`，不查询 User、不解析租户，Handler 不执行。验签成功只得到候选用户 ID 与可选租户作用域，不直接等同于 active 主体：受保护路由随后从数据库确认全局 User 存在且为 `active`；不存在或 disabled 时，`Tenant` 策略返回 403 `TENANT.ACCESS_DENIED`，`Platform`、`Authenticated` 与 `Internal` 策略返回 403 `AUTH.PERMISSION_DENIED`。User 校验通过后，`Tenant` 策略要求令牌携带租户作用域，缺失时在成员查询之前返回 401 `AUTH.AUTHENTICATION_REQUIRED`；作用域存在时再校验 active 租户与唯一 active 成员以建立可信 `TenantContext`。`Platform` 策略不依赖令牌的租户作用域，按 active 平台资格与平台域权限判定且不构造 `TenantContext`；`Authenticated` 与 `Internal` 策略同样不构造 `TenantContext`。主体限流与授权钩子在可信上下文构造之后执行，授权通过前不执行 Handler 或租户业务 SQL。
 
-有效 Access Token 本身不自动授予 Platform、Tenant、Internal 或具名权限；用户和凭据等平台路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域按 active 角色的显式权限并集执行 allow-only 决策，缺少显式 allow、未注册/停用权限或跨域权限均返回 403 `AUTH.PERMISSION_DENIED`，因此仅携带登录 Access Token 访问上述示例仍被拒绝。平台管理员不会自动成为租户成员或获得 `/api/v1/tenant/*` 的租户域权限；完整模型、角色管理与归属约束见 [统一授权体系](authorization.md)。
+`X-Tenant-ID` 请求头已被移除并被忽略：携带该请求头不会改变作用域，也不会因格式非法返回 400。租户作用域只来自 Access Token 声明，客户端请求头、查询参数与请求体中的租户输入一律不参与作用域判定。
+
+有效 Access Token 本身不自动授予 Platform、Tenant、Internal 或具名权限；令牌携带租户作用域同样不授予平台权限；用户和凭据等平台路由要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域按 active 角色的显式权限并集执行 allow-only 决策，缺少显式 allow、未注册/停用权限或跨域权限均返回 403 `AUTH.PERMISSION_DENIED`，因此仅携带登录 Access Token 访问上述示例仍被拒绝。平台管理员不会自动成为租户成员或获得 `/api/v1/tenant/*` 的租户域权限；完整模型、角色管理与归属约束见 [统一授权体系](authorization.md)。
 
 ## 刷新
 

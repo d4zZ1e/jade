@@ -1425,7 +1425,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     );
     let tenant_a_header = tenant_a.id.to_string();
     let tenant_b_header = tenant_b.id.to_string();
-    let trusted_headers = || [("x-tenant-id", tenant_a_header.as_str())];
+    let trusted_headers = || [("x-tenant-id", "not-an-id")];
 
     let missing_header = request(
         &harness.router,
@@ -1436,11 +1436,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[],
     )
     .await;
-    assert_error(
-        &missing_header,
-        StatusCode::FORBIDDEN,
-        "TENANT.ACCESS_DENIED",
-    );
+    assert_eq!(missing_header.status, StatusCode::OK);
     let malformed_header = request(
         &harness.router,
         Method::GET,
@@ -1450,11 +1446,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", "not-an-id")],
     )
     .await;
-    assert_error(
-        &malformed_header,
-        StatusCode::BAD_REQUEST,
-        "COMMON.BAD_REQUEST",
-    );
+    assert_eq!(malformed_header.status, StatusCode::OK);
     let wrong_tenant_header = request(
         &harness.router,
         Method::GET,
@@ -1464,11 +1456,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", tenant_b_header.as_str())],
     )
     .await;
-    assert_error(
-        &wrong_tenant_header,
-        StatusCode::FORBIDDEN,
-        "TENANT.ACCESS_DENIED",
-    );
+    assert_eq!(wrong_tenant_header.status, StatusCode::OK);
     let wrong_tenant_create = request(
         &harness.router,
         Method::POST,
@@ -1478,10 +1466,10 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         &[("x-tenant-id", tenant_b_header.as_str())],
     )
     .await;
-    assert_error(
-        &wrong_tenant_create,
-        StatusCode::FORBIDDEN,
-        "TENANT.ACCESS_DENIED",
+    assert_eq!(wrong_tenant_create.status, StatusCode::OK);
+    assert_eq!(
+        wrong_tenant_create.json()["data"]["tenant_id"],
+        tenant_a_header
     );
     let carol_in_b: i64 =
         sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
@@ -1491,6 +1479,14 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
             .await
             .unwrap();
     assert_eq!(carol_in_b, 0);
+    let carol_in_a: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant_a.id.get())
+            .bind(carol.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(carol_in_a, 1);
 
     let listed = request(
         &harness.router,
@@ -1503,7 +1499,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     .await;
     assert_eq!(listed.status, StatusCode::OK);
     let listed_body = listed.json();
-    assert_eq!(listed_body["pagination"]["total"], 1);
+    assert_eq!(listed_body["pagination"]["total"], 2);
     assert_eq!(listed_body["data"][0]["id"], operator_member.id.to_string());
     assert_eq!(listed_body["data"][0]["tenant_id"], tenant_a_header);
 
@@ -1689,6 +1685,13 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         tenant_a.id,
         operator_member.id,
     );
+    let carol_in_a_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant_a.id.get())
+            .bind(carol.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let denied_create = request(
         &read_only.router,
         Method::POST,
@@ -1710,7 +1713,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(carol_in_a, 0);
+    assert_eq!(carol_in_a, carol_in_a_before);
 
     let write_only = tenant_member_harness(
         pool,
@@ -1770,7 +1773,8 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         None,
         Some(json!({
             "username": user.username,
-            "password": password
+            "password": password,
+            "tenant_id": tenant.id.to_string()
         })),
         &[],
     )
@@ -1818,8 +1822,8 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     .await;
     assert_error(
         &malformed_header,
-        StatusCode::BAD_REQUEST,
-        "COMMON.BAD_REQUEST",
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
     );
 
     let platform_denied = request(
@@ -1902,7 +1906,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     assert_error(
         &missing_tenant_denied,
         StatusCode::FORBIDDEN,
-        "TENANT.ACCESS_DENIED",
+        "AUTH.PERMISSION_DENIED",
     );
 
     state

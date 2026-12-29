@@ -1,14 +1,14 @@
 # HTTP 安全机制
 
-业务路由必须进入私有字段 PolicyRouter，使用 policy_route 返回的 PolicyMethodRouter 显式声明 Public、Authenticated、Platform、Tenant 或 Internal。生产 `build_router` 以认证、用户、成员、角色与授权服务构造 `JwtSecurityBackend`：Authentication 阶段验证固定 HS256、issuer、Access 受众、过期时间与 `token_type: access`，成功只得到候选用户 ID；随后通过 `UserService` 确认全局 User 存在且为 active。`JwtSecurityBackend::validate_user` 对不存在、disabled 或查询失败的全局 User 统一拒绝；`membership` 调用 `MemberService::resolve_active_membership`，只检查 active 租户与唯一 active 成员关系；`platform_access` 调用 `RoleService::has_active_platform_role`，只承认 active 用户上的 active 平台角色分配，平台资格不来自租户角色或请求身份声明。`authorize` 保留空权限的普通 Authenticated 验证，其余权限全部委托 `AuthorizationService`：在 `REPEATABLE READ READ ONLY` 事务内读取 active 权限目录、active 角色及对应域的 `role_permissions`，以请求局部 Casbin Enforcer 执行 allow-only RBAC with Domains 决策。平台域为 `platform`，租户域为 `tenant:<tenant_id>`；权限码必须已在目录注册为 active 且 scope 与当前域匹配，缺少角色、缺少授权、目录/存储加载失败或 scope 不匹配均返回 403。Internal 同样要求验证。登录与刷新是 Public 路由，不要求 Bearer；Refresh Token 不能作为 Access Token。api 聚合实际路由，测试用路由不进入生产。TenantContext 无公开构造/反序列化入口，X-Tenant-ID 只作为 Tenant 策略的选择输入。
+业务路由必须进入私有字段 PolicyRouter，使用 policy_route 返回的 PolicyMethodRouter 显式声明 Public、Authenticated、Platform、Tenant 或 Internal。生产 `build_router` 以认证、用户、成员、角色与授权服务构造 `JwtSecurityBackend`：Authentication 阶段验证固定 HS256、issuer、Access 受众、过期时间与 `token_type: access`，成功只得到候选用户 ID 与可选租户作用域；随后通过 `UserService` 确认全局 User 存在且为 active。`JwtSecurityBackend::validate_user` 对不存在、disabled 或查询失败的全局 User 统一拒绝；`membership` 调用 `MemberService::resolve_active_membership`，只检查 active 租户与唯一 active 成员关系；`platform_access` 调用 `RoleService::has_active_platform_role`，只承认 active 用户上的 active 平台角色分配，平台资格不来自租户角色或请求身份声明。`authorize` 保留空权限的普通 Authenticated 验证，其余权限全部委托 `AuthorizationService`：在 `REPEATABLE READ READ ONLY` 事务内读取 active 权限目录、active 角色及对应域的 `role_permissions`，以请求局部 Casbin Enforcer 执行 allow-only RBAC with Domains 决策。平台域为 `platform`，租户域为 `tenant:<tenant_id>`；权限码必须已在目录注册为 active 且 scope 与当前域匹配，缺少角色、缺少授权、目录/存储加载失败或 scope 不匹配均返回 403。Internal 同样要求验证。登录与刷新是 Public 路由，不要求 Bearer；Refresh Token 不能作为 Access Token。api 聚合实际路由，测试用路由不进入生产。TenantContext 无公开构造/反序列化入口，租户作用域只来自 Access Token 声明，客户端不再提供租户选择输入。
 
-请求进入时由服务端生成 RFC 9562 UUID v7 Request ID（规范 36 字符小写字符串，同时作为 `x-request-id` 响应头），与实体 Snowflake 主键相互独立；客户端提供的 `X-Request-Id` 被忽略，不回信伪造值。UUID v7 生成不依赖 Snowflake 发号器，也不存在发号失败分支。顺序为 Request ID、独立 Access Log、Recovery、可信代理、安全 Header、CORS、Body Limit、Timeout、IP 限流；受保护路由随后依次执行 Authentication、User 状态校验、仅 Tenant 策略的 `X-Tenant-ID` 解析、Tenant/Member 解析与可信 `TenantContext` 构造、主体限流、Authorization、Handler。认证、状态门禁或授权失败均不进入 Handler，也不执行租户业务 SQL。Access Log 位于错误归一化与 Recovery 外，记录最终响应且每次请求只输出一个 `http.access`；错误收尾补齐 Request ID/安全 Header/CORS，Panic 不返回 payload。
+请求进入时由服务端生成 RFC 9562 UUID v7 Request ID（规范 36 字符小写字符串，同时作为 `x-request-id` 响应头），与实体 Snowflake 主键相互独立；客户端提供的 `X-Request-Id` 被忽略，不回信伪造值。UUID v7 生成不依赖 Snowflake 发号器，也不存在发号失败分支。顺序为 Request ID、独立 Access Log、Recovery、可信代理、安全 Header、CORS、Body Limit、Timeout、IP 限流；受保护路由随后依次执行 Authentication、令牌作用域提取、User 状态校验、仅 Tenant 策略的租户作用域门禁与 Tenant/Member 解析、可信 `TenantContext` 构造、主体限流、Authorization、Handler。认证、状态门禁或授权失败均不进入 Handler，也不执行租户业务 SQL。Access Log 位于错误归一化与 Recovery 外，记录最终响应且每次请求只输出一个 `http.access`；错误收尾补齐 Request ID/安全 Header/CORS，Panic 不返回 payload。
 
 健康探针独立生成 UUID v7 request_id，响应体与 x-request-id 一致，不经过依赖型限流、认证或租户解析；保留安全 Header、Recovery、短超时。live 仅表明进程活着，ready 检查数据库、进程内发号状态和生命周期；成功为 HTTP 200 统一成功信封，ready 不可用或超时为 503 统一错误信封。
 
 ## 租户选择与成员解析
 
-`X-Tenant-ID` 仅用于 `Tenant` 策略，并且只在 Access Token 验签与全局 User 状态校验通过后解析；`Platform`、`Authenticated` 与 `Internal` 策略忽略该 Header，不因其格式非法返回 400，也不构造 `TenantContext`。`Tenant` 策略要求该 Header 为正十进制 Snowflake ID；全局 User 已通过且 Header 格式非法时返回 400 `COMMON.BAD_REQUEST`；Header 缺失、目标租户不存在或非 active、或当前用户不存在唯一 active 成员关系（`disabled`/`removed`）时返回 403 `TENANT.ACCESS_DENIED`。全局 User 不存在或 disabled 时先于 Header 解析拒绝：`Tenant` 策略统一返回 403 `TENANT.ACCESS_DENIED`（不返回 400），其他策略返回 403 `AUTH.PERMISSION_DENIED`。平台路由不会用该 Header 覆盖路径中的 `tenant_id`；租户内 Handler 只从已建立的可信 `TenantContext` 读取 `tenant_id`，不读取请求体、查询参数或 Header 来决定作用域。
+租户作用域只来自 Access Token 的 `tenant_id` 声明，该声明在登录时由服务端按 active 租户与唯一 active 成员关系确定。`X-Tenant-ID` 请求头已被移除并被忽略：任意策略路由携带该请求头都不会改变校验结果，也不会因其格式非法返回 400。`Tenant` 策略要求令牌携带租户作用域，缺失时在成员查询之前返回 401 `AUTH.AUTHENTICATION_REQUIRED`；作用域存在但目标租户不存在或非 active、或当前用户不存在唯一 active 成员关系（`disabled`/`removed`）时返回 403 `TENANT.ACCESS_DENIED`。全局 User 不存在或 disabled 时先于租户作用域门禁拒绝：`Tenant` 策略统一返回 403 `TENANT.ACCESS_DENIED`，其他策略返回 403 `AUTH.PERMISSION_DENIED`。平台路由的目标租户只来自路径中的 `tenant_id`，不读取令牌租户作用域；租户内 Handler 只从已建立的可信 `TenantContext` 读取 `tenant_id`，不读取请求体、查询参数或 Header 来决定作用域。
 
 生产 `JwtSecurityBackend::validate_user(user_id)` 从 `UserService` 读取全局用户并确认状态为 `active`；不存在、disabled 或存储错误统一拒绝。`JwtSecurityBackend::membership(user_id, tenant_id)` 调用 `MemberService::resolve_active_membership(user_id, tenant_id)`，只确认目标租户为 `active` 且 `(tenant_id, user_id)` 存在唯一 `active` 成员，并返回成员 ID 供私有 `TenantContext` 使用；任何失败均映射为 403 `TENANT.ACCESS_DENIED`，不泄露具体拒绝原因。`MemberService::resolve_active(user_id, tenant_id)` 保留完整语义：先确认 active 全局 User，再委托 `resolve_active_membership`，供直接调用服务的路径使用，避免安全后端重复查询 User。
 
@@ -47,11 +47,11 @@ API 错误使用 application/json 与稳定 MODULE.ERROR_NAME code；Json/Query/
 | PATCH | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:write` |
 | POST | `/api/v1/tenants/{tenant_id}/members/{member_id}/restore` | `platform:member:write` |
 
-未认证请求返回 401，全局 User 不可用、缺少 active 平台角色分配或主体缺少对应目录权限返回 403，且 Handler 不会执行、不会产生业务 SQL 或副作用；`Platform` 路由忽略 `X-Tenant-ID`，伪造的身份 Header 不改变结果。用户资源不提供 DELETE 方法（405）；凭据 DELETE 为显式撤销，成功返回 200 统一成功信封（data 为 null）。凭据密码字段只写，响应只包含五项元数据，错误与 统一错误信封 均不回显密码或 credential_hash。
+未认证请求返回 401，全局 User 不可用、缺少 active 平台角色分配或主体缺少对应目录权限返回 403，且 Handler 不会执行、不会产生业务 SQL 或副作用；`Platform` 路由不依赖令牌租户作用域，伪造的身份 Header 不改变结果。用户资源不提供 DELETE 方法（405）；凭据 DELETE 为显式撤销，成功返回 200 统一成功信封（data 为 null）。凭据密码字段只写，响应只包含五项元数据，错误与 统一错误信封 均不回显密码或 credential_hash。
 
 ## 租户内成员路由
 
-租户内入口全部声明 `Tenant` 策略，要求有效 Access Token、active 全局 User、可解析的 `X-Tenant-ID` 选择输入、active 目标租户与唯一 active 成员；通过后构造可信 `TenantContext`，再执行主体限流与授权钩子。授权只在 `tenant:<tenant_id>` 域查询当前 active 成员所持 active 角色的权限，平台角色与平台权限不会进入该域：
+租户内入口全部声明 `Tenant` 策略，要求有效 Access Token、active 全局 User、令牌携带的租户作用域、active 目标租户与唯一 active 成员；通过后构造可信 `TenantContext`，再执行主体限流与授权钩子。授权只在 `tenant:<tenant_id>` 域查询当前 active 成员所持 active 角色的权限，平台角色与平台权限不会进入该域：
 
 | 方法 | 路径 | 权限 |
 |---|---|---|

@@ -3,16 +3,21 @@ use crate::id::SnowflakeId;
 /// Untrusted evidence returned only by a startup-registered verification backend.
 pub struct IdentityEvidence {
     pub user_id: SnowflakeId,
+    pub tenant_id: Option<SnowflakeId>,
     pub internal: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Identity {
     pub(super) user_id: SnowflakeId,
+    pub(super) tenant_id: Option<SnowflakeId>,
     pub(super) internal: bool,
 }
 impl Identity {
     pub fn user_id(&self) -> SnowflakeId {
         self.user_id
+    }
+    pub fn tenant_id(&self) -> Option<SnowflakeId> {
+        self.tenant_id
     }
 }
 /// Constructed only after identity and membership verification.

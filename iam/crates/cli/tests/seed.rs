@@ -298,7 +298,7 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         )
         .await
         .0,
-        StatusCode::FORBIDDEN
+        StatusCode::UNAUTHORIZED
     );
     let (status, member) = call(
         &router,
@@ -322,7 +322,7 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         )
         .await
         .0,
-        StatusCode::FORBIDDEN
+        StatusCode::UNAUTHORIZED
     );
     assert_eq!(
         call(
@@ -337,13 +337,29 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         .0,
         StatusCode::OK
     );
+    let scoped_login = json!({
+        "username":"platform.admin",
+        "password":INITIAL_SECRET,
+        "tenant_id":tenant
+    });
+    let (status, body) = call(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(scoped_login),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let scoped_token = body["data"]["access_token"].as_str().unwrap();
     assert_eq!(
         call(
             &router,
             Method::GET,
             "/api/v1/tenant/members",
             None,
-            Some(token),
+            Some(scoped_token),
             Some(&tenant)
         )
         .await
@@ -356,12 +372,12 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
             Method::GET,
             "/api/v1/tenant/members",
             None,
-            Some(token),
-            Some("99999999")
+            Some(scoped_token),
+            Some("not-an-id")
         )
         .await
         .0,
-        StatusCode::FORBIDDEN
+        StatusCode::OK
     );
 }
 

@@ -56,6 +56,7 @@ impl<B: SecurityBackend> Security<B> {
         let evidence = self.backend.authenticate(bearer).await?;
         Ok(Identity {
             user_id: evidence.user_id,
+            tenant_id: evidence.tenant_id,
             internal: evidence.internal,
         })
     }
@@ -63,14 +64,13 @@ impl<B: SecurityBackend> Security<B> {
         &self,
         policy: RoutePolicy,
         bearer: Option<&str>,
-        tenant: Option<SnowflakeId>,
     ) -> Result<Option<Principal>, SecurityError> {
         if policy == RoutePolicy::Public {
             return Ok(None);
         }
         let identity = self.authenticate(bearer).await?;
         self.validate_user(policy, &identity).await?;
-        self.establish_verified(policy, identity, tenant).await
+        self.establish_verified(policy, identity).await
     }
     pub async fn validate_user(
         &self,
@@ -95,7 +95,6 @@ impl<B: SecurityBackend> Security<B> {
         &self,
         policy: RoutePolicy,
         identity: Identity,
-        tenant: Option<SnowflakeId>,
     ) -> Result<Option<Principal>, SecurityError> {
         let (scope, tenant) = match policy {
             RoutePolicy::Public => return Ok(None),
@@ -106,7 +105,7 @@ impl<B: SecurityBackend> Security<B> {
             }
             RoutePolicy::Internal if identity.internal => (PrincipalScope::Internal, None),
             RoutePolicy::Tenant => {
-                let tenant_id = tenant.ok_or(SecurityError::TenantDenied)?;
+                let tenant_id = identity.tenant_id().ok_or(SecurityError::Unauthorized)?;
                 let member_id = self.backend.membership(identity.user_id, tenant_id).await?;
                 (
                     PrincipalScope::Tenant,
@@ -137,10 +136,9 @@ impl<B: SecurityBackend> Security<B> {
         &self,
         policy: RoutePolicy,
         bearer: Option<&str>,
-        tenant: Option<SnowflakeId>,
         permission: &str,
     ) -> Result<Option<Principal>, SecurityError> {
-        let principal = self.establish(policy, bearer, tenant).await?;
+        let principal = self.establish(policy, bearer).await?;
         if let Some(principal) = &principal {
             self.authorize(principal, permission).await?;
         }
@@ -181,11 +179,15 @@ mod tests {
             &self,
             token: Option<&str>,
         ) -> Result<IdentityEvidence, SecurityError> {
-            if token != Some("verified") {
-                return Err(SecurityError::Unauthorized);
-            }
+            let tenant_id = match token {
+                Some("verified") => Some("2".parse().unwrap()),
+                Some("other-tenant") => Some("4".parse().unwrap()),
+                Some("no-tenant") => None,
+                _ => return Err(SecurityError::Unauthorized),
+            };
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
+                tenant_id,
                 internal: false,
             })
         }
@@ -218,14 +220,10 @@ mod tests {
             RoutePolicy::Tenant,
             RoutePolicy::Internal,
         ] {
-            assert!(
-                deny.verify(policy, Some("forged"), Some("2".parse().unwrap()), "")
-                    .await
-                    .is_err()
-            );
+            assert!(deny.verify(policy, Some("forged"), "").await.is_err());
         }
         assert!(
-            deny.verify(RoutePolicy::Public, None, None, "")
+            deny.verify(RoutePolicy::Public, None, "")
                 .await
                 .unwrap()
                 .is_none()
@@ -233,34 +231,31 @@ mod tests {
         let verifier = Security::new(Member);
         assert!(
             verifier
-                .verify(
-                    RoutePolicy::Tenant,
-                    Some("verified"),
-                    Some("4".parse().unwrap()),
-                    ""
-                )
+                .verify(RoutePolicy::Tenant, Some("other-tenant"), "")
                 .await
                 .is_err()
         );
         assert!(
             verifier
-                .verify(RoutePolicy::Platform, Some("verified"), None, "")
+                .verify(RoutePolicy::Tenant, Some("no-tenant"), "")
+                .await
+                .unwrap_err()
+                == SecurityError::Unauthorized
+        );
+        assert!(
+            verifier
+                .verify(RoutePolicy::Platform, Some("verified"), "")
                 .await
                 .is_err()
         );
         assert!(
             verifier
-                .verify(RoutePolicy::Internal, Some("verified"), None, "")
+                .verify(RoutePolicy::Internal, Some("verified"), "")
                 .await
                 .is_err()
         );
         let p = verifier
-            .verify(
-                RoutePolicy::Tenant,
-                Some("verified"),
-                Some("2".parse().unwrap()),
-                "",
-            )
+            .verify(RoutePolicy::Tenant, Some("verified"), "")
             .await
             .unwrap()
             .unwrap();
@@ -283,6 +278,7 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
+                tenant_id: Some("2".parse().unwrap()),
                 internal: false,
             })
         }
@@ -330,7 +326,7 @@ mod tests {
                 user_ok: false,
             });
             let error = security
-                .verify(policy, Some("verified"), Some("2".parse().unwrap()), "")
+                .verify(policy, Some("verified"), "")
                 .await
                 .unwrap_err();
             let expected = if policy == RoutePolicy::Tenant {
@@ -351,11 +347,7 @@ mod tests {
             user_ok: true,
         });
         let principal = security
-            .establish(
-                RoutePolicy::Tenant,
-                Some("verified"),
-                Some("2".parse().unwrap()),
-            )
+            .establish(RoutePolicy::Tenant, Some("verified"))
             .await
             .unwrap()
             .unwrap();
@@ -371,7 +363,7 @@ mod tests {
             user_ok: true,
         });
         let platform = security
-            .establish(RoutePolicy::Platform, Some("verified"), None)
+            .establish(RoutePolicy::Platform, Some("verified"))
             .await
             .unwrap()
             .unwrap();
@@ -389,7 +381,7 @@ mod tests {
         });
         assert!(matches!(
             security
-                .establish(RoutePolicy::Platform, Some("verified"), None)
+                .establish(RoutePolicy::Platform, Some("verified"))
                 .await,
             Err(SecurityError::Forbidden)
         ));
@@ -405,12 +397,7 @@ mod tests {
         });
         assert!(
             security
-                .verify(
-                    RoutePolicy::Public,
-                    Some("verified"),
-                    Some("2".parse().unwrap()),
-                    "",
-                )
+                .verify(RoutePolicy::Public, Some("verified"), "")
                 .await
                 .unwrap()
                 .is_none()

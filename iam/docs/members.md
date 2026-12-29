@@ -54,7 +54,7 @@
 | PATCH | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:write` | 200 成员 |
 | POST | `/api/v1/tenants/{tenant_id}/members/{member_id}/restore` | `platform:member:write` | 200 成员 |
 
-租户内入口全部声明 `Tenant` 策略，按 Access Token → 全局 User active → `X-Tenant-ID` 格式解析 → active Tenant 与唯一 active Member → 可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 的顺序执行：
+租户内入口全部声明 `Tenant` 策略，按 Access Token → 令牌作用域提取 → 全局 User active → 租户作用域门禁 → active Tenant 与唯一 active Member → 可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 的顺序执行：
 
 | 方法 | 路径 | 权限 | 成功响应 |
 |---|---|---|---|
@@ -64,7 +64,7 @@
 | PATCH | `/api/v1/tenant/members/{member_id}` | `iam:member:write` | 200 成员 |
 | POST | `/api/v1/tenant/members/{member_id}/restore` | `iam:member:write` | 200 成员 |
 
-租户入口的查询、创建和更新 DTO 均 `deny_unknown_fields`，不接受客户端写入 `tenant_id`、`user_id` 修改或状态之外的批量字段；未知输入返回 400 `COMMON.BAD_REQUEST`。restore 无请求体，路径和 Header 中伪造的其他租户 ID 不会覆盖 `TenantContext`；错误作用域的成员 ID 返回 404。未认证返回 401 `AUTH.AUTHENTICATION_REQUIRED`；有效 Token 但全局 User 不存在或 disabled 时，`Tenant` 策略先返回 403 `TENANT.ACCESS_DENIED`（优先于非法 Header 的 400），`Platform` 路由返回 403 `AUTH.PERMISSION_DENIED`。active User 提交非法 `X-Tenant-ID` 返回 400 `COMMON.BAD_REQUEST`；Header 缺失、目标租户不存在或非 active、成员 disabled/removed/不存在返回 403 `TENANT.ACCESS_DENIED`。授权拒绝返回 403 `AUTH.PERMISSION_DENIED`，且授权通过前不执行 Handler 或租户业务 SQL。`Platform` 成员入口忽略 `X-Tenant-ID`，使用路径中的 `tenant_id`；平台资格来自 active 平台角色分配，并由 `casbin-rs` 在 `platform` 域按 active 角色显式权限并集执行 allow-only 决策。租户入口仅在可信 `TenantContext` 的 `tenant:<tenant_id>` 域内授权，租户成员关系本身不授予权限，平台管理员也必须通过 active 成员门禁并在租户域拥有显式角色授权；缺少显式 allow、未注册/停用权限或跨域权限均拒绝。
+租户入口的查询、创建和更新 DTO 均 `deny_unknown_fields`，不接受客户端写入 `tenant_id`、`user_id` 修改或状态之外的批量字段；未知输入返回 400 `COMMON.BAD_REQUEST`。restore 无请求体，路径和 Header 中伪造的其他租户 ID 不会覆盖 `TenantContext`；错误作用域的成员 ID 返回 404。未认证返回 401 `AUTH.AUTHENTICATION_REQUIRED`；有效 Token 但全局 User 不存在或 disabled 时，`Tenant` 策略先返回 403 `TENANT.ACCESS_DENIED`，`Platform` 路由返回 403 `AUTH.PERMISSION_DENIED`。有效 Token 但缺少租户作用域时，`Tenant` 策略在成员查询之前返回 401 `AUTH.AUTHENTICATION_REQUIRED`；作用域指向的租户不存在或非 active、成员 disabled/removed/不存在返回 403 `TENANT.ACCESS_DENIED`。`X-Tenant-ID` 请求头已被移除并被忽略，携带该请求头不改变作用域，也不产生 400。授权拒绝返回 403 `AUTH.PERMISSION_DENIED`，且授权通过前不执行 Handler 或租户业务 SQL。`Platform` 成员入口只使用路径中的 `tenant_id`，不依赖令牌租户作用域；平台资格来自 active 平台角色分配，并由 `casbin-rs` 在 `platform` 域按 active 角色显式权限并集执行 allow-only 决策。租户入口仅在可信 `TenantContext` 的 `tenant:<tenant_id>` 域内授权，租户成员关系本身不授予权限，平台管理员也必须通过 active 成员门禁并在租户域拥有显式角色授权；缺少显式 allow、未注册/停用权限或跨域权限均拒绝。
 
 稳定错误码包括 `MEMBER.NOT_FOUND`、`MEMBER.ALREADY_EXISTS`、`MEMBER.INVALID_TRANSITION`、`MEMBER.USER_NOT_FOUND`、`MEMBER.VALIDATION_FAILED` 与 `TENANT.NOT_FOUND`；租户/用户门禁统一为 `TENANT.ACCESS_DENIED`，授权拒绝为 `AUTH.PERMISSION_DENIED`。服务与 HTTP 契约由 `api/tests/members.rs`、`api/tests/isolation.rs` 验证；完整路径、schema 和策略见 `api/openapi.yaml`。
 

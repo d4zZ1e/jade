@@ -19,7 +19,12 @@ pub(super) async fn login(
     let pair = state
         .services
         .auth
-        .login(request.username, request.password, context.client_ip)
+        .login(
+            request.username,
+            request.password,
+            request.tenant_id,
+            context.client_ip,
+        )
         .await?;
     Ok(Json(Success::new(LoginResponse::from(pair), context.request_id)).into_response())
 }

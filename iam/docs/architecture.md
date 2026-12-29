@@ -12,7 +12,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 
 业务测试位于 api/src 对应模块及 api/tests；基础设施测试位于各自 crate。数据库集成测试必须连接真实隔离 PostgreSQL，测试 fixture 不进入生产迁移。缺测试数据库不得伪报通过。
 
-原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。认证、用户、凭据、租户、成员、资源目录、角色与 Casbin 授权服务均按本文件边界实现。生产认证验证 Access Token 后先读取数据库确认全局 User 为 active；`Tenant` 策略再解析 `X-Tenant-ID`，通过 active 租户与唯一 active 成员解析构造可信 `TenantContext`；`Platform` 策略通过 active 平台角色分配验证独立平台资格。任一前置门禁或授权失败均不执行 Handler 或租户业务 SQL。
+原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。认证、用户、凭据、租户、成员、资源目录、角色与 Casbin 授权服务均按本文件边界实现。生产认证验证 Access Token 后提取令牌携带的可选租户作用域，再读取数据库确认全局 User 为 active；`Tenant` 策略要求令牌携带作用域并通过 active 租户与唯一 active 成员解析构造可信 `TenantContext`；`Platform` 策略通过 active 平台角色分配验证独立平台资格，不依赖令牌作用域。任一前置门禁或授权失败均不执行 Handler 或租户业务 SQL。
 
 ## 授权与资源归属契约
 
@@ -44,7 +44,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 - `tenant`：拥有共享 Schema 的 `tenants` 表，公开 `TenantService`（create/list/get/update/lock_existing）、`Tenant`、输入/过滤类型与 `TenantError`。`code` 规范化后全局唯一且创建后不可变，状态仅为 `active`/`disabled`，不提供硬删除；平台接口为 `/api/v1/tenants` 与 `/api/v1/tenants/{tenant_id}`，分别声明 `platform:tenant:read`、`platform:tenant:create` 与 `platform:tenant:update`。
 - `member`：拥有共享 Schema 的中间关系表 `tenant_members`，公开 `MemberService`、`Member`、`MemberStatus`、输入/过滤类型与 `MemberError`。成员状态仅为 `active`/`disabled`/`removed`，数据库以 `UNIQUE (tenant_id, user_id)` 保证唯一，移除只更新状态，恢复只能通过显式 restore 且沿用原成员 ID；不提供成员 DELETE。
 - 引用完整性：`tenant_members` 明确不使用指向 `tenants` 或 `users` 的外键。成员写入在同一应用事务中调用 `TenantService::lock_existing` 与 `UserService::lock_existing` 验证两个引用，再由数据库唯一约束与 CHECK 做最终防线；用户、租户和成员均无物理删除路径，运行角色也无 DELETE/TRUNCATE/DDL 权限。这一取舍及补偿边界见 [数据库与迁移](database.md)。
-- 双入口：平台成员接口 `/api/v1/tenants/{tenant_id}/members` 及成员子资源使用路径中的目标 `tenant_id`，声明 `Platform` 策略与 `platform:member:read`/`platform:member:write`，并忽略 `X-Tenant-ID`；租户内接口 `/api/v1/tenant/members` 及成员子资源声明 `Tenant` 策略与 `iam:member:read`/`iam:member:write`，在 Access Token 与 active 全局 User 校验通过后解析 `X-Tenant-ID`，确认 active 租户与唯一 active 成员后构造 `TenantContext`，Handler 只从该上下文读取作用域。主体限流与授权钩子位于上下文构造之后、Handler 之前，授权通过前不执行租户业务 SQL。两类入口共享 `MemberService` 的状态机、事务与审计，仅作用域来源和权限声明不同，契约见 [租户管理](tenants.md) 与 [成员管理](members.md)。
+- 双入口：平台成员接口 `/api/v1/tenants/{tenant_id}/members` 及成员子资源使用路径中的目标 `tenant_id`，声明 `Platform` 策略与 `platform:member:read`/`platform:member:write`，且目标只来自路径 `tenant_id`；租户内接口 `/api/v1/tenant/members` 及成员子资源声明 `Tenant` 策略与 `iam:member:read`/`iam:member:write`，在 Access Token 与 active 全局 User 校验通过后按令牌携带的租户作用域确认 active 租户与唯一 active 成员后构造 `TenantContext`，Handler 只从该上下文读取作用域。主体限流与授权钩子位于上下文构造之后、Handler 之前，授权通过前不执行租户业务 SQL。两类入口共享 `MemberService` 的状态机、事务与审计，仅作用域来源和权限声明不同，契约见 [租户管理](tenants.md) 与 [成员管理](members.md)。
 - 迁移边界：租户与成员表由 `202612280005_tenant_membership` 创建；未修改已发布迁移，详细约束与迁移顺序由 [数据库与迁移](database.md) 维护，OpenAPI 与 SQLx 离线元数据分别由 `api/tests/openapi.rs`、`cargo sqlx prepare --workspace --check` 验证。
 
 ## 身份认证模块

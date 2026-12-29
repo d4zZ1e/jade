@@ -122,6 +122,7 @@ impl SecurityBackend for VerifiedFixture {
     async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
         Ok(IdentityEvidence {
             user_id: self.user,
+            tenant_id: Some(self.tenant),
             internal: false,
         })
     }
@@ -224,7 +225,7 @@ async fn tenant_matrix_constraints_and_transactions(pool: PgPool) {
         user,
     });
     let p = verifier
-        .verify(RoutePolicy::Tenant, Some("fixture"), Some(a), "read")
+        .verify(RoutePolicy::Tenant, Some("fixture"), "read")
         .await
         .unwrap()
         .unwrap();
@@ -560,7 +561,11 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         Method::POST,
         "/api/v1/auth/login",
         None,
-        Some(json!({"username": user.username, "password": password})),
+        Some(json!({
+            "username": user.username,
+            "password": password,
+            "tenant_id": tenant.id.to_string()
+        })),
         &[],
     )
     .await;
@@ -762,4 +767,165 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
 
     drop(router);
     application_pool.close().await;
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn tenant_scope_is_bound_to_the_token_and_cannot_cross_tenants(pool: PgPool) {
+    let ids = common::ids();
+    let state = common::state(pool.clone(), ids.clone());
+    let actor = || AuditActor {
+        request_id: RequestId::now_v7(),
+        actor_id: ids.next_id().unwrap(),
+    };
+    let tenant_a = state
+        .services
+        .tenant
+        .create(
+            NewTenant {
+                code: "scope.a".into(),
+                name: "Scope A".into(),
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let tenant_b = state
+        .services
+        .tenant
+        .create(
+            NewTenant {
+                code: "scope.b".into(),
+                name: "Scope B".into(),
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    let user = state
+        .services
+        .user
+        .create(
+            NewUser {
+                username: "scope.user".into(),
+                email: "scope.user@example.com".into(),
+                display_name: None,
+            },
+            actor(),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .member
+        .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor())
+        .await
+        .unwrap();
+    let password = "{{SECRET_c2t0ec41}}";
+    state
+        .services
+        .credential
+        .set_password(user.id, SecretString::from(password.to_owned()), actor())
+        .await
+        .unwrap();
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+
+    let scoped_login = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": user.username,
+            "password": password,
+            "tenant_id": tenant_a.id.to_string()
+        })),
+        &[],
+    )
+    .await;
+    assert_eq!(scoped_login.status, StatusCode::OK);
+    let scoped_access = scoped_login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let other_scope_login = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": user.username,
+            "password": password,
+            "tenant_id": tenant_b.id.to_string()
+        })),
+        &[],
+    )
+    .await;
+    assert_error(
+        &other_scope_login,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.INVALID_CREDENTIALS",
+    );
+
+    let unscoped_login = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({"username": user.username, "password": password})),
+        &[],
+    )
+    .await;
+    assert_eq!(unscoped_login.status, StatusCode::OK);
+    let unscoped_access = unscoped_login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let unscoped_tenant_route = common::request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&unscoped_access),
+        None,
+        &[("x-tenant-id", &tenant_a.id.to_string())],
+    )
+    .await;
+    assert_error(
+        &unscoped_tenant_route,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
+    );
+
+    let scoped_tenant_route = common::request(
+        &router,
+        Method::GET,
+        "/api/v1/tenant/members",
+        Some(&scoped_access),
+        None,
+        &[("x-tenant-id", &tenant_b.id.to_string())],
+    )
+    .await;
+    assert_error(
+        &scoped_tenant_route,
+        StatusCode::FORBIDDEN,
+        "AUTH.PERMISSION_DENIED",
+    );
+
+    let members_in_a: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant_a.id.get())
+            .bind(user.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(members_in_a, 1);
+    let members_in_b: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant_b.id.get())
+            .bind(user.id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(members_in_b, 0);
 }

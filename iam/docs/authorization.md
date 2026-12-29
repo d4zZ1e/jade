@@ -36,16 +36,16 @@ m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
 1. 验证固定 HS256 Access Token（签名、issuer、Access 受众、过期时间与 `token_type: access`）。
 2. 从数据库确认全局 User 存在且为 `active`。
 3. 按路由策略建立主体：
-   - `Platform`：调用 `SecurityBackend::platform_access`，仅当存在 active 平台角色分配时构造平台主体；不解析 `X-Tenant-ID`，不构造 `TenantContext`。
-   - `Tenant`：在 User 校验通过后解析 `X-Tenant-ID`，要求目标 Tenant 为 `active` 且存在唯一 `active` 成员，再构造含可信 `user_id`、`tenant_id`、`member_id` 的 `TenantContext`。
-   - `Authenticated` / `Internal`：按自身策略校验，不解析 `X-Tenant-ID`。
+   - `Platform`：调用 `SecurityBackend::platform_access`，仅当存在 active 平台角色分配时构造平台主体；不要求令牌携带租户作用域，不构造 `TenantContext`。
+   - `Tenant`：要求令牌携带租户作用域，缺失时在成员查询之前返回 401；作用域存在时要求目标 Tenant 为 `active` 且存在唯一 `active` 成员，再构造含可信 `user_id`、`tenant_id`、`member_id` 的 `TenantContext`。
+   - `Authenticated` / `Internal`：按自身策略校验，不构造 `TenantContext`。
 4. 执行主体限流。
 5. 按路由声明的精确权限码调用 `AuthorizationService`，在对应域执行 Casbin allow-only 决策。
 6. 进入 Handler；单资源与批量操作在业务效果前从可信数据库行检查归属，列表、搜索、统计、计数、导出与批量操作在 SQL 层绑定可信作用域。
 
-`JwtSecurityBackend::authorize` 对普通 `Authenticated` 空权限保持既有语义，其余权限全部委托 `AuthorizationService`。平台资格、平台权限、普通登录 Token 或 `X-Tenant-ID` 都不能替代租户成员关系；平台管理员不自动成为任何租户的管理员。访问 `/api/v1/tenant/*` 必须通过 active 成员门禁，并只在当前租户域内使用该租户角色授权。
+`JwtSecurityBackend::authorize` 对普通 `Authenticated` 空权限保持既有语义，其余权限全部委托 `AuthorizationService`。平台资格、平台权限、普通登录 Token 或客户端提供的租户输入都不能替代租户成员关系；平台管理员不自动成为任何租户的管理员。访问 `/api/v1/tenant/*` 必须通过 active 成员门禁，并只在当前租户域内使用该租户角色授权。
 
-平台对租户资源的跨租户管理只通过独立的 `/api/v1/platform/tenants/{tenant_id}/...` 端点：请求必须同时具备独立 `platform:` 权限和已校验的路径 `tenant_id`；`X-Tenant-ID` 被忽略，目标租户不会写入 `TenantContext`。路径目标、成员与角色必须同域，平台权限不会转换为租户域权限。
+平台对租户资源的跨租户管理只通过独立的 `/api/v1/platform/tenants/{tenant_id}/...` 端点：请求必须同时具备独立 `platform:` 权限和已校验的路径 `tenant_id`；令牌租户作用域不参与目标解析，目标租户不会写入 `TenantContext`。路径目标、成员与角色必须同域，平台权限不会转换为租户域权限。
 
 ## 资源与权限目录
 
@@ -89,7 +89,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 
 ## HTTP 端点与权限码
 
-### 租户域端点（`Tenant` 策略，需要有效 `X-Tenant-ID` 与 active 成员）
+### 租户域端点（`Tenant` 策略，需要令牌携带租户作用域与 active 成员）
 
 | 方法 | 路径 | 权限码 |
 |---|---|---|
@@ -108,7 +108,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 
 既有租户成员路由使用 `iam:member:read` 与 `iam:member:write`，详见 [成员管理](members.md)。
 
-### 平台域端点（`Platform` 策略，不解析 `X-Tenant-ID`、不构造 `TenantContext`）
+### 平台域端点（`Platform` 策略，不依赖令牌租户作用域、不构造 `TenantContext`）
 
 | 方法 | 路径 | 权限码 |
 |---|---|---|

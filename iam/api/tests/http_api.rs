@@ -1137,9 +1137,9 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         .unwrap()
         .to_owned();
     let tenant_id = tenant.id.get().to_string();
-    let headers = [("x-tenant-id", tenant_id.as_str())];
+    let headers = [("x-tenant-id", "not-an-id")];
 
-    let no_membership = request(
+    let no_scope = request(
         &router,
         Method::GET,
         "/api/v1/tenant/members",
@@ -1149,9 +1149,28 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
     )
     .await;
     assert_error(
-        &no_membership,
-        StatusCode::FORBIDDEN,
-        "TENANT.ACCESS_DENIED",
+        &no_scope,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
+    );
+
+    let scoped_login_denied = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": user.username,
+            "password": password,
+            "tenant_id": tenant_id
+        })),
+        &[],
+    )
+    .await;
+    assert_error(
+        &scoped_login_denied,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.INVALID_CREDENTIALS",
     );
 
     state
@@ -1160,11 +1179,29 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
+    let scoped_login = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": user.username,
+            "password": password,
+            "tenant_id": tenant_id
+        })),
+        &[],
+    )
+    .await;
+    assert_eq!(scoped_login.status, StatusCode::OK);
+    let scoped_access = scoped_login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let no_permission = request(
         &router,
         Method::GET,
         "/api/v1/tenant/members",
-        Some(&access),
+        Some(&scoped_access),
         None,
         &headers,
     )
@@ -1204,7 +1241,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         &router,
         Method::GET,
         "/api/v1/tenant/members",
-        Some(&access),
+        Some(&scoped_access),
         None,
         &headers,
     )

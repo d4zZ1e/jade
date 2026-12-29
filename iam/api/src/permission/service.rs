@@ -201,6 +201,7 @@ mod tests {
 
     struct PrincipalBackend {
         user_id: SnowflakeId,
+        tenant_id: Option<SnowflakeId>,
         member_id: SnowflakeId,
         platform: bool,
     }
@@ -215,6 +216,7 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: self.user_id,
+                tenant_id: self.tenant_id,
                 internal: false,
             })
         }
@@ -252,6 +254,7 @@ mod tests {
     ) -> Principal {
         let security = Security::new(PrincipalBackend {
             user_id: role_id(user_id),
+            tenant_id: tenant_id.map(role_id),
             member_id: role_id(member_id),
             platform: scope == PrincipalScope::Platform,
         });
@@ -261,7 +264,7 @@ mod tests {
             _ => RoutePolicy::Authenticated,
         };
         security
-            .establish(policy, Some("verified"), tenant_id.map(role_id))
+            .establish(policy, Some("verified"))
             .await
             .unwrap()
             .unwrap()
@@ -494,20 +497,22 @@ mod tests {
         catalog.sync().await.unwrap();
         let tenant_a = iam_http::Security::new(PrincipalBackend {
             user_id: role_id(10),
+            tenant_id: Some(role_id(1)),
             member_id: role_id(100),
             platform: false,
         })
-        .establish(RoutePolicy::Tenant, Some("verified"), Some(role_id(1)))
+        .establish(RoutePolicy::Tenant, Some("verified"))
         .await
         .unwrap()
         .unwrap();
         let tenant_a = tenant_a.tenant().unwrap().clone();
         let tenant_b = iam_http::Security::new(PrincipalBackend {
             user_id: role_id(10),
+            tenant_id: Some(role_id(2)),
             member_id: role_id(101),
             platform: false,
         })
-        .establish(RoutePolicy::Tenant, Some("verified"), Some(role_id(2)))
+        .establish(RoutePolicy::Tenant, Some("verified"))
         .await
         .unwrap()
         .unwrap();

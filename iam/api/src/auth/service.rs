@@ -4,7 +4,9 @@ use super::{
     limiter::LoginLimiter,
     token::JwtCodec,
 };
-use crate::{CredentialError, CredentialService, UserError, UserService, UserStatus};
+use crate::{
+    CredentialError, CredentialService, MemberService, UserError, UserService, UserStatus,
+};
 use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use std::{
@@ -19,6 +21,7 @@ pub(crate) struct AuthService {
     limiter: LoginLimiter,
     users: UserService,
     credentials: CredentialService,
+    members: MemberService,
 }
 
 impl AuthService {
@@ -27,12 +30,14 @@ impl AuthService {
         limiter_capacity: usize,
         users: UserService,
         credentials: CredentialService,
+        members: MemberService,
     ) -> Self {
         Self {
             codec: JwtCodec::new(&jwt_secret),
             limiter: LoginLimiter::new(limiter_capacity),
             users,
             credentials,
+            members,
         }
     }
 
@@ -40,6 +45,7 @@ impl AuthService {
         &self,
         raw_username: String,
         secret: SecretString,
+        tenant_id: Option<SnowflakeId>,
         client_ip: IpAddr,
     ) -> Result<TokenPair, AuthError> {
         let normalized = UserService::normalize_authentication_username(&raw_username);
@@ -99,7 +105,26 @@ impl AuthService {
             );
             return Err(AuthError::InvalidCredentials);
         };
-        match self.codec.issue_pair(user_id) {
+        let tenant_id = match tenant_id {
+            Some(tenant_id) => {
+                if self
+                    .members
+                    .resolve_active_membership(user_id, tenant_id)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(
+                        event = "authentication.login_failed",
+                        reason = "invalid_credentials",
+                        "login rejected"
+                    );
+                    return Err(AuthError::InvalidCredentials);
+                }
+                Some(tenant_id)
+            }
+            None => None,
+        };
+        match self.codec.issue_pair(user_id, tenant_id) {
             Ok(pair) => {
                 tracing::info!(
                     event = "authentication.login_succeeded",
@@ -123,8 +148,8 @@ impl AuthService {
         &self,
         refresh_token: SecretString,
     ) -> Result<SecretString, AuthError> {
-        let user_id = match self.codec.verify_refresh(refresh_token.expose_secret()) {
-            Ok(user_id) => user_id,
+        let (user_id, tenant_id) = match self.codec.verify_refresh(refresh_token.expose_secret()) {
+            Ok(identity) => identity,
             Err(TokenError::Signing | TokenError::Invalid) => {
                 tracing::warn!(
                     event = "authentication.refresh_failed",
@@ -160,7 +185,7 @@ impl AuthService {
             );
             return Err(AuthError::InvalidRefreshToken);
         }
-        match self.codec.issue_access(user.id) {
+        match self.codec.issue_access(user.id, tenant_id) {
             Ok(token) => {
                 tracing::info!(
                     event = "authentication.refresh_succeeded",
@@ -180,7 +205,10 @@ impl AuthService {
         }
     }
 
-    pub(crate) fn verify_access_token(&self, token: &str) -> Result<SnowflakeId, TokenError> {
+    pub(crate) fn verify_access_token(
+        &self,
+        token: &str,
+    ) -> Result<(SnowflakeId, Option<SnowflakeId>), TokenError> {
         self.codec.verify_access(token)
     }
 }
@@ -194,7 +222,10 @@ fn invalid_username_key(raw_username: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AuditActor, AuditService, NewUser, User, UserChanges};
+    use crate::{
+        AuditActor, AuditService, MemberService, NewMember, NewTenant, NewUser, TenantService,
+        User, UserChanges,
+    };
     use chrono::Utc;
     use iam_database::PgPool;
     use iam_http::{RequestId, SnowflakeGenerator};
@@ -246,6 +277,8 @@ mod tests {
         auth: AuthService,
         users: UserService,
         credentials: CredentialService,
+        members: MemberService,
+        tenants: TenantService,
         ids: Arc<SnowflakeGenerator>,
         pool: PgPool,
     }
@@ -257,16 +290,28 @@ mod tests {
             let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
             let credentials =
                 CredentialService::new(pool.clone(), ids.clone(), audit, users.clone());
+            let tenants =
+                TenantService::new(pool.clone(), ids.clone(), AuditService::new(pool.clone()));
+            let members = MemberService::new(
+                pool.clone(),
+                ids.clone(),
+                AuditService::new(pool.clone()),
+                tenants.clone(),
+                users.clone(),
+            );
             let auth = AuthService::new(
                 SecretString::from(TEST_SECRET.to_owned()),
                 100,
                 users.clone(),
                 credentials.clone(),
+                members.clone(),
             );
             Self {
                 auth,
                 users,
                 credentials,
+                members,
+                tenants,
                 ids,
                 pool,
             }
@@ -295,6 +340,30 @@ mod tests {
                 )
                 .await
                 .unwrap();
+        }
+
+        async fn tenant(&self, code: &str) -> crate::Tenant {
+            self.tenants
+                .create(
+                    NewTenant {
+                        code: code.into(),
+                        name: code.into(),
+                    },
+                    actor(&self.ids),
+                )
+                .await
+                .unwrap()
+        }
+
+        async fn add_member(&self, tenant_id: SnowflakeId, user_id: SnowflakeId) -> crate::Member {
+            self.members
+                .add_for_platform(tenant_id, NewMember { user_id }, actor(&self.ids))
+                .await
+                .unwrap()
+        }
+
+        fn codec(&self) -> JwtCodec {
+            JwtCodec::new(&SecretString::from(TEST_SECRET.to_owned()))
         }
     }
 
@@ -332,7 +401,7 @@ mod tests {
 
         let pair = fixture
             .auth
-            .login("  ALICE.LOGIN ".into(), password(TEST_PASSWORD), ip())
+            .login("  ALICE.LOGIN ".into(), password(TEST_PASSWORD), None, ip())
             .await
             .unwrap();
         assert_eq!(
@@ -340,7 +409,7 @@ mod tests {
                 .auth
                 .verify_access_token(pair.access_secret().expose_secret())
                 .unwrap(),
-            active.id
+            (active.id, None)
         );
         let issued_access = pair.access_secret().expose_secret().to_owned();
         let issued_refresh = pair.refresh_secret().expose_secret().to_owned();
@@ -355,7 +424,7 @@ mod tests {
         for (username, secret) in invalid {
             let error = fixture
                 .auth
-                .login(username.into(), secret, ip())
+                .login(username.into(), secret, None, ip())
                 .await
                 .err()
                 .unwrap();
@@ -374,7 +443,7 @@ mod tests {
         fixture.set_password(&user).await;
         let pair = fixture
             .auth
-            .login(user.username.clone(), password(TEST_PASSWORD), ip())
+            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
             .await
             .unwrap();
         let rows_before = table_counts(&fixture.pool).await;
@@ -386,14 +455,14 @@ mod tests {
                 .auth
                 .verify_access_token(first.expose_secret())
                 .unwrap(),
-            user.id
+            (user.id, None)
         );
         assert_eq!(
             fixture
                 .auth
                 .verify_access_token(second.expose_secret())
                 .unwrap(),
-            user.id
+            (user.id, None)
         );
         assert!(matches!(
             fixture.auth.refresh(pair.access_secret().clone()).await,
@@ -442,7 +511,7 @@ mod tests {
                 .auth
                 .verify_access_token(pair.access_secret().expose_secret())
                 .unwrap(),
-            user.id
+            (user.id, None)
         );
     }
 
@@ -453,14 +522,24 @@ mod tests {
             assert!(matches!(
                 fixture
                     .auth
-                    .login("nonexistent.limit".into(), password(TEST_PASSWORD), ip(),)
+                    .login(
+                        "nonexistent.limit".into(),
+                        password(TEST_PASSWORD),
+                        None,
+                        ip(),
+                    )
                     .await,
                 Err(AuthError::InvalidCredentials)
             ));
         }
         let limited = fixture
             .auth
-            .login("nonexistent.limit".into(), password(TEST_PASSWORD), ip())
+            .login(
+                "nonexistent.limit".into(),
+                password(TEST_PASSWORD),
+                None,
+                ip(),
+            )
             .await
             .err()
             .unwrap();
@@ -484,7 +563,7 @@ mod tests {
 
     fn encode_refresh(user_id: SnowflakeId, iat: u64, jti: &str) -> String {
         let kind = super::super::domain::TokenKind::Refresh;
-        let claims = super::super::domain::TokenClaims::new(user_id, kind, iat, jti.into());
+        let claims = super::super::domain::TokenClaims::new(user_id, None, kind, iat, jti.into());
         encode(
             &Header::new(Algorithm::HS256),
             &claims,
@@ -508,5 +587,213 @@ mod tests {
                 .await
                 .unwrap(),
         )
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn login_scopes_tokens_to_the_explicitly_selected_tenant(pool: PgPool) {
+        let fixture = Fixture::new(pool);
+        let user = fixture.user("scoped.login").await;
+        fixture.set_password(&user).await;
+        let tenant = fixture.tenant("scoped-login").await;
+        fixture.add_member(tenant.id, user.id).await;
+
+        let pair = fixture
+            .auth
+            .login(
+                user.username.clone(),
+                password(TEST_PASSWORD),
+                Some(tenant.id),
+                ip(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(pair.access_secret().expose_secret())
+                .unwrap(),
+            (user.id, Some(tenant.id))
+        );
+        assert_eq!(
+            fixture
+                .codec()
+                .verify_refresh(pair.refresh_secret().expose_secret()),
+            Ok((user.id, Some(tenant.id)))
+        );
+
+        let unscoped = fixture
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(unscoped.access_secret().expose_secret())
+                .unwrap(),
+            (user.id, None)
+        );
+        assert_eq!(
+            fixture
+                .codec()
+                .verify_refresh(unscoped.refresh_secret().expose_secret()),
+            Ok((user.id, None))
+        );
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn login_with_unavailable_tenant_reuses_invalid_credentials(pool: PgPool) {
+        let fixture = Fixture::new(pool);
+        let user = fixture.user("unavailable.login").await;
+        fixture.set_password(&user).await;
+        let other = fixture.tenant("unavailable-other").await;
+
+        let unknown_tenant = fixture.ids.next_id().unwrap();
+        for tenant_id in [unknown_tenant, other.id] {
+            let error = fixture
+                .auth
+                .login(
+                    user.username.clone(),
+                    password(TEST_PASSWORD),
+                    Some(tenant_id),
+                    ip(),
+                )
+                .await
+                .err()
+                .unwrap();
+            assert!(matches!(error, AuthError::InvalidCredentials));
+        }
+
+        let wrong_password = fixture
+            .auth
+            .login(
+                user.username.clone(),
+                password("wrong-login-password"),
+                Some(other.id),
+                ip(),
+            )
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(wrong_password, AuthError::InvalidCredentials));
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn platform_admin_without_membership_logs_in_without_tenant_scope(pool: PgPool) {
+        let ids = Arc::new(SnowflakeGenerator::new(63).unwrap());
+        let services = crate::Services::new(
+            pool.clone(),
+            ids.clone(),
+            SecretString::from(TEST_SECRET.to_owned()),
+            100,
+        );
+        let user = services
+            .user
+            .create(
+                NewUser {
+                    username: "platform.login".into(),
+                    email: "platform.login@example.com".into(),
+                    display_name: None,
+                },
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        services
+            .credential
+            .set_password(
+                user.id,
+                SecretString::from(TEST_PASSWORD.to_owned()),
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        let platform_role = services
+            .role
+            .create_platform(
+                crate::NewRole {
+                    code: "platform_login".into(),
+                    name: "Platform Login".into(),
+                    description: None,
+                },
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        services
+            .role
+            .assign_platform_user_role(user.id, platform_role.id, actor(&ids))
+            .await
+            .unwrap();
+
+        let pair = services
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
+            .await
+            .unwrap();
+        assert_eq!(
+            services
+                .auth
+                .verify_access_token(pair.access_secret().expose_secret())
+                .unwrap(),
+            (user.id, None)
+        );
+        assert!(
+            services
+                .role
+                .has_active_platform_role(user.id)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+    async fn refresh_preserves_the_refresh_token_tenant_scope(pool: PgPool) {
+        let fixture = Fixture::new(pool);
+        let user = fixture.user("scoped.refresh").await;
+        fixture.set_password(&user).await;
+        let tenant = fixture.tenant("scoped-refresh").await;
+        fixture.add_member(tenant.id, user.id).await;
+
+        let scoped = fixture
+            .auth
+            .login(
+                user.username.clone(),
+                password(TEST_PASSWORD),
+                Some(tenant.id),
+                ip(),
+            )
+            .await
+            .unwrap();
+        let refreshed = fixture
+            .auth
+            .refresh(scoped.refresh_secret().clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(refreshed.expose_secret())
+                .unwrap(),
+            (user.id, Some(tenant.id))
+        );
+
+        let unscoped = fixture
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
+            .await
+            .unwrap();
+        let refreshed = fixture
+            .auth
+            .refresh(unscoped.refresh_secret().clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(refreshed.expose_secret())
+                .unwrap(),
+            (user.id, None)
+        );
     }
 }

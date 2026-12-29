@@ -162,9 +162,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         seed.tenant_a.id,
         seed.operator_member.id,
     );
-    let tenant_a_header = seed.tenant_a.id.to_string();
-    let tenant_b_header = seed.tenant_b.id.to_string();
-    let headers = || [("x-tenant-id", tenant_a_header.as_str())];
+    let headers = || [("x-tenant-id", "not-an-id")];
 
     let created = request(
         &harness.router,
@@ -397,7 +395,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         seed.tenant_b.id,
         seed.other_member.id,
     );
-    let other_headers = || [("x-tenant-id", tenant_b_header.as_str())];
+    let other_headers = || [("x-tenant-id", "not-an-id")];
     let other_role = request(
         &other_harness.router,
         Method::POST,
@@ -1265,7 +1263,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         seed.tenant_a.id,
         seed.operator_member.id,
     );
-    let tenant_headers = || [("x-tenant-id", tenant_a.as_str())];
+    let tenant_headers = || [("x-tenant-id", "not-an-id")];
     let tenant_role = request(
         &tenant_harness.router,
         Method::POST,
@@ -1301,7 +1299,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         &format!("/api/v1/platform/tenants/{tenant_a}/roles?page_size=100"),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_b.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_eq!(cross_tenant_roles.status, StatusCode::OK);
@@ -1340,7 +1338,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         ),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_b.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_error(&mismatch_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
@@ -1354,7 +1352,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         ),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_a.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_error(&mismatch_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
@@ -1368,7 +1366,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         ),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_b.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_no_content(&assigned_cross);
@@ -1381,7 +1379,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         ),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_b.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_eq!(listed_cross.status, StatusCode::OK);
@@ -1410,7 +1408,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
         ),
         Some(PLATFORM_TOKEN),
         None,
-        &[("x-tenant-id", tenant_b.as_str())],
+        &[("x-tenant-id", "not-an-id")],
     )
     .await;
     assert_no_content(&unassigned_cross);
@@ -1508,7 +1506,8 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         None,
         Some(json!({
             "username": seed.operator.username,
-            "password": password
+            "password": password,
+            "tenant_id": seed.tenant_a.id.to_string()
         })),
         &[],
     )
@@ -1518,8 +1517,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         .as_str()
         .unwrap()
         .to_owned();
-    let tenant_header = seed.tenant_a.id.to_string();
-    let headers = || [("x-tenant-id", tenant_header.as_str())];
+    let headers = || [("x-tenant-id", "not-an-id")];
 
     let denied_before_grant = request(
         &production,

@@ -322,7 +322,6 @@ async fn all_protected_classes_deny_and_public_is_explicit() {
                 Request::builder()
                     .uri("/route")
                     .header("authorization", "Bearer forged")
-                    .header("x-tenant-id", "1")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -400,13 +399,15 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
             bearer: Option<&str>,
         ) -> Result<IdentityEvidence, SecurityError> {
             self.0.lock().unwrap().push("authentication");
-            let id = match bearer {
-                Some("first") => "1",
-                Some("second") => "2",
+            let (id, tenant_id) = match bearer {
+                Some("first") => ("1", Some("3")),
+                Some("second") => ("2", Some("4")),
+                Some("no-tenant") => ("1", None),
                 _ => return Err(SecurityError::Unauthorized),
             };
             Ok(IdentityEvidence {
                 user_id: id.parse().unwrap(),
+                tenant_id: tenant_id.map(|id| id.parse().unwrap()),
                 internal: false,
             })
         }
@@ -464,32 +465,31 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
         },
     )
     .unwrap();
-    let req = |path, token, tenant| {
+    let req = |path, token| {
         Request::builder()
             .uri(path)
             .header("authorization", token)
-            .header("x-tenant-id", tenant)
             .body(Body::empty())
             .unwrap()
     };
-    let denied = router
+    let missing_scope = router
         .clone()
-        .oneshot(req("/a", "Bearer first", "4"))
+        .oneshot(req("/a", "Bearer no-tenant"))
         .await
         .unwrap();
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    calls.lock().unwrap().clear();
-    let malformed = router
-        .clone()
-        .oneshot(req("/a", "Bearer first", "invalid"))
-        .await
-        .unwrap();
-    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(missing_scope.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(*calls.lock().unwrap(), vec!["authentication", "user"]);
     calls.lock().unwrap().clear();
     let response = router
         .clone()
-        .oneshot(req("/a", "Bearer first", "3"))
+        .oneshot(
+            Request::builder()
+                .uri("/a")
+                .header("authorization", "Bearer first")
+                .header("x-tenant-id", "99")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(payload(response).await["tenant"], "3");
@@ -506,7 +506,7 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
     calls.lock().unwrap().clear();
     let response = router
         .clone()
-        .oneshot(req("/b", "Bearer first", "3"))
+        .oneshot(req("/b", "Bearer first"))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
@@ -514,10 +514,7 @@ async fn verified_contexts_subject_budget_and_authorization_order() {
         *calls.lock().unwrap(),
         vec!["authentication", "user", "tenant"]
     );
-    let response = router
-        .oneshot(req("/b", "Bearer second", "4"))
-        .await
-        .unwrap();
+    let response = router.oneshot(req("/b", "Bearer second")).await.unwrap();
     let body = payload(response).await;
     assert_eq!(body["tenant"], "4");
     assert_eq!(body["user"], "2");
@@ -561,7 +558,7 @@ async fn creation_and_async_statuses_use_success_envelopes() {
 }
 
 #[tokio::test]
-async fn authentication_precedes_tenant_selection_format_errors() {
+async fn authentication_precedes_tenant_scope_checks() {
     let router = app(HttpOptions::default());
     let response = router
         .oneshot(
@@ -577,7 +574,7 @@ async fn authentication_precedes_tenant_selection_format_errors() {
 }
 
 #[tokio::test]
-async fn user_validation_precedes_tenant_selection_and_membership() {
+async fn user_validation_precedes_membership() {
     use iam_http::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
     use std::sync::Mutex;
 
@@ -588,6 +585,7 @@ async fn user_validation_precedes_tenant_selection_and_membership() {
             self.0.lock().unwrap().push("authentication");
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
+                tenant_id: Some("2".parse().unwrap()),
                 internal: false,
             })
         }
@@ -640,7 +638,6 @@ async fn user_validation_precedes_tenant_selection_and_membership() {
             Request::builder()
                 .uri("/tenant")
                 .header("authorization", "Bearer token")
-                .header("x-tenant-id", "invalid")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -670,6 +667,7 @@ async fn non_tenant_policies_ignore_malformed_tenant_header() {
             }
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
+                tenant_id: None,
                 internal: true,
             })
         }
@@ -774,6 +772,7 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
             self.0.lock().unwrap().push("authentication");
             Ok(IdentityEvidence {
                 user_id: "1".parse().unwrap(),
+                tenant_id: Some("2".parse().unwrap()),
                 internal: false,
             })
         }
@@ -826,7 +825,6 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
             Request::builder()
                 .uri("/tenant")
                 .header("authorization", "Bearer token")
-                .header("x-tenant-id", "2")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -838,4 +836,159 @@ async fn authorization_denial_precedes_handler_and_context_exposure() {
         vec!["authentication", "user", "tenant", "authorization"]
     );
     assert_eq!(handler_calls.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn malformed_tenant_header_is_ignored_on_tenant_route() {
+    use iam_http::{
+        IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId, TenantContext,
+    };
+
+    struct Backend;
+    impl SecurityBackend for Backend {
+        async fn authenticate(&self, _: Option<&str>) -> Result<IdentityEvidence, SecurityError> {
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                tenant_id: Some("2".parse().unwrap()),
+                internal: false,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            Ok(())
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            Err(SecurityError::Forbidden)
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            Ok("5".parse().unwrap())
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            Ok(())
+        }
+    }
+
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/tenant",
+            policy_route(
+                get(|Extension(context): Extension<TenantContext>| async move {
+                    Json(json!({"tenant": context.tenant_id()}))
+                }),
+                Arc::new(Security::new(Backend)),
+                RoutePolicy::Tenant,
+                "read",
+            ),
+        ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/tenant")
+                .header("authorization", "Bearer token")
+                .header("x-tenant-id", "not-an-id")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(payload(response).await["tenant"], "2");
+}
+
+#[tokio::test]
+async fn platform_policy_accepts_any_tenant_scope_and_never_constructs_tenant_context() {
+    use iam_http::{IdentityEvidence, Principal, SecurityBackend, SecurityError, SnowflakeId};
+    use std::sync::Mutex;
+
+    #[derive(Clone)]
+    struct Backend(Arc<Mutex<Vec<&'static str>>>);
+    impl SecurityBackend for Backend {
+        async fn authenticate(
+            &self,
+            bearer: Option<&str>,
+        ) -> Result<IdentityEvidence, SecurityError> {
+            self.0.lock().unwrap().push("authentication");
+            let tenant_id = match bearer {
+                Some("unscoped") => None,
+                Some("scoped") => Some("9".parse().unwrap()),
+                _ => return Err(SecurityError::Unauthorized),
+            };
+            Ok(IdentityEvidence {
+                user_id: "1".parse().unwrap(),
+                tenant_id,
+                internal: false,
+            })
+        }
+        async fn validate_user(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("user");
+            Ok(())
+        }
+        async fn platform_access(&self, _: SnowflakeId) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("platform_access");
+            Ok(())
+        }
+        async fn membership(
+            &self,
+            _: SnowflakeId,
+            _: SnowflakeId,
+        ) -> Result<SnowflakeId, SecurityError> {
+            self.0.lock().unwrap().push("membership");
+            Err(SecurityError::TenantDenied)
+        }
+        async fn authorize(&self, _: &Principal, _: &str) -> Result<(), SecurityError> {
+            self.0.lock().unwrap().push("authorization");
+            Ok(())
+        }
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let handler = |Extension(context): Extension<RequestContext>| async move {
+        if context
+            .principal
+            .as_ref()
+            .is_some_and(|principal| principal.tenant().is_some())
+        {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            StatusCode::OK
+        }
+    };
+    let router = protect(
+        iam_http::PolicyRouter::new().route(
+            "/platform",
+            policy_route(
+                get(handler),
+                Arc::new(Security::new(Backend(events.clone()))),
+                RoutePolicy::Platform,
+                "platform.read",
+            ),
+        ),
+        HttpOptions::default(),
+    )
+    .unwrap();
+    for token in ["unscoped", "scoped"] {
+        events.lock().unwrap().clear();
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/platform")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec!["authentication", "user", "platform_access", "authorization"]
+        );
+    }
 }

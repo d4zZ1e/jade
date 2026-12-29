@@ -5,7 +5,6 @@ use super::{
     rate_limit::SubjectBudget,
 };
 use crate::context::{RequestContext, RoutePolicy, Security, SecurityBackend};
-use crate::id::SnowflakeId;
 use crate::{AppError, access_log::middleware as access_log};
 use axum::{
     Router,
@@ -77,7 +76,6 @@ pub fn protect(router: PolicyRouter, options: HttpOptions) -> Result<Router, App
             header::CONTENT_TYPE,
             header::ACCEPT,
             header::ACCEPT_LANGUAGE,
-            axum::http::HeaderName::from_static("x-tenant-id"),
             axum::http::HeaderName::from_static("x-request-id"),
             axum::http::HeaderName::from_static("traceparent"),
         ]);
@@ -154,20 +152,9 @@ async fn authorize<B: SecurityBackend>(
         tracing::warn!(event = "security.denied", "user validation denied");
         return AppError::from(error).into_response();
     }
-    let tenant = if state.policy == RoutePolicy::Tenant {
-        match request.headers().get("x-tenant-id") {
-            None => None,
-            Some(v) => match v.to_str().ok().and_then(|s| s.parse::<SnowflakeId>().ok()) {
-                Some(id) => Some(id),
-                None => return AppError::BadRequest.into_response(),
-            },
-        }
-    } else {
-        None
-    };
     let principal = match state
         .security
-        .establish_verified(state.policy, identity, tenant)
+        .establish_verified(state.policy, identity)
         .await
     {
         Ok(principal) => principal,

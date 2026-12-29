@@ -59,6 +59,7 @@ impl Services {
             rate_limit_capacity,
             user.clone(),
             credential.clone(),
+            member.clone(),
         );
         Self {
             audit,

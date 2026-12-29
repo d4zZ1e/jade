@@ -127,7 +127,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 收尾：`sh scripts/test-db.sh stop` 清理临时测试数据库容器与匿名卷。
 
-注：以上为身份认证交付时的复验记录；后续 `tenant-member-management` 已将生产 `Tenant` 策略的成员解析接入真实用户/租户/成员状态检查，`tenant-isolation-flow` 进一步将全局 User 状态校验前置于租户 Header 解析并明确非 `Tenant` 策略忽略 `X-Tenant-ID`；具名权限仍默认拒绝，现行边界见后续复验与 `docs/http-security.md`。
+注：以上为身份认证交付时的复验记录；后续 `tenant-member-management` 已将生产 `Tenant` 策略的成员解析接入真实用户/租户/成员状态检查，`tenant-isolation-flow` 进一步将全局 User 状态校验前置于租户 Header 解析并明确非 `Tenant` 策略忽略 `X-Tenant-ID`；`trusted-request-context` 已把租户作用域从请求头迁移到 Access Token 声明并移除 `X-Tenant-ID`；具名权限仍默认拒绝，现行边界见后续复验与 `docs/http-security.md`。
 
 ## 租户与成员管理复验（2026-12-28，当前实现）
 
@@ -153,7 +153,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 ## 租户隔离执行流程复验（2026-12-28，当前实现）
 
-变更 `tenant-isolation-flow` 将受保护请求固定为：验证 HS256 Access Token → 从数据库校验全局 User 为 `active` → 仅 `Tenant` 策略解析 `X-Tenant-ID` → 校验 active Tenant 与唯一 active Member → 构造可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 与带 `tenant_id` 的业务 SQL。`SecurityBackend` 新增显式 `validate_user`；`Tenant` 策略将 User 失败统一收敛为 `TenantDenied`（403 `TENANT.ACCESS_DENIED`，优先于非法 Header 的 400），其他策略透传 `Forbidden`（403 `AUTH.PERMISSION_DENIED`）。生产 `JwtSecurityBackend` 注入 `UserService` 实现 User 门禁，并将 `membership` 改为调用 `MemberService::resolve_active_membership`（仅校验 active Tenant 与唯一 active Member）；`resolve_active` 保留“先查 active User 再委托”的完整服务语义。非 `Tenant` 策略忽略 `X-Tenant-ID`，`TenantContext` 与 `Principal` 仅在授权通过后写入请求 Extension；当前生产授权模型继续默认拒绝具名权限，`SecurityBackend::authorize` 保留为后续管理权限及归属扩展点。本次不新增迁移、依赖或外键，`tenants`/`tenant_members` 外键数保持为 0。
+变更 `tenant-isolation-flow` 将受保护请求固定为：验证 HS256 Access Token → 从数据库校验全局 User 为 `active` → 仅 `Tenant` 策略解析 `X-Tenant-ID` → 校验 active Tenant 与唯一 active Member → 构造可信 `TenantContext` → 主体限流 → 授权钩子 → Handler 与带 `tenant_id` 的业务 SQL。（本节记录当时的 `X-Tenant-ID` 实现；现行边界已被 `trusted-request-context` 取代，租户作用域改由令牌声明承载。）`SecurityBackend` 新增显式 `validate_user`；`Tenant` 策略将 User 失败统一收敛为 `TenantDenied`（403 `TENANT.ACCESS_DENIED`，优先于非法 Header 的 400），其他策略透传 `Forbidden`（403 `AUTH.PERMISSION_DENIED`）。生产 `JwtSecurityBackend` 注入 `UserService` 实现 User 门禁，并将 `membership` 改为调用 `MemberService::resolve_active_membership`（仅校验 active Tenant 与唯一 active Member）；`resolve_active` 保留“先查 active User 再委托”的完整服务语义。非 `Tenant` 策略忽略 `X-Tenant-ID`，`TenantContext` 与 `Principal` 仅在授权通过后写入请求 Extension；当前生产授权模型继续默认拒绝具名权限，`SecurityBackend::authorize` 保留为后续管理权限及归属扩展点。本次不新增迁移、依赖或外键，`tenants`/`tenant_members` 外键数保持为 0。
 
 验证使用隔离容器 `iam-phase01-test-db`（`127.0.0.1:55439`，库 `iam_test`，迁移至 `202612280005`）。实际通过：
 
@@ -193,7 +193,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 - 唯一匹配/并集实现位于 `api/src/permission/service.rs`，只创建 `casbin::Enforcer` 并调用 `enforcer.enforce`；模型固定为 allow-only `some(where (p.eft == allow))` 与精确等式 matcher（`g(sub, role, domain)` 且 domain/resource/action 全等），没有自写匹配器、通配符匹配、deny 回退或内存权限缓存。加载或数据库错误一律收敛为拒绝。
 - 生产代码、配置、seed 与当前文档中未发现旧点分权限码；路由权限均为冒号格式，`route_permissions_are_registered_with_matching_scope` 断言每个真实路由权限都存在于目录且平台/租户 scope 匹配。注：`user.create`、`role.assign` 等点分字符串是审计 action，不是权限码。
-- 平台入口必须有 active 平台角色分配，平台角色不会生成租户成员或 `TenantContext`；租户入口只接受可信 `TenantContext` 并忽略客户端 tenant 覆盖，平台显式跨租户入口只信任已校验路径 `tenant_id` 且忽略 `X-Tenant-ID`。`api/tests/authorization_http.rs`、`api/tests/http_api.rs`、`api/tests/auth.rs`、`api/tests/isolation.rs` 与权限服务测试覆盖平台/租户隔离、未授权拒绝、撤销后立即失效和跨域 404。
+- 平台入口必须有 active 平台角色分配，平台角色不会生成租户成员或 `TenantContext`；租户入口只接受可信 `TenantContext` 并忽略客户端 tenant 覆盖，平台显式跨租户入口只信任已校验路径 `tenant_id`，不依赖令牌租户作用域。`api/tests/authorization_http.rs`、`api/tests/http_api.rs`、`api/tests/auth.rs`、`api/tests/isolation.rs` 与权限服务测试覆盖平台/租户隔离、未授权拒绝、撤销后立即失效和跨域 404。
 - 资源归属通过 `OwnershipRule` 从可信行检查；`api/tests/ownership.rs` 的 `OwnerOnly` fixture 覆盖单条/批量读写、搜索、计数、导出与回滚，伪造 `tenant_id`/`owner_id` 及平台角色越权均被拒绝。仓储列表、计数、搜索和批量路径将 domain/tenant/owner 谓词放入 SQL `WHERE`，审计未发现先全量查询再在内存过滤授权的生产路径。
 - 系统角色由 `is_system` 服务层检查、SQL `is_system = FALSE` 条件和数据库删除 trigger 三层保护；普通角色管理接口无法修改保护属性或删除系统角色。迁移与真实 PostgreSQL 测试已验证系统角色删除、受保护列更新、清表/DDL 均失败。
 

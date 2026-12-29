@@ -36,6 +36,8 @@ pub(crate) struct TokenClaims {
     pub(crate) iss: String,
     pub(crate) aud: String,
     pub(crate) sub: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tenant_id: Option<String>,
     pub(crate) jti: String,
     pub(crate) iat: u64,
     pub(crate) exp: u64,
@@ -43,11 +45,18 @@ pub(crate) struct TokenClaims {
 }
 
 impl TokenClaims {
-    pub(crate) fn new(user_id: SnowflakeId, kind: TokenKind, now: u64, jti: String) -> Self {
+    pub(crate) fn new(
+        user_id: SnowflakeId,
+        tenant_id: Option<SnowflakeId>,
+        kind: TokenKind,
+        now: u64,
+        jti: String,
+    ) -> Self {
         Self {
             iss: JWT_ISSUER.to_owned(),
             aud: kind.audience().to_owned(),
             sub: user_id.to_string(),
+            tenant_id: tenant_id.map(|id| id.to_string()),
             jti,
             iat: now,
             exp: now + kind.ttl_secs(),
@@ -89,8 +98,9 @@ mod tests {
     #[test]
     fn claims_have_exact_timing_and_protocol_fields() {
         let user_id: SnowflakeId = "9007199254740993".parse().unwrap();
-        let access = TokenClaims::new(user_id, TokenKind::Access, 100, "access-jti".into());
-        let refresh = TokenClaims::new(user_id, TokenKind::Refresh, 100, "refresh-jti".into());
+        let access = TokenClaims::new(user_id, None, TokenKind::Access, 100, "access-jti".into());
+        let refresh =
+            TokenClaims::new(user_id, None, TokenKind::Refresh, 100, "refresh-jti".into());
         assert_eq!(access.iss, JWT_ISSUER);
         assert_eq!(access.aud, ACCESS_TOKEN_AUDIENCE);
         assert_eq!(refresh.aud, REFRESH_TOKEN_AUDIENCE);
@@ -105,6 +115,44 @@ mod tests {
         );
         assert_eq!(value["sub"], "9007199254740993");
         assert_eq!(value["token_type"], "access");
+        assert!(value.get("tenant_id").is_none());
+    }
+
+    #[test]
+    fn tenant_scope_is_optional_and_serialized_when_present() {
+        let user_id: SnowflakeId = "9007199254740993".parse().unwrap();
+        let tenant_id: SnowflakeId = "9007199254740994".parse().unwrap();
+        let access = TokenClaims::new(
+            user_id,
+            Some(tenant_id),
+            TokenKind::Access,
+            100,
+            "jti".into(),
+        );
+        let refresh = TokenClaims::new(
+            user_id,
+            Some(tenant_id),
+            TokenKind::Refresh,
+            100,
+            "jti".into(),
+        );
+        let access_value = serde_json::to_value(&access).unwrap();
+        let refresh_value = serde_json::to_value(&refresh).unwrap();
+        assert_eq!(access_value["tenant_id"], "9007199254740994");
+        assert_eq!(refresh_value["tenant_id"], "9007199254740994");
+        assert_eq!(
+            access_value.as_object().unwrap().keys().collect::<Vec<_>>(),
+            vec![
+                "aud",
+                "exp",
+                "iat",
+                "iss",
+                "jti",
+                "sub",
+                "tenant_id",
+                "token_type"
+            ]
+        );
     }
 
     #[test]

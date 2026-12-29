@@ -2250,6 +2250,7 @@ mod tests {
 
     struct TenantSecurity {
         user_id: SnowflakeId,
+        tenant_id: SnowflakeId,
         member_id: SnowflakeId,
     }
 
@@ -2263,6 +2264,7 @@ mod tests {
             }
             Ok(IdentityEvidence {
                 user_id: self.user_id,
+                tenant_id: Some(self.tenant_id),
                 internal: false,
             })
         }
@@ -2291,14 +2293,11 @@ mod tests {
     async fn tenant_context(tenant: i64, user: i64, member: i64) -> TenantContext {
         let security = Security::new(TenantSecurity {
             user_id: SnowflakeId::try_from(user).unwrap(),
+            tenant_id: SnowflakeId::try_from(tenant).unwrap(),
             member_id: SnowflakeId::try_from(member).unwrap(),
         });
         let principal = security
-            .establish(
-                RoutePolicy::Tenant,
-                Some("verified"),
-                Some(SnowflakeId::try_from(tenant).unwrap()),
-            )
+            .establish(RoutePolicy::Tenant, Some("verified"))
             .await
             .unwrap()
             .unwrap();

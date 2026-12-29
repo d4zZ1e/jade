@@ -79,6 +79,7 @@ impl SecurityBackend for TestBackend {
         }
         Ok(IdentityEvidence {
             user_id: self.user_id,
+            tenant_id: self.membership.map(|(tenant_id, _)| tenant_id),
             internal: false,
         })
     }
