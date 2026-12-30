@@ -28,23 +28,51 @@ export const palettes = {
 } as const
 
 export type ResolvedTheme = keyof typeof palettes
+export type ThemeVariant = 'workspace' | 'login'
 
-export const applyDocumentTheme = (theme: ResolvedTheme): void => {
+export const loginPalette = {
+  ...palettes.light,
+  background: '#F3F7FF',
+  introSurface: '#EEF4FF',
+  illustrationSurface: '#F8FBFF',
+  illustrationAccent: '#DCE9FF',
+  text: '#172554',
+  primary: '#2563EB',
+  primaryHover: '#1D4ED8',
+  primaryPressed: '#1E40AF',
+  divider: '#DBE6F8',
+  focusRing: '#1D4ED8',
+} as const
+
+export const applyDocumentTheme = (
+  theme: ResolvedTheme,
+  variant: ThemeVariant = 'workspace',
+): void => {
   const root = document.documentElement
-  root.dataset.theme = theme
-  root.style.colorScheme = theme
-  Object.entries(getCssTokens(theme)).forEach(([name, value]) =>
+  root.dataset.theme = variant === 'login' ? 'light' : theme
+  root.dataset.variant = variant
+  root.style.colorScheme = variant === 'login' ? 'light' : theme
+  Object.entries(getCssTokens(theme, variant)).forEach(([name, value]) =>
     root.style.setProperty(name, value),
   )
 }
 
-export const getThemeOverrides = (theme: ResolvedTheme): GlobalThemeOverrides => {
-  const color = palettes[theme]
+export const getThemeOverrides = (
+  theme: ResolvedTheme,
+  variant: ThemeVariant = 'workspace',
+): GlobalThemeOverrides => {
+  const color = variant === 'login' ? loginPalette : palettes[theme]
   return {
     common: {
       primaryColor: color.primary,
-      primaryColorHover: `color-mix(in srgb, ${color.primary} 90%, ${color.text})`,
-      primaryColorPressed: `color-mix(in srgb, ${color.primary} 80%, ${color.text})`,
+      primaryColorHover:
+        variant === 'login'
+          ? loginPalette.primaryHover
+          : `color-mix(in srgb, ${color.primary} 90%, ${color.text})`,
+      primaryColorPressed:
+        variant === 'login'
+          ? loginPalette.primaryPressed
+          : `color-mix(in srgb, ${color.primary} 80%, ${color.text})`,
       primaryColorSuppl: color.primary,
       errorColor: color.danger,
       errorColorHover: color.danger,
@@ -81,9 +109,19 @@ export const getThemeOverrides = (theme: ResolvedTheme): GlobalThemeOverrides =>
     Input: {
       heightMedium: '44px',
       fontSizeMedium: '16px',
+      heightLarge: '48px',
+      fontSizeLarge: '16px',
       border: `1px solid ${color.controlBorder}`,
       borderHover: `1px solid ${color.primary}`,
-      borderFocus: `1px solid ${color.primary}`,
+      borderFocus:
+        variant === 'login' ? `2px solid ${color.primary}` : `1px solid ${color.primary}`,
+      ...(variant === 'login'
+        ? {
+            boxShadowFocus: 'none',
+            borderFocusError: `2px solid ${color.danger}`,
+            boxShadowFocusError: 'none',
+          }
+        : {}),
       color: color.surface,
       colorHover: color.surface,
       colorFocus: color.surface,
@@ -98,9 +136,12 @@ export const getThemeOverrides = (theme: ResolvedTheme): GlobalThemeOverrides =>
   }
 }
 
-export const getCssTokens = (theme: ResolvedTheme): Record<string, string> =>
+export const getCssTokens = (
+  theme: ResolvedTheme,
+  variant: ThemeVariant = 'workspace',
+): Record<string, string> =>
   Object.fromEntries(
-    Object.entries(palettes[theme]).map(([name, value]) => [
+    Object.entries(variant === 'login' ? loginPalette : palettes[theme]).map(([name, value]) => [
       `--color-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
       value,
     ]),

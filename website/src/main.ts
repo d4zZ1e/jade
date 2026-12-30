@@ -12,6 +12,8 @@ const app = createApp(App)
 app.use(createPinia())
 const appearance = useAppearanceStore()
 appearance.initialize()
-applyDocumentTheme(appearance.resolvedTheme)
 app.use(router)
-app.mount('#app')
+const initialVariant =
+  router.resolve(router.options.history.location).meta.layout === 'auth' ? 'login' : 'workspace'
+applyDocumentTheme(appearance.resolvedTheme, initialVariant)
+void router.isReady().then(() => app.mount('#app'))

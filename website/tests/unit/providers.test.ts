@@ -3,11 +3,35 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import AppProviders from '@/app/providers/AppProviders.vue'
 import FeedbackPreview from '@/components/FeedbackPreview.vue'
+import { NButton, NConfigProvider } from 'naive-ui'
+import { loginPalette, palettes } from '@/theme/tokens'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   document.body.innerHTML = ''
+})
+
+it('登录外观覆盖深色配置，返回时恢复原工作台主题', async () => {
+  wrapper = mount(AppProviders, {
+    props: { dark: true, variant: 'login' },
+    slots: { default: NButton },
+    attachTo: document.body,
+  })
+  const provider = wrapper.findComponent(NConfigProvider)
+  expect(provider.props('theme')).toBe(null)
+  expect(provider.props('themeOverrides')?.common?.primaryColor).toBe(loginPalette.primary)
+  expect(document.documentElement.style.getPropertyValue('--color-primary')).toBe(
+    loginPalette.primary,
+  )
+  expect(document.documentElement.style.getPropertyValue('--color-background')).toBe(
+    loginPalette.background,
+  )
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(document.documentElement.style.colorScheme).toBe('light')
+  await wrapper.setProps({ variant: 'workspace' })
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(provider.props('themeOverrides')?.common?.primaryColor).toBe(palettes.dark.primary)
 })
 
 describe.each([false, true])('全局 Provider dark=%s', (dark) => {

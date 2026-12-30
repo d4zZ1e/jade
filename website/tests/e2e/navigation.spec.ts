@@ -78,6 +78,7 @@ test('键盘跳转与移动抽屉焦点恢复', async ({ page }) => {
 test('历史后退恢复滚动且焦点不会覆盖位置', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 500 })
   await page.goto('/settings')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, 180))
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
   await page.getByRole('link', { name: '组件示例', exact: true }).click()

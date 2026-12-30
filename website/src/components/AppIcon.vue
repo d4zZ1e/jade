@@ -10,6 +10,10 @@ const paths: Record<string, string> = {
   code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
   check: 'm5 12 4 4L19 6',
   jade: 'M5 5h14l-7 16L5 5Zm0 0 7 6 7-6',
+  login: 'M14 4h6v16h-6M3 12h12m-4-4 4 4-4 4',
+  tenant: 'M4 21h16M6 21V5l6-2 6 2v16M10 8h4M10 12h4M10 21v-5h4v5',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
 }
 </script>
 

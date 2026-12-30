@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
-import { RouterView } from 'vue-router'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { RouterView, useRoute } from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import AppProviders from '@/app/providers/AppProviders.vue'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()
+const route = useRoute()
+const standalone = computed(() => route.meta.layout === 'auth')
 onMounted(appearance.startSystemTracking)
 onUnmounted(appearance.stopSystemTracking)
 </script>
 
 <template>
-  <AppProviders :dark="appearance.isDark">
-    <AppLayout><RouterView /></AppLayout>
+  <AppProviders :dark="appearance.isDark" :variant="standalone ? 'login' : 'workspace'">
+    <RouterView v-if="standalone" />
+    <AppLayout v-else><RouterView /></AppLayout>
   </AppProviders>
 </template>
