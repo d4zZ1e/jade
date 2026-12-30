@@ -283,6 +283,7 @@ fn push_resource_filter(query: &mut QueryBuilder<Postgres>, filter: &ResourceFil
     }
 }
 
+#[cfg(test)]
 pub(super) async fn find_permission_by_code(
     connection: &mut PgConnection,
     code: &str,
@@ -319,6 +320,7 @@ pub(super) async fn find_permission_by_id(
     row.map(PermissionRow::into_domain).transpose()
 }
 
+#[cfg(test)]
 pub(super) async fn find_active_permission_by_id(
     connection: &mut PgConnection,
     id: SnowflakeId,

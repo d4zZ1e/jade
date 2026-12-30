@@ -915,7 +915,7 @@ async fn production_platform_routes_ignore_tenant_header_and_deny_without_side_e
     let password = "production-platform-password";
     state
         .services
-        .credential
+        .credential_commands
         .set_password(user.id, SecretString::from(password.to_owned()), actor())
         .await
         .unwrap();
@@ -1117,7 +1117,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
     let password = "production-platform-password";
     state
         .services
-        .credential
+        .credential_commands
         .set_password(user.id, SecretString::from(password.to_owned()), actor())
         .await
         .unwrap();
@@ -1175,7 +1175,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
 
     state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();

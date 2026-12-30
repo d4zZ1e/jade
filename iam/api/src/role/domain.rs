@@ -64,14 +64,6 @@ pub struct RoleFilter {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RolePermissionPolicy {
-    pub domain: String,
-    pub role_id: SnowflakeId,
-    pub resource_code: String,
-    pub action: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationIssue {
     pub field: String,
     pub code: String,

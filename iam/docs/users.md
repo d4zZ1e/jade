@@ -19,9 +19,8 @@
 - `list(UserFilter, PageRequest) -> Result<(Vec<User>, Pagination), UserError>`
 - `get(SnowflakeId) -> Result<User, UserError>`
 - `update(SnowflakeId, UserChanges, AuditActor) -> Result<User, UserError>`
-- `lock_existing(&mut PgConnection, SnowflakeId) -> Result<User, UserError>`
 
-`UserChanges.email` 表示缺失或新值；`display_name: Option<Option<String>>` 保留缺失、显式清空和新值三态；`status` 为缺失或目标状态。邮箱显式 `null`、未知字段和非法状态在持久化前拒绝。列表只允许 `username`、`email`、`status`、`created_at`、`updated_at`、`id` 排序，默认并始终追加 `id` 保持稳定次序；分页上限与现有 HTTP 契约一致。`lock_existing` 在调用方已有事务连接上执行 `FOR UPDATE`，供凭据模块验证并锁定用户，不自行提交或开启事务。
+`UserChanges.email` 表示缺失或新值；`display_name: Option<Option<String>>` 保留缺失、显式清空和新值三态；`status` 为缺失或目标状态。邮箱显式 `null`、未知字段和非法状态在持久化前拒绝。列表只允许 `username`、`email`、`status`、`created_at`、`updated_at`、`id` 排序，默认并始终追加 `id` 保持稳定次序；分页上限与现有 HTTP 契约一致。跨模块事务所需的 `lock_existing`（`FOR UPDATE`）与规范化 username 查询位于 crate 内 `user::tx`，仅由 application 层凭据、成员、角色与认证用例在既有事务或连接上调用。
 
 ## 事务与审计
 

@@ -1,19 +1,14 @@
-use iam_api::{AuditService, CredentialService, UserService};
+use iam_api::{AuditService, CredentialUseCases};
 use iam_http::SnowflakeGenerator;
 use secrecy::SecretString;
 use sqlx::PgPool;
 use std::sync::Arc;
 
 const SECRET: &str = "initial-credential-test-sentinel";
-fn service(pool: &PgPool, worker: u16) -> CredentialService {
+fn service(pool: &PgPool, worker: u16) -> CredentialUseCases {
     let ids = Arc::new(SnowflakeGenerator::new(worker).unwrap());
     let audit = AuditService::new(pool.clone());
-    CredentialService::new(
-        pool.clone(),
-        ids.clone(),
-        audit.clone(),
-        UserService::new(pool.clone(), ids, audit),
-    )
+    CredentialUseCases::new(pool.clone(), ids.clone(), audit)
 }
 fn secret(value: &str) -> SecretString {
     SecretString::from(value.to_owned())

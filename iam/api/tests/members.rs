@@ -106,7 +106,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     let bob = create_user(&services, &ids, "bob").await;
     let carol = create_user(&services, &ids, "carol").await;
     let dave = create_user(&services, &ids, "dave").await;
-    let members = services.member.clone();
+    let members = services.member_commands.clone();
 
     let alice_member = members
         .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids))
@@ -535,7 +535,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
     let baseline_user = create_user(&services, &ids, "baseline.member").await;
     let removed_user = create_user(&services, &ids, "removed.member").await;
     let blocked_user = create_user(&services, &ids, "blocked.member").await;
-    let members = services.member.clone();
+    let members = services.member_commands.clone();
     let baseline = members
         .add_for_platform(
             tenant.id,
@@ -682,7 +682,7 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     let services = common::services(pool.clone(), ids.clone());
     let tenant = create_tenant(&services, &ids, "concurrency").await;
     let user = create_user(&services, &ids, "concurrent.user").await;
-    let members = services.member.clone();
+    let members = services.member_commands.clone();
     let first = actor(&ids);
     let second = actor(&ids);
     let (one, two) = tokio::join!(
@@ -806,7 +806,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
     let removed_user = create_user(&services, &ids, "resolve.removed").await;
     let disabled_member_user = create_user(&services, &ids, "resolve.member.disabled").await;
     let other_user = create_user(&services, &ids, "resolve.other").await;
-    let members = services.member.clone();
+    let members = services.member_commands.clone();
 
     let active_member = members
         .add_for_platform(
@@ -945,7 +945,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
     let tenant_b_member = harness
         .state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant_b.id, NewMember { user_id: user_b.id }, actor(&ids))
         .await
         .unwrap();
@@ -1167,7 +1167,7 @@ async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(
         harness
             .state
             .services
-            .member
+            .member_commands
             .get_for_platform(tenant_b.id, tenant_b_member.id)
             .await
             .unwrap()
@@ -1399,7 +1399,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let carol = create_user(&seed.services, &ids, "tenant.member.carol").await;
     let operator_member = seed
         .services
-        .member
+        .member_commands
         .add_for_platform(
             tenant_a.id,
             NewMember {
@@ -1411,7 +1411,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
         .unwrap();
     let tenant_b_member = seed
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant_b.id, NewMember { user_id: bob.id }, actor(&ids))
         .await
         .unwrap();
@@ -1606,7 +1606,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     }
     assert_eq!(
         seed.services
-            .member
+            .member_commands
             .get_for_platform(tenant_b.id, tenant_b_member.id)
             .await
             .unwrap()
@@ -1750,14 +1750,14 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     let target_user = create_user(&state.services, &ids, "production.target").await;
     let member = state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor(&ids))
         .await
         .unwrap();
     let password = "{{SECRET_4sy4ta9k}}";
     state
         .services
-        .credential
+        .credential_commands
         .set_password(
             user.id,
             SecretString::from(password.to_owned()),
@@ -1788,7 +1788,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     let tenant_before = state.services.tenant.get(tenant.id).await.unwrap();
     let member_before = state
         .services
-        .member
+        .member_commands
         .get_for_platform(tenant.id, member.id)
         .await
         .unwrap();
@@ -1880,7 +1880,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     assert_eq!(tenant_after_denied.updated_at, tenant_before.updated_at);
     let member_after_denied = state
         .services
-        .member
+        .member_commands
         .get_for_platform(tenant.id, member.id)
         .await
         .unwrap();
@@ -1911,7 +1911,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
 
     state
         .services
-        .member
+        .member_commands
         .update_for_platform(
             tenant.id,
             member.id,
@@ -1939,7 +1939,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
 
     state
         .services
-        .member
+        .member_commands
         .update_for_platform(
             tenant.id,
             member.id,
@@ -1967,7 +1967,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
 
     state
         .services
-        .member
+        .member_commands
         .restore_for_platform(tenant.id, member.id, actor(&ids))
         .await
         .unwrap();

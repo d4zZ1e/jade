@@ -7,7 +7,7 @@ use iam_http::SnowflakeId;
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 #[derive(Debug)]
-pub(super) enum RepositoryError {
+pub(crate) enum RepositoryError {
     CodeConflict,
     SystemNameConflict,
     Db(DbError),
@@ -65,7 +65,7 @@ impl RoleRow {
     }
 }
 
-pub(super) async fn find_by_id(
+pub(crate) async fn find_by_id(
     connection: &mut PgConnection,
     domain: &str,
     id: SnowflakeId,
@@ -85,7 +85,7 @@ pub(super) async fn find_by_id(
     row.map(RoleRow::into_domain).transpose()
 }
 
-pub(super) async fn lock_by_id(
+pub(crate) async fn lock_by_id(
     connection: &mut PgConnection,
     domain: &str,
     id: SnowflakeId,
@@ -105,7 +105,7 @@ pub(super) async fn lock_by_id(
     row.map(RoleRow::into_domain).transpose()
 }
 
-pub(super) async fn find_by_code(
+pub(crate) async fn find_by_code(
     connection: &mut PgConnection,
     domain: &str,
     code: &str,
@@ -125,7 +125,7 @@ pub(super) async fn find_by_code(
     row.map(RoleRow::into_domain).transpose()
 }
 
-pub(super) async fn lock_by_domain_code(
+pub(crate) async fn lock_by_domain_code(
     connection: &mut PgConnection,
     domain: &str,
     code: &str,
@@ -146,7 +146,7 @@ pub(super) async fn lock_by_domain_code(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn insert(
+pub(crate) async fn insert(
     connection: &mut PgConnection,
     id: SnowflakeId,
     tenant_id: Option<SnowflakeId>,
@@ -182,7 +182,7 @@ pub(super) async fn insert(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn update(
+pub(crate) async fn update(
     connection: &mut PgConnection,
     domain: &str,
     id: SnowflakeId,
@@ -212,7 +212,7 @@ pub(super) async fn update(
     row.map(RoleRow::into_domain).transpose()
 }
 
-pub(super) async fn delete(
+pub(crate) async fn delete(
     connection: &mut PgConnection,
     domain: &str,
     id: SnowflakeId,
@@ -230,7 +230,7 @@ pub(super) async fn delete(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn count(
+pub(crate) async fn count(
     connection: &mut PgConnection,
     domain: &str,
     filter: &RoleFilter,
@@ -247,7 +247,7 @@ pub(super) async fn count(
     u64::try_from(count).map_err(|_| RepositoryError::Db(DbError::Internal))
 }
 
-pub(super) async fn page(
+pub(crate) async fn page(
     connection: &mut PgConnection,
     domain: &str,
     filter: &RoleFilter,
@@ -300,7 +300,7 @@ fn push_domain_and_filter(query: &mut QueryBuilder<Postgres>, domain: &str, filt
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn insert_role_permission(
+pub(crate) async fn insert_role_permission(
     connection: &mut PgConnection,
     id: SnowflakeId,
     tenant_id: Option<SnowflakeId>,
@@ -329,7 +329,7 @@ pub(super) async fn insert_role_permission(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn delete_role_permission(
+pub(crate) async fn delete_role_permission(
     connection: &mut PgConnection,
     domain: &str,
     role_id: SnowflakeId,
@@ -348,7 +348,7 @@ pub(super) async fn delete_role_permission(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn delete_role_permissions_for_role(
+pub(crate) async fn delete_role_permissions_for_role(
     connection: &mut PgConnection,
     domain: &str,
     role_id: SnowflakeId,
@@ -397,7 +397,7 @@ impl RolePermissionRow {
     }
 }
 
-pub(super) async fn list_role_permissions(
+pub(crate) async fn list_role_permissions(
     connection: &mut PgConnection,
     domain: &str,
     role_id: SnowflakeId,
@@ -426,7 +426,7 @@ pub(super) async fn list_role_permissions(
         .collect()
 }
 
-pub(super) async fn list_role_permission_ids(
+pub(crate) async fn list_role_permission_ids(
     connection: &mut PgConnection,
     domain: &str,
     role_id: SnowflakeId,
@@ -444,7 +444,7 @@ pub(super) async fn list_role_permission_ids(
         .collect()
 }
 
-pub(super) async fn count_assignments_for_role(
+pub(crate) async fn count_assignments_for_role(
     connection: &mut PgConnection,
     domain: &str,
     role_id: SnowflakeId,
@@ -465,7 +465,7 @@ pub(super) async fn count_assignments_for_role(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn insert_member_role(
+pub(crate) async fn insert_member_role(
     connection: &mut PgConnection,
     id: SnowflakeId,
     tenant_id: SnowflakeId,
@@ -494,7 +494,7 @@ pub(super) async fn insert_member_role(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn delete_member_role(
+pub(crate) async fn delete_member_role(
     connection: &mut PgConnection,
     tenant_id: SnowflakeId,
     member_id: SnowflakeId,
@@ -513,7 +513,7 @@ pub(super) async fn delete_member_role(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn insert_platform_user_role(
+pub(crate) async fn insert_platform_user_role(
     connection: &mut PgConnection,
     id: SnowflakeId,
     user_id: SnowflakeId,
@@ -540,7 +540,7 @@ pub(super) async fn insert_platform_user_role(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn delete_platform_user_role(
+pub(crate) async fn delete_platform_user_role(
     connection: &mut PgConnection,
     user_id: SnowflakeId,
     role_id: SnowflakeId,
@@ -554,7 +554,7 @@ pub(super) async fn delete_platform_user_role(
     Ok(result.rows_affected() == 1)
 }
 
-pub(super) async fn list_member_roles(
+pub(crate) async fn list_member_roles(
     connection: &mut PgConnection,
     domain: &str,
     tenant_id: SnowflakeId,
@@ -579,7 +579,7 @@ pub(super) async fn list_member_roles(
     rows.into_iter().map(RoleRow::into_domain).collect()
 }
 
-pub(super) async fn list_platform_user_roles(
+pub(crate) async fn list_platform_user_roles(
     connection: &mut PgConnection,
     user_id: SnowflakeId,
 ) -> Result<Vec<Role>, RepositoryError> {
@@ -601,14 +601,16 @@ pub(super) async fn list_platform_user_roles(
 }
 
 #[derive(Debug, FromRow)]
-pub(super) struct PolicyRow {
+#[cfg(test)]
+pub(crate) struct PolicyRow {
     pub domain: String,
     pub role_id: i64,
     pub resource_code: String,
     pub action: String,
 }
 
-pub(super) async fn active_role_permissions_for_domain(
+#[cfg(test)]
+pub(crate) async fn active_role_permissions_for_domain(
     connection: &mut PgConnection,
     domain: &str,
 ) -> Result<Vec<PolicyRow>, RepositoryError> {
@@ -632,7 +634,8 @@ pub(super) async fn active_role_permissions_for_domain(
     Ok(rows)
 }
 
-pub(super) async fn active_role_ids_for_member(
+#[cfg(test)]
+pub(crate) async fn active_role_ids_for_member(
     connection: &mut PgConnection,
     tenant_id: SnowflakeId,
     member_id: SnowflakeId,
@@ -660,7 +663,8 @@ pub(super) async fn active_role_ids_for_member(
         .collect()
 }
 
-pub(super) async fn active_role_ids_for_platform_user(
+#[cfg(test)]
+pub(crate) async fn active_role_ids_for_platform_user(
     connection: &mut PgConnection,
     user_id: SnowflakeId,
 ) -> Result<Vec<SnowflakeId>, RepositoryError> {
@@ -683,7 +687,7 @@ pub(super) async fn active_role_ids_for_platform_user(
         .collect()
 }
 
-pub(super) async fn has_active_platform_role(
+pub(crate) async fn has_active_platform_role(
     connection: &mut PgConnection,
     user_id: SnowflakeId,
 ) -> Result<bool, RepositoryError> {
@@ -706,7 +710,7 @@ pub(super) async fn has_active_platform_role(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn upsert_system_role(
+pub(crate) async fn upsert_system_role(
     connection: &mut PgConnection,
     id: SnowflakeId,
     tenant_id: Option<SnowflakeId>,
@@ -980,6 +984,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(policies.len(), 1);
+        assert_eq!(policies[0].domain, domain_a);
+        assert_eq!(policies[0].role_id, role.id.get());
         assert_eq!(policies[0].resource_code, "iam:role");
         assert_eq!(policies[0].action, "read");
 

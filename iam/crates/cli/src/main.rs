@@ -137,25 +137,8 @@ async fn seed(
         .map_err(|e| e.to_string())?,
     );
     let audit = iam_api::AuditService::new(pool.clone());
-    let tenants = iam_api::TenantService::new(pool.clone(), ids.clone(), audit.clone());
-    let users = iam_api::UserService::new(pool.clone(), ids.clone(), audit.clone());
-    let members = iam_api::MemberService::new(
-        pool.clone(),
-        ids.clone(),
-        audit.clone(),
-        tenants.clone(),
-        users.clone(),
-    );
     let catalog = iam_api::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
-    let roles = iam_api::RoleService::new(
-        pool.clone(),
-        ids.clone(),
-        audit.clone(),
-        catalog.clone(),
-        tenants,
-        members,
-        users.clone(),
-    );
+    let roles = iam_api::RoleService::new(pool.clone(), ids.clone(), audit.clone());
     catalog
         .sync()
         .await
@@ -171,7 +154,7 @@ async fn seed(
             .map_err(|error| format!("platform admin bootstrap failed: {}", error.code()))?;
     }
     if let Some(secret) = args.initial_admin_password {
-        let credentials = iam_api::CredentialService::new(pool.clone(), ids, audit, users);
+        let credentials = iam_api::CredentialUseCases::new(pool.clone(), ids, audit);
         let (metadata, created) = credentials
             .initialize_initial_admin_password(secret)
             .await

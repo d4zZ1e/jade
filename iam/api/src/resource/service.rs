@@ -1,6 +1,6 @@
 use super::{
     catalog::{PERMISSION_DEFINITIONS, validate_definitions},
-    domain::{Permission, PermissionFilter, Resource, ResourceFilter, ResourceScope},
+    domain::{Permission, PermissionFilter, Resource, ResourceFilter},
     error::ResourceError,
     repository,
 };
@@ -142,56 +142,6 @@ impl CatalogService {
         repository::find_active_permission_by_code(&mut connection, code)
             .await?
             .ok_or(ResourceError::PermissionNotFound)
-    }
-
-    pub async fn find_permission_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        code: &str,
-    ) -> Result<Option<Permission>, ResourceError> {
-        repository::find_permission_by_code(connection, code)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn find_permission_by_id_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        id: SnowflakeId,
-    ) -> Result<Option<Permission>, ResourceError> {
-        repository::find_permission_by_id(connection, id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn find_active_permission_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        code: &str,
-    ) -> Result<Option<Permission>, ResourceError> {
-        repository::find_active_permission_by_code(connection, code)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn find_active_permission_by_id_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        id: SnowflakeId,
-    ) -> Result<Option<Permission>, ResourceError> {
-        repository::find_active_permission_by_id(connection, id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn list_active_permissions_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        scope: ResourceScope,
-    ) -> Result<Vec<Permission>, ResourceError> {
-        repository::list_active_permissions_by_scope(connection, scope)
-            .await
-            .map_err(Into::into)
     }
 
     async fn sync_in_transaction(
@@ -370,7 +320,7 @@ fn permission_sort_columns(sort: &[(&'static str, bool)]) -> Vec<(&'static str, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resource::domain::{PermissionStatus, ResourceStatus};
+    use crate::resource::domain::{PermissionStatus, ResourceScope, ResourceStatus};
     use iam_database::PgPool;
     use std::collections::BTreeSet;
 
@@ -463,8 +413,7 @@ mod tests {
 
         let mut tx = pool.begin().await.unwrap();
         assert_eq!(
-            catalog
-                .find_active_permission_in_tx(&mut tx, "iam:role:read")
+            crate::resource::tx::find_active_permission(&mut tx, "iam:role:read")
                 .await
                 .unwrap()
                 .unwrap()
@@ -472,8 +421,7 @@ mod tests {
             "9002".parse().unwrap()
         );
         assert_eq!(
-            catalog
-                .list_active_permissions_in_tx(&mut tx, ResourceScope::Tenant)
+            crate::resource::tx::list_active_permissions(&mut tx, ResourceScope::Tenant)
                 .await
                 .unwrap()
                 .len(),
@@ -595,8 +543,7 @@ mod tests {
 
         let mut tx = pool.begin().await.unwrap();
         assert_eq!(
-            catalog
-                .find_permission_in_tx(&mut tx, "iam:role:read")
+            repository::find_permission_by_code(&mut tx, "iam:role:read")
                 .await
                 .unwrap()
                 .unwrap()
@@ -605,8 +552,7 @@ mod tests {
         );
         let permission_id = permissions[0].id;
         assert_eq!(
-            catalog
-                .find_permission_by_id_in_tx(&mut tx, permission_id)
+            repository::find_permission_by_id(&mut tx, permission_id)
                 .await
                 .unwrap()
                 .unwrap()
@@ -614,8 +560,7 @@ mod tests {
             permission_id
         );
         assert_eq!(
-            catalog
-                .find_active_permission_by_id_in_tx(&mut tx, permission_id)
+            repository::find_active_permission_by_id(&mut tx, permission_id)
                 .await
                 .unwrap()
                 .unwrap()

@@ -22,11 +22,10 @@
 - `list(TenantFilter, PageRequest) -> Result<(Vec<Tenant>, Pagination), TenantError>`
 - `get(SnowflakeId) -> Result<Tenant, TenantError>`
 - `update(SnowflakeId, TenantChanges, AuditActor) -> Result<Tenant, TenantError>`
-- `lock_existing(&mut PgConnection, SnowflakeId) -> Result<Tenant, TenantError>`
 
 `TenantChanges.name` 为 `Option<String>`，`status` 为 `Option<TenantStatus>`。`code` 不在更新输入中。列表状态过滤为 `active` 或 `disabled`，排序白名单为 `code`、`name`、`status`、`created_at`、`updated_at`、`id`，默认按 `id`，并始终追加 `id` 保证稳定分页；非法分页、过滤或排序在查询前返回 422。
 
-`lock_existing` 在调用方事务连接上对租户行执行 `FOR UPDATE`，供成员模块在创建关系前验证目标租户存在；它不自行开启或提交事务。
+跨模块事务操作不通过 `TenantService` 暴露：`tenant::tx` 仅向 crate 内 application 提供 `lock_existing`（`FOR UPDATE`）、存在性与租户 ID 列表查询，供成员、角色与系统角色同步编排使用，不自行开启或提交事务。
 
 ## 事务与审计
 

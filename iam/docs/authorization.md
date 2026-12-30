@@ -26,7 +26,7 @@ m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
 - 平台域为 `platform`；租户域为 `tenant:<tenant_id>`。
 - subject 为 `user:<user_id>` 或 `role:<role_id>`；`g` 仅装载 active 角色分配，不写入角色到角色的 `g`，因此没有隐式继承。
 - `obj` 为资源码（例如 `iam:role`），`act` 为动作（例如 `read`）。`p` 仅装载 active 角色、active 权限、active Resource 且 scope 匹配的授予。
-- 每个授权请求在 `REPEATABLE READ READ ONLY` 事务中通过 `RoleService` 与 `CatalogService` 公开事务方法读取一致快照，构造请求局部 `casbin::Enforcer` + `MemoryAdapter` 后调用 `enforce`。允许决定只来自 `casbin-rs` 返回值，加载失败、未注册权限、停用权限、域不匹配或没有显式 allow 均失败关闭。
+- 每个授权请求在 `REPEATABLE READ READ ONLY` 事务中由 `permission` 模块自己的只读授权查询模型读取一致快照（active 权限定义、当前域 active 角色分配与 `role_permissions`），不调用其他模块 Service 或跨模块事务接口；随后构造请求局部 `casbin::Enforcer` + `MemoryAdapter` 并调用 `enforce`。允许决定只来自 `casbin-rs` 返回值，加载失败、未注册权限、停用权限、域不匹配或没有显式 allow 均失败关闭。
 - 不做进程内策略缓存；角色禁用、权限撤销、目录停用或主体状态变化在后续请求立即生效，不存在跨实例旧副本，也不承诺中断已经执行中的并发请求。
 
 ## 强制门禁顺序
@@ -73,7 +73,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 - 角色状态仅允许 `active` 或 `disabled`；创建固定 `is_system = false`、`status = active`、`version = 1`。
 - PATCH 使用三态 `description`（缺失保持、`null` 清空、字符串替换）并必须提交当前 `version`；DELETE 通过查询参数提交当前 `version`。版本不匹配返回 412 `ROLE.VERSION_CONFLICT`，不覆盖其他管理员更新，不消耗版本或写成功审计。
 - DELETE 仅允许删除非系统且没有任何成员/平台用户分配的角色，并同事务清理角色权限关系；仍有分配返回 409 `ROLE.IN_USE`。
-- 角色权限授予/撤销先锁定角色并校验系统保护，再经 `CatalogService` 校验 active 与 scope 匹配；`INSERT ... ON CONFLICT DO NOTHING` / `DELETE` 按实际影响行数判断是否写成功审计，重复请求幂等且不重复写成功审计。
+- 角色权限授予/撤销由 `application/role.rs` 编排：先经 `role::tx` 锁定角色并校验系统保护，再经 `resource::tx` 只读校验 active 与 scope 匹配，写入与审计同事务提交；`INSERT ... ON CONFLICT DO NOTHING` / `DELETE` 按实际影响行数判断是否写成功审计，重复请求幂等且不重复写成功审计。
 - 租户成员角色分配先验证成员属于可信租户且为 active，再验证角色属于同一租户；平台用户角色分配验证全局用户 active 且角色为平台域。重复分配/取消幂等；成员 disabled/removed 或用户 disabled 时关系可以保留，但不会产生有效授权。
 
 ## 资源归属与 SQL 作用域

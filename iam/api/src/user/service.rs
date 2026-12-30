@@ -1,11 +1,11 @@
 use super::{
-    domain::{NewUser, User, UserChanges, UserFilter, UserStatus, normalize_username},
+    domain::{NewUser, User, UserChanges, UserFilter, UserStatus},
     error::UserError,
     repository,
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService};
 use chrono::Utc;
-use iam_database::{PgConnection, PgPool};
+use iam_database::PgPool;
 use iam_http::{PageRequest, Pagination};
 use iam_http::{SnowflakeGenerator, SnowflakeId};
 use serde_json::json;
@@ -140,23 +140,6 @@ impl UserService {
         repository::find_by_id(&mut connection, id)
             .await?
             .ok_or(UserError::NotFound)
-    }
-
-    pub(crate) fn normalize_authentication_username(raw: &str) -> Result<String, UserError> {
-        normalize_username(raw).map_err(UserError::from)
-    }
-
-    pub(crate) async fn find_by_normalized_username(
-        &self,
-        username: &str,
-    ) -> Result<Option<User>, UserError> {
-        let mut connection = self.pool.acquire().await.map_err(|error| {
-            crate::error::sql_error("user.acquire", error);
-            UserError::Internal
-        })?;
-        repository::find_by_username(&mut connection, username)
-            .await
-            .map_err(Into::into)
     }
 
     pub async fn list(
@@ -344,16 +327,6 @@ impl UserService {
         Ok(updated)
     }
 
-    pub async fn lock_existing(
-        &self,
-        connection: &mut PgConnection,
-        id: SnowflakeId,
-    ) -> Result<User, UserError> {
-        repository::lock_by_id(connection, id)
-            .await?
-            .ok_or(UserError::NotFound)
-    }
-
     fn next_id(&self) -> Result<SnowflakeId, UserError> {
         self.ids.next_id().map_err(|_| {
             crate::error::internal("user.service");
@@ -403,7 +376,7 @@ mod tests {
     async fn normalized_lookup_finds_active_disabled_and_missing_users(pool: PgPool) {
         let ids = Arc::new(SnowflakeGenerator::new(61).unwrap());
         let audit = AuditService::new(pool.clone());
-        let service = UserService::new(pool, ids.clone(), audit);
+        let service = UserService::new(pool.clone(), ids.clone(), audit);
         let actor = AuditActor {
             request_id: RequestId::now_v7(),
             actor_id: ids.next_id().unwrap(),
@@ -420,11 +393,11 @@ mod tests {
             .await
             .unwrap();
         let normalized =
-            UserService::normalize_authentication_username("  ALICE.AUTHENTICATION ").unwrap();
+            crate::user::tx::normalize_authentication_username("  ALICE.AUTHENTICATION ").unwrap();
         assert_eq!(normalized, "alice.authentication");
+        let mut connection = pool.acquire().await.unwrap();
         assert_eq!(
-            service
-                .find_by_normalized_username(&normalized)
+            crate::user::tx::find_by_normalized_username(&mut connection, &normalized)
                 .await
                 .unwrap()
                 .unwrap(),
@@ -443,8 +416,7 @@ mod tests {
             .unwrap();
         assert_eq!(disabled.status, UserStatus::Disabled);
         assert_eq!(
-            service
-                .find_by_normalized_username(&normalized)
+            crate::user::tx::find_by_normalized_username(&mut connection, &normalized)
                 .await
                 .unwrap()
                 .unwrap()
@@ -452,8 +424,7 @@ mod tests {
             UserStatus::Disabled
         );
         assert!(
-            service
-                .find_by_normalized_username("nobody.here")
+            crate::user::tx::find_by_normalized_username(&mut connection, "nobody.here")
                 .await
                 .unwrap()
                 .is_none()

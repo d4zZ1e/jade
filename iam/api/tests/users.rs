@@ -266,12 +266,12 @@ async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
     assert_eq!(users.get(carol.id).await.unwrap(), carol);
 
     let mut tx = pool.begin().await.unwrap();
-    let locked = services
-        .user
-        .lock_existing(&mut tx, alice.id)
+    let locked: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+        .bind(alice.id.get())
+        .fetch_optional(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(locked.id, alice.id);
+    assert_eq!(locked, Some(alice.id.get()));
     sqlx::query("UPDATE users SET display_name='temporary' WHERE id=$1")
         .bind(alice.id.get())
         .execute(&mut *tx)
@@ -283,13 +283,12 @@ async fn user_crud_list_conflicts_and_lock_share_transaction(pool: PgPool) {
         Some("Alice Updated")
     );
     let mut tx = pool.begin().await.unwrap();
-    assert!(matches!(
-        services
-            .user
-            .lock_existing(&mut tx, ids.next_id().unwrap())
-            .await,
-        Err(UserError::NotFound)
-    ));
+    let missing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+        .bind(ids.next_id().unwrap().get())
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    assert!(missing.is_none());
     tx.rollback().await.unwrap();
 
     let payloads: String = sqlx::query_scalar(

@@ -38,7 +38,7 @@ pub(super) async fn put(
     let actor = actor(&context)?;
     let (metadata, _) = state
         .services
-        .credential
+        .credential_commands
         .set_password(user_id, request.password, actor)
         .await?;
     let status = StatusCode::OK;
@@ -60,7 +60,7 @@ pub(super) async fn delete(
     let actor = actor(&context)?;
     state
         .services
-        .credential
+        .credential_commands
         .revoke_password(user_id, actor)
         .await?;
     Ok(Json(Success::empty(context.request_id)).into_response())

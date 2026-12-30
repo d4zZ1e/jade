@@ -7,6 +7,7 @@ mod handler;
 mod repository;
 mod router;
 mod service;
+pub(crate) mod tx;
 
 pub use domain::{
     Permission, PermissionFilter, PermissionStatus, Resource, ResourceFilter, ResourceScope,

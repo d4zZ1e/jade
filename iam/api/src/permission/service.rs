@@ -1,9 +1,8 @@
 use super::model::RBAC_WITH_DOMAINS_MODEL;
-use crate::CatalogService;
-use crate::role::{RolePermissionPolicy, RoleService};
 use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi};
-use iam_database::PgPool;
+use iam_database::{PgConnection, PgPool};
 use iam_http::{Principal, PrincipalScope, SecurityError, SnowflakeId};
+use sqlx::FromRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnershipRule {
@@ -14,17 +13,11 @@ pub enum OwnershipRule {
 #[derive(Clone)]
 pub struct AuthorizationService {
     pool: PgPool,
-    roles: RoleService,
-    catalog: CatalogService,
 }
 
 impl AuthorizationService {
-    pub fn new(pool: PgPool, roles: RoleService, catalog: CatalogService) -> Self {
-        Self {
-            pool,
-            roles,
-            catalog,
-        }
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 
     pub fn ensure_ownership(
@@ -64,16 +57,18 @@ impl AuthorizationService {
     }
 
     async fn evaluate(&self, principal: &Principal, permission_code: &str) -> Result<bool, ()> {
-        let (domain, subject, tenant_scope) = match principal.scope() {
+        let (domain, expected_scope, subject, tenant_scope) = match principal.scope() {
             PrincipalScope::Platform => (
                 "platform".to_owned(),
+                "platform",
                 subject(principal.identity().user_id()),
                 None,
             ),
             PrincipalScope::Tenant => {
                 let context = principal.tenant().ok_or(())?;
                 (
-                    crate::role::tenant_domain(context.tenant_id()),
+                    format!("tenant:{}", context.tenant_id().get()),
+                    "tenant",
                     subject(principal.identity().user_id()),
                     Some((context.tenant_id(), context.member_id())),
                 )
@@ -86,42 +81,28 @@ impl AuthorizationService {
             .execute(&mut *tx)
             .await
             .map_err(|_| ())?;
-        let permission = self
-            .catalog
-            .find_active_permission_in_tx(&mut tx, permission_code)
+        let permission = active_permission(&mut tx, permission_code)
             .await
             .map_err(|_| ())?
             .ok_or(())?;
-        let scope_matches = match principal.scope() {
-            PrincipalScope::Platform => permission.scope.matches_role_tenant(None),
-            PrincipalScope::Tenant => permission
-                .scope
-                .matches_role_tenant(tenant_scope.map(|v| v.0)),
-            _ => false,
-        };
-        if !scope_matches {
+        if permission.scope != expected_scope {
             return Ok(false);
         }
         let role_ids = match principal.scope() {
-            PrincipalScope::Platform => self
-                .roles
-                .active_role_ids_for_platform_user_in_tx(&mut tx, principal.identity().user_id())
-                .await
-                .map_err(|_| ())?,
+            PrincipalScope::Platform => {
+                active_role_ids_for_platform_user(&mut tx, principal.identity().user_id())
+                    .await
+                    .map_err(|_| ())?
+            }
             PrincipalScope::Tenant => {
                 let (tenant_id, member_id) = tenant_scope.ok_or(())?;
-                self.roles
-                    .active_role_ids_for_member_in_tx(&mut tx, tenant_id, member_id)
+                active_role_ids_for_member(&mut tx, tenant_id, member_id)
                     .await
                     .map_err(|_| ())?
             }
             _ => return Ok(false),
         };
-        let policies = self
-            .roles
-            .active_role_permission_policies_for_domain_in_tx(&mut tx, &domain)
-            .await
-            .map_err(|_| ())?;
+        let policies = active_policies(&mut tx, &domain).await.map_err(|_| ())?;
         tx.commit().await.map_err(|_| ())?;
 
         evaluate_snapshot(
@@ -137,6 +118,124 @@ impl AuthorizationService {
     }
 }
 
+#[derive(FromRow)]
+struct PermissionSnapshot {
+    resource_code: String,
+    scope: String,
+    action: String,
+}
+
+#[derive(FromRow)]
+struct PolicySnapshot {
+    domain: String,
+    role_id: i64,
+    resource_code: String,
+    action: String,
+}
+
+#[derive(Clone, Debug)]
+struct SnapshotPolicy {
+    domain: String,
+    role_id: SnowflakeId,
+    resource_code: String,
+    action: String,
+}
+
+async fn active_permission(
+    connection: &mut PgConnection,
+    permission_code: &str,
+) -> Result<Option<PermissionSnapshot>, sqlx::Error> {
+    sqlx::query_as::<_, PermissionSnapshot>(
+        "SELECT r.code AS resource_code, r.scope, p.action \
+         FROM permissions p \
+         JOIN resources r ON r.id = p.resource_id \
+         WHERE p.code = $1 AND p.status = 'active' AND r.status = 'active'",
+    )
+    .bind(permission_code)
+    .fetch_optional(&mut *connection)
+    .await
+}
+
+async fn active_role_ids_for_platform_user(
+    connection: &mut PgConnection,
+    user_id: SnowflakeId,
+) -> Result<Vec<SnowflakeId>, sqlx::Error> {
+    let rows: Vec<i64> = sqlx::query_scalar(
+        "SELECT r.id FROM platform_user_roles pur \
+         JOIN roles r ON r.id = pur.role_id AND r.domain = pur.domain \
+         JOIN users u ON u.id = pur.user_id \
+         WHERE pur.user_id = $1 AND pur.domain = 'platform' \
+           AND r.status = 'active' AND u.status = 'active' \
+         ORDER BY r.id",
+    )
+    .bind(user_id.get())
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|id| {
+            SnowflakeId::try_from(id).map_err(|_| sqlx::Error::Decode("invalid role id".into()))
+        })
+        .collect()
+}
+
+async fn active_role_ids_for_member(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+    member_id: SnowflakeId,
+) -> Result<Vec<SnowflakeId>, sqlx::Error> {
+    let rows: Vec<i64> = sqlx::query_scalar(
+        "SELECT r.id FROM tenant_member_roles tmr \
+         JOIN roles r ON r.id = tmr.role_id AND r.domain = tmr.domain \
+         JOIN tenant_members tm ON tm.id = tmr.member_id AND tm.tenant_id = tmr.tenant_id \
+         JOIN users u ON u.id = tm.user_id \
+         JOIN tenants t ON t.id = tm.tenant_id \
+         WHERE tmr.tenant_id = $1 AND tmr.member_id = $2 \
+           AND r.status = 'active' AND tm.status = 'active' \
+           AND u.status = 'active' AND t.status = 'active' \
+         ORDER BY r.id",
+    )
+    .bind(tenant_id.get())
+    .bind(member_id.get())
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|id| {
+            SnowflakeId::try_from(id).map_err(|_| sqlx::Error::Decode("invalid role id".into()))
+        })
+        .collect()
+}
+
+async fn active_policies(
+    connection: &mut PgConnection,
+    domain: &str,
+) -> Result<Vec<SnapshotPolicy>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, PolicySnapshot>(
+        "SELECT rp.domain, rp.role_id, r.code AS resource_code, p.action \
+         FROM role_permissions rp \
+         JOIN roles ro ON ro.id = rp.role_id AND ro.domain = rp.domain \
+         JOIN permissions p ON p.id = rp.permission_id \
+         JOIN resources r ON r.id = p.resource_id \
+         WHERE rp.domain = $1 AND ro.status = 'active' \
+           AND p.status = 'active' AND r.status = 'active' \
+           AND r.scope = CASE WHEN $1 = 'platform' THEN 'platform' ELSE 'tenant' END \
+         ORDER BY rp.role_id, p.id",
+    )
+    .bind(domain)
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(SnapshotPolicy {
+                domain: row.domain,
+                role_id: SnowflakeId::try_from(row.role_id)
+                    .map_err(|_| sqlx::Error::Decode("invalid role id".into()))?,
+                resource_code: row.resource_code,
+                action: row.action,
+            })
+        })
+        .collect()
+}
+
 fn subject(user_id: SnowflakeId) -> String {
     format!("user:{}", user_id.get())
 }
@@ -149,7 +248,7 @@ async fn evaluate_snapshot(
     subject: &str,
     domain: &str,
     role_ids: &[SnowflakeId],
-    policies: &[RolePermissionPolicy],
+    policies: &[SnapshotPolicy],
     resource_code: &str,
     action: &str,
 ) -> casbin::Result<bool> {
@@ -180,7 +279,7 @@ async fn evaluate_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AuditService, MemberService, TenantService, UserService};
+    use crate::{AuditService, CatalogService, RoleService};
     use iam_database::{PgPool, PgPoolOptions};
     use iam_http::{IdentityEvidence, RequestId, RoutePolicy, Security, SecurityBackend};
     use std::sync::Arc;
@@ -190,8 +289,8 @@ mod tests {
         SnowflakeId::try_from(value).unwrap()
     }
 
-    fn policy(role: i64, domain: &str, resource_code: &str, action: &str) -> RolePermissionPolicy {
-        RolePermissionPolicy {
+    fn policy(role: i64, domain: &str, resource_code: &str, action: &str) -> SnapshotPolicy {
+        SnapshotPolicy {
             domain: domain.into(),
             role_id: role_id(role),
             resource_code: resource_code.into(),
@@ -273,26 +372,9 @@ mod tests {
     fn services(pool: PgPool) -> (CatalogService, RoleService, AuthorizationService) {
         let ids = Arc::new(iam_http::SnowflakeGenerator::new(53).unwrap());
         let audit = AuditService::new(pool.clone());
-        let tenants = TenantService::new(pool.clone(), ids.clone(), audit.clone());
-        let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
-        let members = MemberService::new(
-            pool.clone(),
-            ids.clone(),
-            audit.clone(),
-            tenants.clone(),
-            users.clone(),
-        );
         let catalog = CatalogService::new(pool.clone(), ids.clone(), audit.clone());
-        let roles = RoleService::new(
-            pool.clone(),
-            ids,
-            audit,
-            catalog.clone(),
-            tenants,
-            members,
-            users,
-        );
-        let authorization = AuthorizationService::new(pool, roles.clone(), catalog.clone());
+        let roles = RoleService::new(pool.clone(), ids, audit);
+        let authorization = AuthorizationService::new(pool);
         (catalog, roles, authorization)
     }
 

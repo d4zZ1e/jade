@@ -9,7 +9,7 @@
 - `status`：仅允许 `active`、`disabled`、`removed`，新成员为 `active`。
 - `created_at`/`updated_at`：UTC `TIMESTAMPTZ`；状态变化只更新 `status` 与 `updated_at`。
 
-`tenant_members_tenant_user_key UNIQUE (tenant_id, user_id)` 保证同一用户在同一租户最多一条关系；`tenant_members_status_valid` 等 CHECK 拒绝非法状态和 ID；`tenant_members_tenant_status_id` 索引支持租户内按状态过滤和稳定分页。表没有指向 `tenants(id)` 或 `users(id)` 的外键；正常应用路径在创建成员的同一事务中调用 `TenantService::lock_existing` 与 `UserService::lock_existing` 验证引用，唯一约束作为并发最终防线。用户、租户和成员均无物理删除路径，运行角色也没有两表的 DELETE、TRUNCATE 或 DDL 权限。
+`tenant_members_tenant_user_key UNIQUE (tenant_id, user_id)` 保证同一用户在同一租户最多一条关系；`tenant_members_status_valid` 等 CHECK 拒绝非法状态和 ID；`tenant_members_tenant_status_id` 索引支持租户内按状态过滤和稳定分页。表没有指向 `tenants(id)` 或 `users(id)` 的外键；正常应用路径由 `application/membership.rs` 在同一事务中按固定顺序调用 `tenant::tx::lock_existing` 与 `user::tx::lock_existing` 验证引用，再调用 `member::tx` 写入，唯一约束作为并发最终防线。用户、租户和成员均无物理删除路径，运行角色也没有两表的 DELETE、TRUNCATE 或 DDL 权限。
 
 ## 成员状态机
 
@@ -28,10 +28,11 @@
 
 ## 服务接口
 
-`iam_api::MemberService` 提供两组共享同一状态机、repository 和审计逻辑的入口，repository 始终模块私有：
+模块按读写拆分：`iam_api::MemberService` 提供本模块读取与上下文解析；`iam_api::MemberUseCases`（`api/src/application/membership.rs`）编排跨模块写事务、锁顺序与审计；repository 与 `member::tx` 的事务片段不跨模块公开。
 
-- 平台入口：`list_for_platform`、`get_for_platform`、`add_for_platform`、`update_for_platform`、`restore_for_platform`；目标 `tenant_id` 来自平台路由路径，写入操作记录 `Platform` actor 与目标租户。
-- 租户入口：`list_for_tenant`、`get_for_tenant`、`add_for_tenant`、`update_for_tenant`、`restore_for_tenant`；接收 `&TenantContext`，只从上下文读取 `tenant_id`、`member_id` 与用户身份，写入操作记录 `Tenant` actor。
+- 读取入口：`MemberService` 的 `list_for_platform`、`get_for_platform`、`list_for_tenant`、`get_for_tenant`；写入入口：`MemberUseCases` 的 `add_*`、`update_*`、`restore_*`，两类入口共享同一领域状态机与审计语义。
+- 平台入口：目标 `tenant_id` 来自平台路由路径，写入操作记录 `Platform` actor 与目标租户。
+- 租户入口：接收 `&TenantContext`，只从上下文读取 `tenant_id`、`member_id` 与用户身份，写入操作记录 `Tenant` actor。
 - 上下文解析：`resolve_active(user_id, tenant_id) -> Result<SnowflakeId, MemberError>` 保留完整服务语义，先检查全局 User 为 active，再委托 `pub(crate) resolve_active_membership(user_id, tenant_id)`；后者只检查目标 Tenant 为 active 且 `(tenant_id, user_id)` 存在唯一 active 成员。两条入口任何失败均统一为 `MemberError::TenantAccessDenied`。生产 `JwtSecurityBackend` 在 `validate_user` 已完成 User 门禁后调用 `resolve_active_membership`，不重复查询 User。
 
 平台成员列表先确认目标租户存在，不存在返回 `TENANT.NOT_FOUND`；租户内列表只绑定可信 `TenantContext.tenant_id`。所有读取、计数、分页、更新与恢复 SQL 同时限定租户与成员 ID；成员属于其他租户或不存在的单资源请求统一返回 404 `MEMBER.NOT_FOUND`。排序白名单为 `status`、`created_at`、`updated_at`、`id`，默认并始终追加 `id` 作为最终稳定次序。

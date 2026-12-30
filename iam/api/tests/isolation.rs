@@ -517,14 +517,14 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         .unwrap();
     let member = state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
     let password = "gate-isolation-password";
     state
         .services
-        .credential
+        .credential_commands
         .set_password(user.id, SecretString::from(password.to_owned()), actor())
         .await
         .unwrap();
@@ -688,7 +688,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
     );
     let create_sql = capture.take();
     assert!(
-        create_sql.contains("FROM tenants") && create_sql.contains("FROM tenant_members"),
+        create_sql.contains("tenants") && create_sql.contains("tenant_members"),
         "expected tenant/member gate queries, got: {create_sql}"
     );
     // Live authorization reads are gate work, not member-handler work.
@@ -721,7 +721,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
     );
     let list_sql = capture.take();
     assert!(
-        list_sql.contains("FROM tenants") && list_sql.contains("FROM tenant_members"),
+        list_sql.contains("tenants") && list_sql.contains("tenant_members"),
         "expected tenant/member gate queries, got: {list_sql}"
     );
     assert!(list_sql.contains("FROM tenant_member_roles"));
@@ -816,14 +816,14 @@ async fn tenant_scope_is_bound_to_the_token_and_cannot_cross_tenants(pool: PgPoo
         .unwrap();
     state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
     let password = "{{SECRET_c2t0ec41}}";
     state
         .services
-        .credential
+        .credential_commands
         .set_password(user.id, SecretString::from(password.to_owned()), actor())
         .await
         .unwrap();

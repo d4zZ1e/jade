@@ -59,7 +59,7 @@
 - **THEN** 该表没有指向 `tenants` 或 `users` 的外键，运行账号仅能 SELECT/INSERT/UPDATE 允许列且无 DELETE 或 DDL 权限；成员关系仍保留 `(tenant_id,user_id)` 唯一约束
 
 ### Requirement: 显式事务和错误边界
-应用服务 MUST 显式管理事务，事务内 Repository 及成功关键操作审计共享同一连接；错误 MUST 回滚，不进行长时间外部网络调用。更新 MUST 检查受影响行数；已知 SQLSTATE 和约束映射为稳定业务错误，未知错误不得泄露数据库原文。
+跨聚合用例 MUST 由 `api/src/application/` 编排层显式管理事务，事务内按固定顺序调用各模块 `tx.rs` 片段，并让本表 SQL 与成功关键操作审计共享同一连接；业务模块 Service 与私有 repository MUST NOT 跨模块开启或拼接事务。错误 MUST 回滚，不进行长时间外部网络调用；回滚后的失败审计 MUST 使用独立事务。更新 MUST 检查受影响行数；已知 SQLSTATE 和约束映射为稳定业务错误，未知错误不得泄露数据库原文。
 
 #### Scenario: 提交与失败回滚
 - **WHEN** 在真实 PostgreSQL 中执行含数据写入及审计的事务，并在第二次写入故意失败
@@ -68,6 +68,10 @@
 #### Scenario: 更新不可见记录
 - **WHEN** 带正确租户条件的更新影响零行
 - **THEN** 返回 404 而不是虚假的成功或其他租户记录的存在信息
+
+#### Scenario: 跨模块事务保持单连接
+- **WHEN** 用例需要同时写入 User、Tenant、Member 等模块的数据
+- **THEN** application 在同一事务连接上按固定顺序获取各表行锁并执行模块 `tx.rs` 片段；任一步失败时全部业务写入回滚，不产生部分提交
 
 ### Requirement: 授权目录与角色数据库约束
 授权表 MUST 使用正 Snowflake 主键、命名 CHECK、唯一约束和适用的复合外键。Resource code、Permission code 必须全局唯一；租户角色的 `(tenant_id, code)` 必须唯一；平台角色必须以空 `tenant_id` 和独立平台域表达。租户角色的授权及成员分配 MUST 使用同时包含 `tenant_id` 的复合外键，禁止把角色或成员关联到其他租户。

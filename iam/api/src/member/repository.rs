@@ -97,17 +97,40 @@ pub(super) async fn lock_by_id(
     row.map(MemberRow::into_domain).transpose()
 }
 
-pub(super) async fn find_active_by_user(
+pub(super) async fn tenant_exists(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+) -> Result<bool, RepositoryError> {
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1)")
+        .bind(tenant_id.get())
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| {
+            crate::error::sql_error("member.repository", error);
+            RepositoryError::Database
+        })
+}
+
+pub(super) async fn resolve_active_membership(
     connection: &mut PgConnection,
     tenant_id: SnowflakeId,
     user_id: SnowflakeId,
+    require_active_user: bool,
 ) -> Result<Option<SnowflakeId>, RepositoryError> {
-    let id = sqlx::query_scalar!(
-        r#"SELECT id FROM tenant_members
-           WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'"#,
-        tenant_id.get(),
-        user_id.get()
+    let id = sqlx::query_scalar::<_, i64>(
+        r#"SELECT tm.id
+           FROM tenant_members tm
+           JOIN tenants t ON t.id = tm.tenant_id
+           JOIN users u ON u.id = tm.user_id
+           WHERE tm.tenant_id = $1
+             AND tm.user_id = $2
+             AND tm.status = 'active'
+             AND t.status = 'active'
+             AND (NOT $3 OR u.status = 'active')"#,
     )
+    .bind(tenant_id.get())
+    .bind(user_id.get())
+    .bind(require_active_user)
     .fetch_optional(&mut *connection)
     .await
     .map_err(|error| {

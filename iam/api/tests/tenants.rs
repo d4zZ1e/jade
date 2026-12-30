@@ -251,8 +251,12 @@ async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPoo
     }
 
     let mut tx = pool.begin().await.unwrap();
-    let locked = tenants.lock_existing(&mut tx, acme.id).await.unwrap();
-    assert_eq!(locked.id, acme.id);
+    let locked: Option<i64> = sqlx::query_scalar("SELECT id FROM tenants WHERE id=$1 FOR UPDATE")
+        .bind(acme.id.get())
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(locked, Some(acme.id.get()));
     sqlx::query("UPDATE tenants SET name='temporary' WHERE id=$1")
         .bind(acme.id.get())
         .execute(&mut *tx)
@@ -261,10 +265,12 @@ async fn tenant_crud_list_conflicts_audit_and_lock_share_transaction(pool: PgPoo
     tx.rollback().await.unwrap();
     assert_eq!(tenants.get(acme.id).await.unwrap().name, "Acme Updated");
     let mut tx = pool.begin().await.unwrap();
-    assert!(matches!(
-        tenants.lock_existing(&mut tx, ids.next_id().unwrap()).await,
-        Err(TenantError::NotFound)
-    ));
+    let missing: Option<i64> = sqlx::query_scalar("SELECT id FROM tenants WHERE id=$1 FOR UPDATE")
+        .bind(ids.next_id().unwrap().get())
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    assert!(missing.is_none());
     tx.rollback().await.unwrap();
 
     let payloads: String = sqlx::query_scalar(

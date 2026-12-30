@@ -50,7 +50,7 @@ pub(super) async fn add_platform(
     let actor = platform_actor(&context)?;
     let member = state
         .services
-        .member
+        .member_commands
         .add_for_platform(tenant_id, request.into(), actor)
         .await?;
     let location = format!("/api/v1/tenants/{}/members/{}", member.tenant_id, member.id);
@@ -67,7 +67,7 @@ pub(super) async fn update_platform(
     let changes = request.into_changes()?;
     let member = state
         .services
-        .member
+        .member_commands
         .update_for_platform(tenant_id, member_id, changes, actor)
         .await?;
     Ok(single_response(member, context.request_id))
@@ -81,7 +81,7 @@ pub(super) async fn restore_platform(
     let actor = platform_actor(&context)?;
     let member = state
         .services
-        .member
+        .member_commands
         .restore_for_platform(tenant_id, member_id, actor)
         .await?;
     Ok(single_response(member, context.request_id))
@@ -124,7 +124,7 @@ pub(super) async fn add_tenant(
     let tenant = tenant_context(&context)?;
     let member = state
         .services
-        .member
+        .member_commands
         .add_for_tenant(tenant, request.into(), context.request_id)
         .await?;
     let location = format!("/api/v1/tenant/members/{}", member.id);
@@ -141,7 +141,7 @@ pub(super) async fn update_tenant(
     let changes = request.into_changes()?;
     let member = state
         .services
-        .member
+        .member_commands
         .update_for_tenant(tenant, member_id, changes, context.request_id)
         .await?;
     Ok(single_response(member, context.request_id))
@@ -155,7 +155,7 @@ pub(super) async fn restore_tenant(
     let tenant = tenant_context(&context)?;
     let member = state
         .services
-        .member
+        .member_commands
         .restore_for_tenant(tenant, member_id, context.request_id)
         .await?;
     Ok(single_response(member, context.request_id))

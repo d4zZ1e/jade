@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService};
 use chrono::Utc;
-use iam_database::{PgConnection, PgPool};
+use iam_database::PgPool;
 use iam_http::{PageRequest, Pagination};
 use iam_http::{SnowflakeGenerator, SnowflakeId};
 use serde_json::json;
@@ -309,23 +309,6 @@ impl TenantService {
             return Err(error);
         }
         Ok(updated)
-    }
-
-    pub async fn lock_existing(
-        &self,
-        connection: &mut PgConnection,
-        id: SnowflakeId,
-    ) -> Result<Tenant, TenantError> {
-        repository::lock_by_id(connection, id)
-            .await?
-            .ok_or(TenantError::NotFound)
-    }
-
-    pub async fn list_ids_in_tx(
-        &self,
-        connection: &mut PgConnection,
-    ) -> Result<Vec<SnowflakeId>, TenantError> {
-        repository::list_ids(connection).await.map_err(Into::into)
     }
 
     fn next_id(&self) -> Result<SnowflakeId, TenantError> {

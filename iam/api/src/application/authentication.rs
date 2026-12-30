@@ -1,12 +1,11 @@
-use super::{
+use crate::auth::{
     domain::TokenPair,
     error::{AuthError, TokenError},
     limiter::LoginLimiter,
     token::JwtCodec,
 };
-use crate::{
-    CredentialError, CredentialService, MemberService, UserError, UserService, UserStatus,
-};
+use crate::{CredentialError, CredentialService, UserError, UserStatus};
+use iam_database::PgPool;
 use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use std::{
@@ -19,25 +18,22 @@ use std::{
 pub(crate) struct AuthService {
     codec: JwtCodec,
     limiter: LoginLimiter,
-    users: UserService,
+    pool: PgPool,
     credentials: CredentialService,
-    members: MemberService,
 }
 
 impl AuthService {
     pub(crate) fn new(
         jwt_secret: SecretString,
         limiter_capacity: usize,
-        users: UserService,
+        pool: PgPool,
         credentials: CredentialService,
-        members: MemberService,
     ) -> Self {
         Self {
             codec: JwtCodec::new(&jwt_secret),
             limiter: LoginLimiter::new(limiter_capacity),
-            users,
+            pool,
             credentials,
-            members,
         }
     }
 
@@ -48,7 +44,7 @@ impl AuthService {
         tenant_id: Option<SnowflakeId>,
         client_ip: IpAddr,
     ) -> Result<TokenPair, AuthError> {
-        let normalized = UserService::normalize_authentication_username(&raw_username);
+        let normalized = crate::user::tx::normalize_authentication_username(&raw_username);
         let limiter_key = match &normalized {
             Ok(username) => username.clone(),
             Err(_) => invalid_username_key(&raw_username),
@@ -63,17 +59,26 @@ impl AuthService {
         }
 
         let eligible_user_id = match normalized {
-            Ok(username) => match self.users.find_by_normalized_username(&username).await {
-                Ok(Some(user)) if user.status == UserStatus::Active => Some(user.id),
-                Ok(Some(_) | None) => None,
-                Err(_) => {
-                    tracing::error!(
-                        event = "authentication.user_lookup_failed",
-                        "login user lookup failed"
-                    );
-                    return Err(AuthError::Unavailable);
+            Ok(username) => {
+                let lookup = match self.pool.acquire().await {
+                    Ok(mut connection) => {
+                        crate::user::tx::find_by_normalized_username(&mut connection, &username)
+                            .await
+                    }
+                    Err(_) => Err(UserError::Internal),
+                };
+                match lookup {
+                    Ok(Some(user)) if user.status == UserStatus::Active => Some(user.id),
+                    Ok(Some(_) | None) => None,
+                    Err(_) => {
+                        tracing::error!(
+                            event = "authentication.user_lookup_failed",
+                            "login user lookup failed"
+                        );
+                        return Err(AuthError::Unavailable);
+                    }
                 }
-            },
+            }
             Err(_) => None,
         };
 
@@ -107,12 +112,20 @@ impl AuthService {
         };
         let tenant_id = match tenant_id {
             Some(tenant_id) => {
-                if self
-                    .members
-                    .resolve_active_membership(user_id, tenant_id)
-                    .await
-                    .is_err()
-                {
+                let valid = match self.pool.acquire().await {
+                    Ok(mut connection) => matches!(
+                        crate::member::tx::resolve_active_membership(
+                            &mut connection,
+                            tenant_id,
+                            user_id,
+                            false,
+                        )
+                        .await,
+                        Ok(Some(_))
+                    ),
+                    Err(_) => false,
+                };
+                if !valid {
                     tracing::warn!(
                         event = "authentication.login_failed",
                         reason = "invalid_credentials",
@@ -159,9 +172,13 @@ impl AuthService {
                 return Err(AuthError::InvalidRefreshToken);
             }
         };
-        let user = match self.users.get(user_id).await {
-            Ok(user) => user,
-            Err(UserError::NotFound) => {
+        let lookup = match self.pool.acquire().await {
+            Ok(mut connection) => crate::user::tx::find_by_id(&mut connection, user_id).await,
+            Err(_) => Err(UserError::Internal),
+        };
+        let user = match lookup {
+            Ok(Some(user)) => user,
+            Ok(None) | Err(UserError::NotFound) => {
                 tracing::warn!(
                     event = "authentication.refresh_failed",
                     reason = "invalid_token",
@@ -223,8 +240,8 @@ fn invalid_username_key(raw_username: &str) -> String {
 mod tests {
     use super::*;
     use crate::{
-        AuditActor, AuditService, MemberService, NewMember, NewTenant, NewUser, TenantService,
-        User, UserChanges,
+        AuditActor, AuditService, NewMember, NewTenant, NewUser, TenantService, User, UserChanges,
+        UserService,
     };
     use chrono::Utc;
     use iam_database::PgPool;
@@ -276,8 +293,8 @@ mod tests {
     struct Fixture {
         auth: AuthService,
         users: UserService,
-        credentials: CredentialService,
-        members: MemberService,
+        credential_commands: crate::CredentialUseCases,
+        member_commands: crate::MemberUseCases,
         tenants: TenantService,
         ids: Arc<SnowflakeGenerator>,
         pool: PgPool,
@@ -288,29 +305,27 @@ mod tests {
             let ids = Arc::new(SnowflakeGenerator::new(63).unwrap());
             let audit = AuditService::new(pool.clone());
             let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
-            let credentials =
-                CredentialService::new(pool.clone(), ids.clone(), audit, users.clone());
+            let credentials = CredentialService::new(pool.clone());
+            let credential_commands =
+                crate::CredentialUseCases::new(pool.clone(), ids.clone(), audit);
             let tenants =
                 TenantService::new(pool.clone(), ids.clone(), AuditService::new(pool.clone()));
-            let members = MemberService::new(
+            let member_commands = crate::MemberUseCases::new(
                 pool.clone(),
                 ids.clone(),
                 AuditService::new(pool.clone()),
-                tenants.clone(),
-                users.clone(),
             );
             let auth = AuthService::new(
                 SecretString::from(TEST_SECRET.to_owned()),
                 100,
-                users.clone(),
-                credentials.clone(),
-                members.clone(),
+                pool.clone(),
+                credentials,
             );
             Self {
                 auth,
                 users,
-                credentials,
-                members,
+                credential_commands,
+                member_commands,
                 tenants,
                 ids,
                 pool,
@@ -332,7 +347,7 @@ mod tests {
         }
 
         async fn set_password(&self, user: &User) {
-            self.credentials
+            self.credential_commands
                 .set_password(
                     user.id,
                     SecretString::from(TEST_PASSWORD.to_owned()),
@@ -356,7 +371,7 @@ mod tests {
         }
 
         async fn add_member(&self, tenant_id: SnowflakeId, user_id: SnowflakeId) -> crate::Member {
-            self.members
+            self.member_commands
                 .add_for_platform(tenant_id, NewMember { user_id }, actor(&self.ids))
                 .await
                 .unwrap()
@@ -562,8 +577,8 @@ mod tests {
     }
 
     fn encode_refresh(user_id: SnowflakeId, iat: u64, jti: &str) -> String {
-        let kind = super::super::domain::TokenKind::Refresh;
-        let claims = super::super::domain::TokenClaims::new(user_id, None, kind, iat, jti.into());
+        let kind = crate::auth::domain::TokenKind::Refresh;
+        let claims = crate::auth::domain::TokenClaims::new(user_id, None, kind, iat, jti.into());
         encode(
             &Header::new(Algorithm::HS256),
             &claims,
@@ -700,7 +715,7 @@ mod tests {
             .await
             .unwrap();
         services
-            .credential
+            .credential_commands
             .set_password(
                 user.id,
                 SecretString::from(TEST_PASSWORD.to_owned()),

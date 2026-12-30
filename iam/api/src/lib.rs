@@ -1,5 +1,6 @@
 //! IAM application modules and route assembly.
 
+mod application;
 pub mod router;
 pub mod state;
 
@@ -18,6 +19,9 @@ mod user;
 pub use router::{build_router, build_router_with_security};
 pub use state::{AppState, Services};
 
+pub use application::credential::CredentialUseCases;
+pub use application::membership::MemberUseCases;
+pub use application::role::RoleService;
 pub use audit::{ActorType, AuditActor, AuditEvent, AuditResult, AuditService, FailureReason};
 pub use auth::AuthError;
 pub use credential::{
@@ -33,7 +37,7 @@ pub use resource::{
     CatalogService, Permission, PermissionFilter, PermissionStatus, Resource, ResourceError,
     ResourceFilter, ResourceScope, ResourceStatus,
 };
-pub use role::{NewRole, Role, RoleChanges, RoleError, RoleFilter, RoleService, RoleStatus};
+pub use role::{NewRole, Role, RoleChanges, RoleError, RoleFilter, RoleStatus};
 pub use tenant::{
     NewTenant, Tenant, TenantChanges, TenantError, TenantFilter, TenantService, TenantStatus,
 };

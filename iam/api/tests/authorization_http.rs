@@ -82,7 +82,7 @@ async fn add_member(
     user: User,
 ) -> Member {
     services
-        .member
+        .member_commands
         .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor(ids))
         .await
         .unwrap()
@@ -815,7 +815,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
     assert_eq!(unassign_audits, 1);
 
     seed.services
-        .member
+        .member_commands
         .update_for_platform(
             seed.tenant_a.id,
             seed.bob_member.id,
@@ -1488,7 +1488,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
     let seed = seed(&pool, &ids).await;
     let password = "role-reader-login-value-42";
     seed.services
-        .credential
+        .credential_commands
         .set_password(
             seed.operator.id,
             SecretString::from(password.to_owned()),

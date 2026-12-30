@@ -37,7 +37,7 @@ async fn credential_lifecycle_hashing_rotation_revocation_and_missing(pool: PgPo
     let ids = Arc::new(SnowflakeGenerator::new(13).unwrap());
     let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
-    let credentials = services.credential.clone();
+    let credentials = services.credential_commands.clone();
     let user = users
         .create(
             NewUser {
@@ -183,7 +183,7 @@ async fn concurrent_set_serializes_and_audit_failure_rolls_back(pool: PgPool) {
     let ids = Arc::new(SnowflakeGenerator::new(14).unwrap());
     let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
-    let credentials = services.credential.clone();
+    let credentials = services.credential_commands.clone();
     let first_user = users
         .create(
             NewUser {
@@ -409,7 +409,7 @@ async fn unique_sensitive_sentinel_never_escapes_success_invalid_conflict_or_pan
     let ids = Arc::new(SnowflakeGenerator::new(15).unwrap());
     let services = common::services(pool.clone(), ids.clone());
     let users = services.user.clone();
-    let credentials = services.credential.clone();
+    let credentials = services.credential_commands.clone();
     let sentinel = "UNIQUE-CREDENTIAL-SENTINEL-77F2";
     let invalid_sentinel = &sentinel[..11];
     let success_user = users

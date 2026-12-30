@@ -1,4 +1,4 @@
-use super::service::AuthService;
+use crate::application::authentication::AuthService;
 use crate::{AuthorizationService, MemberService, RoleService, UserService, UserStatus};
 use iam_http::{
     IdentityEvidence, Principal, PrincipalScope, SecurityBackend, SecurityError, SnowflakeId,
@@ -337,7 +337,7 @@ mod tests {
             .await
             .unwrap();
         let member = services
-            .member
+            .member_commands
             .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
@@ -414,7 +414,7 @@ mod tests {
         ));
 
         services
-            .member
+            .member_commands
             .update_for_platform(
                 tenant.id,
                 member.id,
@@ -431,7 +431,7 @@ mod tests {
         ));
 
         services
-            .member
+            .member_commands
             .update_for_platform(
                 tenant.id,
                 member.id,
@@ -443,7 +443,7 @@ mod tests {
             .await
             .unwrap();
         services
-            .member
+            .member_commands
             .update_for_platform(
                 tenant.id,
                 member.id,
@@ -459,7 +459,7 @@ mod tests {
             Err(SecurityError::TenantDenied)
         ));
         services
-            .member
+            .member_commands
             .restore_for_platform(tenant.id, member.id, actor)
             .await
             .unwrap();
@@ -782,7 +782,7 @@ mod tests {
         ));
 
         let member = services
-            .member
+            .member_commands
             .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
@@ -1051,7 +1051,7 @@ mod tests {
         );
 
         let member = services
-            .member
+            .member_commands
             .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
@@ -1306,7 +1306,7 @@ mod tests {
             .await
             .unwrap();
         let member = services
-            .member
+            .member_commands
             .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();

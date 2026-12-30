@@ -14,13 +14,15 @@ pub struct Services {
     pub audit: crate::AuditService,
     pub user: crate::UserService,
     pub credential: crate::CredentialService,
+    pub credential_commands: crate::CredentialUseCases,
     pub tenant: crate::TenantService,
     pub member: crate::MemberService,
+    pub member_commands: crate::MemberUseCases,
     pub catalog: crate::CatalogService,
     pub role: crate::RoleService,
     pub authorization: crate::AuthorizationService,
     pub ids: Arc<SnowflakeGenerator>,
-    pub(crate) auth: crate::auth::AuthService,
+    pub(crate) auth: crate::application::authentication::AuthService,
     ready: AtomicBool,
 }
 impl Services {
@@ -32,41 +34,29 @@ impl Services {
     ) -> Self {
         let audit = crate::AuditService::new(pool.clone());
         let user = crate::UserService::new(pool.clone(), ids.clone(), audit.clone());
-        let credential =
-            crate::CredentialService::new(pool.clone(), ids.clone(), audit.clone(), user.clone());
+        let credential = crate::CredentialService::new(pool.clone());
+        let credential_commands =
+            crate::CredentialUseCases::new(pool.clone(), ids.clone(), audit.clone());
         let tenant = crate::TenantService::new(pool.clone(), ids.clone(), audit.clone());
-        let member = crate::MemberService::new(
-            pool.clone(),
-            ids.clone(),
-            audit.clone(),
-            tenant.clone(),
-            user.clone(),
-        );
+        let member = crate::MemberService::new(pool.clone());
+        let member_commands = crate::MemberUseCases::new(pool.clone(), ids.clone(), audit.clone());
         let catalog = crate::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
-        let role = crate::RoleService::new(
-            pool.clone(),
-            ids.clone(),
-            audit.clone(),
-            catalog.clone(),
-            tenant.clone(),
-            member.clone(),
-            user.clone(),
-        );
-        let authorization =
-            crate::AuthorizationService::new(pool.clone(), role.clone(), catalog.clone());
-        let auth = crate::auth::AuthService::new(
+        let role = crate::RoleService::new(pool.clone(), ids.clone(), audit.clone());
+        let authorization = crate::AuthorizationService::new(pool.clone());
+        let auth = crate::application::authentication::AuthService::new(
             jwt_secret,
             rate_limit_capacity,
-            user.clone(),
+            pool.clone(),
             credential.clone(),
-            member.clone(),
         );
         Self {
             audit,
             user,
             credential,
+            credential_commands,
             tenant,
             member,
+            member_commands,
             catalog,
             role,
             authorization,

@@ -19,15 +19,15 @@
 
 ## 服务与生命周期
 
-`iam_api::CredentialService` 提供：
+读写职责分离：`iam_api::CredentialService` 提供只读与验证入口，`iam_api::CredentialUseCases`（实现位于 `api/src/application/credential.rs`）提供跨模块写用例，模块内 SQL 通过私有 repository 与 crate 内 `credential::tx` 暴露：
 
 - `get_password_metadata(user_id) -> Result<CredentialMetadata, CredentialError>`
-- `set_password(user_id, SecretString, AuditActor) -> Result<(CredentialMetadata, bool), CredentialError>`：第二项表示创建（`true`）或轮换（`false`）。
-- `revoke_password(user_id, AuditActor) -> Result<(), CredentialError>`
 - `verify_password(user_id, SecretString) -> Result<Option<bool>, CredentialError>`：凭据验证入口，`None` 表示无凭据，不注册 HTTP 路由。
 - `verify_login_password(eligible_user_id, SecretString) -> Result<bool, CredentialError>`：仅 crate 内认证服务使用；eligible 用户验证真实 Argon2 PHC，未知、停用或缺凭据路径验证固定 dummy PHC，再在 `spawn_blocking` 返回结果，避免通过响应或主要计算成本区分账号状态。
+- `CredentialUseCases::set_password(user_id, SecretString, AuditActor) -> Result<(CredentialMetadata, bool), CredentialError>`：第二项表示创建（`true`）或轮换（`false`）。
+- `CredentialUseCases::revoke_password(user_id, AuditActor) -> Result<(), CredentialError>`
 
-设置流程先在事务外完成长度校验和哈希，再开启事务并通过公开接口 `UserService::lock_existing` 锁定用户行；同一用户的并发设置因此串行化，`UNIQUE(user_id, credential_type)` 是数据库最终防线。存在记录时原地轮换并保留 id，不存在时生成新 Snowflake id 插入。凭据写入与成功审计共享同一 SQLx 连接/事务；任一步失败全部回滚，随后以独立事务写入失败审计。审计只保留动作、资源 id、用户 id 的 `code` 标量与 `created`/`rotated`/`revoked`/`failed` 等 status，不包含明文字段或验证器。
+设置流程先在事务外完成长度校验和哈希，再由 `CredentialUseCases` 开启事务并通过 `user::tx::lock_existing` 锁定用户行；同一用户的并发设置因此串行化，`UNIQUE(user_id, credential_type)` 是数据库最终防线。存在记录时原地轮换并保留 id，不存在时生成新 Snowflake id 插入。凭据写入、`credential::tx` 事务片段与成功审计共享同一 SQLx 连接/事务；任一步失败全部回滚，随后以独立事务写入失败审计。审计只保留动作、资源 id、用户 id 的 `code` 标量与 `created`/`rotated`/`revoked`/`failed` 等 status，不包含明文字段或验证器。
 
 撤销在事务中删除凭据行并写入成功审计；用户不存在或凭据不存在均返回 `CREDENTIAL.NOT_FOUND`。停用用户不会删除或修改凭据；用户无硬删除，清理凭据只能通过显式撤销。凭据模块自身不实现登录、会话、Token、自助改密或找回流程；账号密码登录由 `api/src/auth/` 编排并复用上述内部验证入口，凭据哈希不出现在登录响应、日志或错误中。完整流程与无状态 Token 边界见 [身份认证](authentication.md)。
 
@@ -45,7 +45,7 @@
 
 ## 可信 seed 的初始凭据
 
-`CredentialService::initialize_initial_admin_password(SecretString) -> Result<(CredentialMetadata, bool), CredentialError>` 是本地可信入口，不注册 HTTP 路由，不接受任意 user_id 或 actor。命令为 `api-server seed --initial-admin-password <PASSWORD>`，与 `--platform-admin-user-id` 互斥，要求完整迁移及独立 worker，无需 JWT。裸 seed 不写凭据。
+`CredentialUseCases::initialize_initial_admin_password(SecretString) -> Result<(CredentialMetadata, bool), CredentialError>` 是本地可信入口，不注册 HTTP 路由，不接受任意 user_id 或 actor。命令为 `api-server seed --initial-admin-password <PASSWORD>`，与 `--platform-admin-user-id` 互斥，要求完整迁移及独立 worker，无需 JWT。裸 seed 不写凭据。
 
 目标为已存在且 active 的 platform.admin；事务前复用原始 UTF-8 长度校验、spawn_blocking 与独立随机盐 Argon2id PHC，事务内锁定并重新检查用户、检查已有密码凭据，只在缺失时插入。已有时返回原 metadata 和 false，不比较输入与原密码，也不更改哈希/ID/时间/成功审计。并发调用通过用户锁和唯一约束仅创建一次。缺失或 disabled 用户返回固定脱敏错误，不创建、启用或恢复角色。
 

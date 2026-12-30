@@ -1,16 +1,16 @@
-use super::{
+use super::OperationActor;
+use crate::role::{
     domain::{
-        NewRole, Role, RoleChanges, RoleFilter, RolePermissionPolicy, RoleStatus, ValidationIssue,
-        role_domain, tenant_domain,
+        NewRole, Role, RoleChanges, RoleFilter, RoleStatus, ValidationIssue, role_domain,
+        tenant_domain,
     },
     error::RoleError,
-    repository,
     system::{self, SystemRoleTemplate},
+    tx as repository,
 };
 use crate::{
-    ActorType, AuditEvent, AuditResult, AuditService, CatalogService, MemberError, MemberService,
-    MemberStatus, Permission, ResourceError, ResourceScope, TenantError, TenantService, UserError,
-    UserService, UserStatus,
+    ActorType, AuditEvent, AuditResult, AuditService, MemberError, MemberStatus, Permission,
+    ResourceError, ResourceScope, TenantError, UserError, UserStatus,
 };
 use chrono::{DateTime, Utc};
 use iam_database::{PgConnection, PgPool};
@@ -32,73 +32,16 @@ const ROLE_SORT_COLUMNS: &[&str] = &[
     "id",
 ];
 
-#[derive(Clone, Copy)]
-struct OperationActor {
-    request_id: RequestId,
-    actor_type: ActorType,
-    actor_id: SnowflakeId,
-    tenant_id: Option<SnowflakeId>,
-}
-
-impl OperationActor {
-    fn platform(actor: crate::AuditActor) -> Self {
-        Self {
-            request_id: actor.request_id,
-            actor_type: ActorType::Platform,
-            actor_id: actor.actor_id,
-            tenant_id: None,
-        }
-    }
-
-    fn platform_for_tenant(tenant_id: SnowflakeId, actor: crate::AuditActor) -> Self {
-        Self {
-            request_id: actor.request_id,
-            actor_type: ActorType::Platform,
-            actor_id: actor.actor_id,
-            tenant_id: Some(tenant_id),
-        }
-    }
-
-    fn tenant(context: &TenantContext, request_id: RequestId) -> Self {
-        Self {
-            request_id,
-            actor_type: ActorType::Tenant,
-            actor_id: context.identity().user_id(),
-            tenant_id: Some(context.tenant_id()),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct RoleService {
     pool: PgPool,
     ids: Arc<SnowflakeGenerator>,
     audit: AuditService,
-    catalog: CatalogService,
-    tenants: TenantService,
-    members: MemberService,
-    users: UserService,
 }
 
 impl RoleService {
-    pub fn new(
-        pool: PgPool,
-        ids: Arc<SnowflakeGenerator>,
-        audit: AuditService,
-        catalog: CatalogService,
-        tenants: TenantService,
-        members: MemberService,
-        users: UserService,
-    ) -> Self {
-        Self {
-            pool,
-            ids,
-            audit,
-            catalog,
-            tenants,
-            members,
-            users,
-        }
+    pub fn new(pool: PgPool, ids: Arc<SnowflakeGenerator>, audit: AuditService) -> Self {
+        Self { pool, ids, audit }
     }
 
     pub async fn create_platform(
@@ -248,7 +191,6 @@ impl RoleService {
             Ok(role) => role,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.create",
@@ -409,7 +351,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.update",
@@ -481,7 +422,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.update",
@@ -576,7 +516,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(actor, "role.delete", Some(id), None, None, &error)
                     .await;
                 return Err(error);
@@ -607,7 +546,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(actor, "role.delete", Some(id), Some(&role), None, &error)
                     .await;
                 return Err(error);
@@ -616,7 +554,6 @@ impl RoleService {
         if let Err(error) = repository::delete_role_permissions_for_role(&mut tx, &domain, id).await
         {
             let _ = tx.rollback().await;
-            let error = RoleError::from(error);
             self.record_failure(actor, "role.delete", Some(id), Some(&role), None, &error)
                 .await;
             return Err(error);
@@ -632,7 +569,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(actor, "role.delete", Some(id), Some(&role), None, &error)
                     .await;
                 return Err(error);
@@ -772,7 +708,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.permission.grant",
@@ -799,41 +734,38 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        let permission = match self
-            .catalog
-            .find_active_permission_in_tx(&mut tx, permission_code)
-            .await
-        {
-            Ok(Some(permission)) => permission,
-            Ok(None) => {
-                let _ = tx.rollback().await;
-                let error = RoleError::PermissionNotFound;
-                self.record_failure(
-                    actor,
-                    "role.permission.grant",
-                    Some(role.id),
-                    Some(&role),
-                    None,
-                    &error,
-                )
-                .await;
-                return Err(error);
-            }
-            Err(error) => {
-                let _ = tx.rollback().await;
-                let error = map_catalog_error(error);
-                self.record_failure(
-                    actor,
-                    "role.permission.grant",
-                    Some(role.id),
-                    Some(&role),
-                    None,
-                    &error,
-                )
-                .await;
-                return Err(error);
-            }
-        };
+        let permission =
+            match crate::resource::tx::find_active_permission(&mut tx, permission_code).await {
+                Ok(Some(permission)) => permission,
+                Ok(None) => {
+                    let _ = tx.rollback().await;
+                    let error = RoleError::PermissionNotFound;
+                    self.record_failure(
+                        actor,
+                        "role.permission.grant",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    let error = map_catalog_error(error);
+                    self.record_failure(
+                        actor,
+                        "role.permission.grant",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
+            };
         if !permission.scope.matches_role_tenant(actor.tenant_id) {
             let _ = tx.rollback().await;
             let error = RoleError::PermissionNotAssignable;
@@ -863,7 +795,6 @@ impl RoleService {
             Ok(inserted) => inserted,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.permission.grant",
@@ -982,7 +913,6 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.permission.revoke",
@@ -1009,41 +939,38 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        let permission = match self
-            .catalog
-            .find_permission_by_id_in_tx(&mut tx, permission_id)
-            .await
-        {
-            Ok(Some(permission)) => permission,
-            Ok(None) => {
-                let _ = tx.rollback().await;
-                let error = RoleError::PermissionNotFound;
-                self.record_failure(
-                    actor,
-                    "role.permission.revoke",
-                    Some(role.id),
-                    Some(&role),
-                    None,
-                    &error,
-                )
-                .await;
-                return Err(error);
-            }
-            Err(error) => {
-                let _ = tx.rollback().await;
-                let error = map_catalog_error(error);
-                self.record_failure(
-                    actor,
-                    "role.permission.revoke",
-                    Some(role.id),
-                    Some(&role),
-                    None,
-                    &error,
-                )
-                .await;
-                return Err(error);
-            }
-        };
+        let permission =
+            match crate::resource::tx::find_permission_by_id(&mut tx, permission_id).await {
+                Ok(Some(permission)) => permission,
+                Ok(None) => {
+                    let _ = tx.rollback().await;
+                    let error = RoleError::PermissionNotFound;
+                    self.record_failure(
+                        actor,
+                        "role.permission.revoke",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    let error = map_catalog_error(error);
+                    self.record_failure(
+                        actor,
+                        "role.permission.revoke",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
+            };
         if !permission.scope.matches_role_tenant(actor.tenant_id) {
             let _ = tx.rollback().await;
             let error = RoleError::PermissionNotAssignable;
@@ -1069,7 +996,6 @@ impl RoleService {
             Ok(deleted) => deleted,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.permission.revoke",
@@ -1137,7 +1063,7 @@ impl RoleService {
         context: &TenantContext,
         member_id: SnowflakeId,
     ) -> Result<Vec<Role>, RoleError> {
-        self.members
+        crate::MemberService::new(self.pool.clone())
             .get_for_tenant(context, member_id)
             .await
             .map_err(map_member_error)?;
@@ -1151,7 +1077,7 @@ impl RoleService {
         member_id: SnowflakeId,
     ) -> Result<Vec<Role>, RoleError> {
         self.ensure_platform_target(tenant_id).await?;
-        self.members
+        crate::MemberService::new(self.pool.clone())
             .get_for_platform(tenant_id, member_id)
             .await
             .map_err(map_member_error)?;
@@ -1168,26 +1094,24 @@ impl RoleService {
             crate::error::sql_error("role.acquire", error);
             RoleError::Internal
         })?;
-        repository::list_member_roles(&mut connection, &domain, tenant_id, member_id)
-            .await
-            .map_err(Into::into)
+        repository::list_member_roles(&mut connection, &domain, tenant_id, member_id).await
     }
 
     pub async fn list_platform_user_roles(
         &self,
         user_id: SnowflakeId,
     ) -> Result<Vec<Role>, RoleError> {
-        self.users.get(user_id).await.map_err(|error| match error {
-            UserError::NotFound => RoleError::NotFound,
-            _ => RoleError::Internal,
-        })?;
         let mut connection = self.pool.acquire().await.map_err(|error| {
             crate::error::sql_error("role.acquire", error);
             RoleError::Internal
         })?;
-        repository::list_platform_user_roles(&mut connection, user_id)
+        if !crate::user::tx::exists(&mut connection, user_id)
             .await
-            .map_err(Into::into)
+            .map_err(|_| RoleError::Internal)?
+        {
+            return Err(RoleError::NotFound);
+        }
+        repository::list_platform_user_roles(&mut connection, user_id).await
     }
 
     pub async fn assign_member_role_for_tenant(
@@ -1247,11 +1171,7 @@ impl RoleService {
                 return Err(error);
             }
         };
-        let member = match self
-            .members
-            .lock_existing_in_tx(&mut tx, tenant_id, member_id)
-            .await
-        {
+        let member = match crate::member::tx::lock_existing(&mut tx, tenant_id, member_id).await {
             Ok(member) => member,
             Err(error) => {
                 let _ = tx.rollback().await;
@@ -1300,7 +1220,6 @@ impl RoleService {
             Ok(inserted) => inserted,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.assign",
@@ -1397,11 +1316,15 @@ impl RoleService {
     }
 
     async fn ensure_platform_target(&self, tenant_id: SnowflakeId) -> Result<(), RoleError> {
-        self.tenants
-            .get(tenant_id)
-            .await
-            .map(|_| ())
-            .map_err(map_tenant_error)
+        let mut connection = self.pool.acquire().await.map_err(|error| {
+            crate::error::sql_error("role.acquire", error);
+            RoleError::Internal
+        })?;
+        match crate::tenant::tx::exists(&mut connection, tenant_id).await {
+            Ok(true) => Ok(()),
+            Ok(false) | Err(TenantError::NotFound) => Err(RoleError::TenantNotFound),
+            Err(_) => Err(RoleError::Internal),
+        }
     }
 
     async fn unassign_member_role_scoped(
@@ -1427,11 +1350,7 @@ impl RoleService {
                 return Err(error);
             }
         };
-        let member = match self
-            .members
-            .lock_existing_in_tx(&mut tx, tenant_id, member_id)
-            .await
-        {
+        let member = match crate::member::tx::lock_existing(&mut tx, tenant_id, member_id).await {
             Ok(member) => member,
             Err(error) => {
                 let _ = tx.rollback().await;
@@ -1456,7 +1375,6 @@ impl RoleService {
                 Ok(deleted) => deleted,
                 Err(error) => {
                     let _ = tx.rollback().await;
-                    let error = RoleError::from(error);
                     self.record_failure(
                         actor,
                         "role.unassign",
@@ -1553,13 +1471,12 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(actor, "role.assign", Some(role_id), None, None, &error)
                     .await;
                 return Err(error);
             }
         };
-        let user = match self.users.lock_existing(&mut tx, user_id).await {
+        let user = match crate::user::tx::lock_existing(&mut tx, user_id).await {
             Ok(user) => user,
             Err(error) => {
                 let _ = tx.rollback().await;
@@ -1604,7 +1521,6 @@ impl RoleService {
             Ok(inserted) => inserted,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.assign",
@@ -1700,13 +1616,12 @@ impl RoleService {
             }
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(actor, "role.unassign", Some(role_id), None, None, &error)
                     .await;
                 return Err(error);
             }
         };
-        let user = match self.users.lock_existing(&mut tx, user_id).await {
+        let user = match crate::user::tx::lock_existing(&mut tx, user_id).await {
             Ok(user) => user,
             Err(error) => {
                 let _ = tx.rollback().await;
@@ -1727,7 +1642,6 @@ impl RoleService {
             Ok(deleted) => deleted,
             Err(error) => {
                 let _ = tx.rollback().await;
-                let error = RoleError::from(error);
                 self.record_failure(
                     actor,
                     "role.unassign",
@@ -1795,63 +1709,7 @@ impl RoleService {
             crate::error::sql_error("role.acquire", error);
             RoleError::Internal
         })?;
-        repository::has_active_platform_role(&mut connection, user_id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn has_active_platform_role_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        user_id: SnowflakeId,
-    ) -> Result<bool, RoleError> {
-        repository::has_active_platform_role(connection, user_id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn active_role_ids_for_member_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        tenant_id: SnowflakeId,
-        member_id: SnowflakeId,
-    ) -> Result<Vec<SnowflakeId>, RoleError> {
-        repository::active_role_ids_for_member(connection, tenant_id, member_id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn active_role_ids_for_platform_user_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        user_id: SnowflakeId,
-    ) -> Result<Vec<SnowflakeId>, RoleError> {
-        repository::active_role_ids_for_platform_user(connection, user_id)
-            .await
-            .map_err(Into::into)
-    }
-
-    pub async fn active_role_permission_policies_for_domain_in_tx(
-        &self,
-        connection: &mut PgConnection,
-        domain: &str,
-    ) -> Result<Vec<RolePermissionPolicy>, RoleError> {
-        let rows = repository::active_role_permissions_for_domain(connection, domain)
-            .await
-            .map_err(RoleError::from)?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(RolePermissionPolicy {
-                    domain: row.domain,
-                    role_id: SnowflakeId::try_from(row.role_id).map_err(|_| {
-                        crate::error::internal("role.service");
-                        RoleError::Internal
-                    })?,
-                    resource_code: row.resource_code,
-                    action: row.action,
-                })
-            })
-            .collect()
+        repository::has_active_platform_role(&mut connection, user_id).await
     }
 
     async fn lock_assignment_role(
@@ -1900,9 +1758,7 @@ impl RoleService {
             RoleError::Internal
         })?;
         let result = async {
-            let user = self
-                .users
-                .lock_existing(&mut tx, user_id)
+            let user = crate::user::tx::lock_existing(&mut tx, user_id)
                 .await
                 .map_err(map_user_error)?;
             if user.status != UserStatus::Active {
@@ -1988,16 +1844,14 @@ impl RoleService {
             crate::error::internal("role.service");
             RoleError::Internal
         })?;
-        let platform_permissions = self
-            .catalog
-            .list_active_permissions_in_tx(connection, ResourceScope::Platform)
-            .await
-            .map_err(map_catalog_error)?;
-        let tenant_permissions = self
-            .catalog
-            .list_active_permissions_in_tx(connection, ResourceScope::Tenant)
-            .await
-            .map_err(map_catalog_error)?;
+        let platform_permissions =
+            crate::resource::tx::list_active_permissions(connection, ResourceScope::Platform)
+                .await
+                .map_err(map_catalog_error)?;
+        let tenant_permissions =
+            crate::resource::tx::list_active_permissions(connection, ResourceScope::Tenant)
+                .await
+                .map_err(map_catalog_error)?;
 
         self.sync_role_definition(
             connection,
@@ -2011,9 +1865,7 @@ impl RoleService {
         )
         .await?;
 
-        let tenant_ids = self
-            .tenants
-            .list_ids_in_tx(connection)
+        let tenant_ids = crate::tenant::tx::list_ids(connection)
             .await
             .map_err(map_tenant_error)?;
         for tenant_id in tenant_ids {
@@ -2216,7 +2068,7 @@ fn map_member_error(error: MemberError) -> RoleError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AuditResult, AuditService, RoleStatus};
+    use crate::{AuditResult, AuditService, CatalogService, RoleStatus};
     use iam_database::PgPool;
     use iam_http::{
         IdentityEvidence, Principal, RoutePolicy, Security, SecurityBackend, SecurityError,
@@ -2226,25 +2078,8 @@ mod tests {
     fn services(pool: PgPool) -> (CatalogService, RoleService) {
         let ids = Arc::new(SnowflakeGenerator::new(41).unwrap());
         let audit = AuditService::new(pool.clone());
-        let tenants = TenantService::new(pool.clone(), ids.clone(), audit.clone());
-        let users = UserService::new(pool.clone(), ids.clone(), audit.clone());
-        let members = crate::MemberService::new(
-            pool.clone(),
-            ids.clone(),
-            audit.clone(),
-            tenants.clone(),
-            users.clone(),
-        );
         let catalog = CatalogService::new(pool.clone(), ids.clone(), audit.clone());
-        let roles = RoleService::new(
-            pool.clone(),
-            ids,
-            audit,
-            catalog.clone(),
-            tenants,
-            members,
-            users,
-        );
+        let roles = RoleService::new(pool.clone(), ids, audit);
         (catalog, roles)
     }
 
@@ -2533,10 +2368,10 @@ mod tests {
             .filter(|code| *code != "iam:role:assign")
             .collect();
         let mut tx = pool.begin().await.unwrap();
-        let permissions = catalog
-            .list_active_permissions_in_tx(&mut tx, ResourceScope::Tenant)
-            .await
-            .unwrap();
+        let permissions =
+            crate::resource::tx::list_active_permissions(&mut tx, ResourceScope::Tenant)
+                .await
+                .unwrap();
         let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).unwrap();
         roles
             .sync_role_definition(

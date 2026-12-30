@@ -241,3 +241,17 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - `openspec validate unified-response-envelope --strict` 与 `git diff --check`。
 
 新增验证覆盖精确信封字段、无数据与分页成功、错误 Header、字段校验日志与密码哨兵、SQLSTATE/约束保留且数据库消息不泄露、健康探针并发 ID 唯一，以及健康 405/Panic/超时的响应与关联日志。当前契约文档已清理旧响应描述；本节之前的记录为各历史版本的验收结果。本次未新增依赖或数据库迁移，保留已有测试容器。
+
+## application 编排层重构复验（2026-12-30，当前实现）
+
+变更 `application-orchestration` 将跨模块写用例收敛到 `api/src/application/`：成员、凭据、角色与认证用例统一管理事务、行锁顺序、成功审计和回滚后的独立失败审计。各业务模块保留私有 repository，并通过 crate 内 `tx.rs` 暴露本表事务片段；模块 Service 收敛为只读或验证职责，不再相互注入。`AuthorizationService` 改为在 `REPEATABLE READ READ ONLY` 事务中使用 `permission` 模块自己的只读查询模型。详细边界见 [工程边界](architecture.md)、[统一授权体系](authorization.md) 与 [数据库与迁移](database.md)；本次不新增数据库迁移、Cargo 依赖、HTTP 路由、OpenAPI 或响应契约变更。
+
+验证使用 `scripts/test-db.sh start` 创建的隔离 PostgreSQL 容器 `iam-phase01-test-db`（`127.0.0.1:55439`，库 `iam_test`），未连接生产数据库。实际通过：
+
+- `cargo fmt --all -- --check`。
+- `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`。
+- 设置隔离库 `DATABASE_URL` 后执行 `SQLX_OFFLINE=true cargo test --workspace --offline --no-fail-fast -- --test-threads=1`：243 个测试通过，0 失败、0 忽略，覆盖 application 用例、真实 PostgreSQL 事务、并发锁、审计回滚、认证、授权快照、跨租户隔离、CLI 进程与 compile-fail doctest。
+- 在已迁移的隔离库执行 `cargo sqlx prepare --workspace --check -- --offline`：通过且无过期查询告警；同步移除了重构后不再引用的旧 `tenant_members` 查询元数据。
+- `openspec validate application-orchestration --strict`、`openspec validate --specs --strict` 与 `openspec validate --archived --strict`：变更、20 份主规范及 10 份归档变更全部有效。
+
+收尾：已执行 `sh scripts/test-db.sh stop` 清理隔离测试容器 `iam-phase01-test-db` 及匿名卷，未操作其他容器或生产数据。

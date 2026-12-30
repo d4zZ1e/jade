@@ -7,7 +7,9 @@ mod handler;
 mod repository;
 mod router;
 mod service;
+pub(crate) mod tx;
 
+pub(crate) use domain::validate_password;
 pub use domain::{CredentialMetadata, CredentialType, PASSWORD_MAX_BYTES, PASSWORD_MIN_BYTES};
 pub use error::CredentialError;
 pub use service::CredentialService;

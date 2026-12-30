@@ -56,7 +56,7 @@ async fn create_user(
     if let Some(credential) = credential {
         state
             .services
-            .credential
+            .credential_commands
             .set_password(
                 user.id,
                 SecretString::from(credential.to_owned()),
@@ -825,7 +825,7 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
         .unwrap();
     state
         .services
-        .member
+        .member_commands
         .add_for_platform(
             tenant.id,
             iam_api::NewMember { user_id: user.id },

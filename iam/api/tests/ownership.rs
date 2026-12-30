@@ -924,17 +924,17 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .await
         .unwrap();
     let alice_a_member = services
-        .member
+        .member_commands
         .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor())
         .await
         .unwrap();
     let bob_a_member = services
-        .member
+        .member_commands
         .add_for_platform(tenant_a.id, NewMember { user_id: bob.id }, actor())
         .await
         .unwrap();
     let bob_b_member = services
-        .member
+        .member_commands
         .add_for_platform(tenant_b.id, NewMember { user_id: bob.id }, actor())
         .await
         .unwrap();
@@ -1095,7 +1095,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     assert_ne!(alice_b_one.id, 0);
 
     services
-        .member
+        .member_commands
         .update_for_platform(
             tenant_a.id,
             bob_a_member.id,
@@ -1107,7 +1107,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .await
         .unwrap();
     let (active_members, active_page) = services
-        .member
+        .member_commands
         .list_for_platform(
             tenant_a.id,
             MemberFilter {
@@ -1130,7 +1130,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     );
     assert_eq!(active_page.total, 1);
     let (tenant_b_members, tenant_b_page) = services
-        .member
+        .member_commands
         .list_for_platform(
             tenant_b.id,
             MemberFilter::default(),
@@ -1152,14 +1152,14 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     assert_eq!(tenant_b_page.total, 1);
     assert!(matches!(
         services
-            .member
+            .member_commands
             .get_for_platform(tenant_a.id, bob_b_member.id)
             .await,
         Err(iam_api::MemberError::NotFound)
     ));
     assert!(matches!(
         services
-            .member
+            .member_commands
             .update_for_platform(
                 tenant_a.id,
                 bob_b_member.id,
@@ -1173,7 +1173,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     ));
     assert!(matches!(
         services
-            .member
+            .member_commands
             .restore_for_platform(tenant_a.id, bob_b_member.id, actor())
             .await,
         Err(iam_api::MemberError::NotFound)
