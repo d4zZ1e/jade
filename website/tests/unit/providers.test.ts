@@ -4,12 +4,44 @@ import type { VueWrapper } from '@vue/test-utils'
 import AppProviders from '@/app/providers/AppProviders.vue'
 import FeedbackPreview from '@/components/FeedbackPreview.vue'
 import { NButton, NConfigProvider } from 'naive-ui'
-import { loginPalette, palettes } from '@/theme/tokens'
+import { getThemeOverrides, loginPalette, palettes } from '@/theme/tokens'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   document.body.innerHTML = ''
+})
+
+it('工作台浅色与登录页共享蓝白调色板，深色使用蓝色主色', () => {
+  expect(palettes.light).toBe(loginPalette)
+  expect(palettes.light.background).toBe('#F3F7FF')
+  expect(palettes.light.surface).toBe('#FFFFFF')
+  expect(palettes.light.primary).toBe('#2563EB')
+  expect(palettes.dark.primary).toBe('#60A5FA')
+  expect(getThemeOverrides('light').Scrollbar?.color).toContain(palettes.light.primary)
+  expect(getThemeOverrides('light').Scrollbar?.colorHover).toContain(palettes.light.primary)
+  expect(getThemeOverrides('dark').Scrollbar?.color).toContain(palettes.dark.primary)
+})
+
+it('工作台与登录页使用同一套输入框边框与波纹覆盖', () => {
+  const workspaceLightInput = getThemeOverrides('light', 'workspace').Input
+  const loginInput = getThemeOverrides('light', 'login').Input
+  expect(loginInput).toEqual(workspaceLightInput)
+  expect(workspaceLightInput).toMatchObject({
+    border: `1px solid ${palettes.light.controlBorder}`,
+    borderHover: `1px solid ${palettes.light.primary}`,
+    borderFocus: `2px solid ${palettes.light.primary}`,
+    borderFocusError: `2px solid ${palettes.light.danger}`,
+    boxShadowFocus: 'none',
+    boxShadowFocusError: 'none',
+  })
+  expect(getThemeOverrides('dark').Input).toMatchObject({
+    border: `1px solid ${palettes.dark.controlBorder}`,
+    borderFocus: `2px solid ${palettes.dark.primary}`,
+    borderFocusError: `2px solid ${palettes.dark.danger}`,
+    boxShadowFocus: 'none',
+    boxShadowFocusError: 'none',
+  })
 })
 
 it('登录外观覆盖深色配置，返回时恢复原工作台主题', async () => {

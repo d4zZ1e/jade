@@ -1,48 +1,48 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
 
+const blueWhitePalette = {
+  background: '#F3F7FF',
+  surface: '#FFFFFF',
+  text: '#172554',
+  textMuted: '#475569',
+  primary: '#2563EB',
+  primaryHover: '#1D4ED8',
+  primaryPressed: '#1E40AF',
+  onPrimary: '#FFFFFF',
+  danger: '#B91C1C',
+  controlBorder: '#64748B',
+  divider: '#DBE6F8',
+  focusRing: '#1D4ED8',
+  introSurface: '#EEF4FF',
+  illustrationSurface: '#F8FBFF',
+  illustrationAccent: '#DCE9FF',
+} as const
+
 export const palettes = {
-  light: {
-    background: '#F8FAFC',
-    surface: '#FFFFFF',
-    text: '#0F172A',
-    textMuted: '#475569',
-    primary: '#166534',
-    onPrimary: '#FFFFFF',
-    danger: '#B91C1C',
-    controlBorder: '#64748B',
-    divider: '#CBD5E1',
-    focusRing: '#2563EB',
-  },
+  light: blueWhitePalette,
   dark: {
-    background: '#020617',
-    surface: '#0F172A',
-    text: '#F8FAFC',
-    textMuted: '#94A3B8',
-    primary: '#4ADE80',
-    onPrimary: '#052E16',
+    background: '#071426',
+    surface: '#0D1D33',
+    text: '#F4F8FF',
+    textMuted: '#A8BAD4',
+    primary: '#60A5FA',
+    primaryHover: '#93C5FD',
+    primaryPressed: '#3B82F6',
+    onPrimary: '#08182E',
     danger: '#FCA5A5',
-    controlBorder: '#64748B',
-    divider: '#334155',
+    controlBorder: '#7C93B3',
+    divider: '#263D5C',
     focusRing: '#93C5FD',
+    introSurface: '#0E223D',
+    illustrationSurface: '#102846',
+    illustrationAccent: '#17365E',
   },
 } as const
 
 export type ResolvedTheme = keyof typeof palettes
 export type ThemeVariant = 'workspace' | 'login'
 
-export const loginPalette = {
-  ...palettes.light,
-  background: '#F3F7FF',
-  introSurface: '#EEF4FF',
-  illustrationSurface: '#F8FBFF',
-  illustrationAccent: '#DCE9FF',
-  text: '#172554',
-  primary: '#2563EB',
-  primaryHover: '#1D4ED8',
-  primaryPressed: '#1E40AF',
-  divider: '#DBE6F8',
-  focusRing: '#1D4ED8',
-} as const
+export const loginPalette = palettes.light
 
 export const applyDocumentTheme = (
   theme: ResolvedTheme,
@@ -65,14 +65,8 @@ export const getThemeOverrides = (
   return {
     common: {
       primaryColor: color.primary,
-      primaryColorHover:
-        variant === 'login'
-          ? loginPalette.primaryHover
-          : `color-mix(in srgb, ${color.primary} 90%, ${color.text})`,
-      primaryColorPressed:
-        variant === 'login'
-          ? loginPalette.primaryPressed
-          : `color-mix(in srgb, ${color.primary} 80%, ${color.text})`,
+      primaryColorHover: color.primaryHover,
+      primaryColorPressed: color.primaryPressed,
       primaryColorSuppl: color.primary,
       errorColor: color.danger,
       errorColorHover: color.danger,
@@ -113,15 +107,10 @@ export const getThemeOverrides = (
       fontSizeLarge: '16px',
       border: `1px solid ${color.controlBorder}`,
       borderHover: `1px solid ${color.primary}`,
-      borderFocus:
-        variant === 'login' ? `2px solid ${color.primary}` : `1px solid ${color.primary}`,
-      ...(variant === 'login'
-        ? {
-            boxShadowFocus: 'none',
-            borderFocusError: `2px solid ${color.danger}`,
-            boxShadowFocusError: 'none',
-          }
-        : {}),
+      borderFocus: `2px solid ${color.primary}`,
+      borderFocusError: `2px solid ${color.danger}`,
+      boxShadowFocus: 'none',
+      boxShadowFocusError: 'none',
       color: color.surface,
       colorHover: color.surface,
       colorFocus: color.surface,
@@ -131,6 +120,16 @@ export const getThemeOverrides = (
       buttonHeightMedium: '44px',
       buttonColorActive: color.primary,
       buttonTextColorActive: color.onPrimary,
+      buttonBoxShadowFocus: 'none',
+    },
+    Tooltip: {
+      color: color.text,
+      textColor: color.onPrimary,
+      borderRadius: '6px',
+    },
+    Scrollbar: {
+      color: `color-mix(in srgb, ${color.primary} 40%, transparent)`,
+      colorHover: `color-mix(in srgb, ${color.primary} 70%, transparent)`,
     },
     Dialog: { titleFontSize: '20px' },
   }

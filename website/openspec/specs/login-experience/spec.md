@@ -35,14 +35,19 @@
 - **WHEN** 用户用键盘聚焦卡片内字段
 - **THEN** 字段焦点边框与卡片静态阴影仍清晰可见，卡片不发生位移或过渡，输入框不播放扩散动画
 
-### Requirement: Input focus ripple feedback
+### Requirement: Control outline ripple feedback
 
-登录表单输入框聚焦时 MUST 显示清晰的 2px 焦点边框，并从边框向外扩散渐隐水波纹。普通字段 MUST 使用主色焦点边框与水波纹，错误字段 MUST 使用错误语义色。焦点边框 MUST 始终可见且与相邻背景对比度至少 3:1；水波纹 MUST 仅为瞬态装饰，不影响布局、不拦截指针，也不承载唯一焦点识别。减少动态效果启用时 MUST 关闭水波纹动画并保留 2px 焦点边框。
+登录表单输入框与提交按钮 MUST 沿用全局控件外框波纹基线：聚焦或按压时从边框向外扩散两层渐隐水波纹。普通输入框与按钮 MUST 使用主色，错误字段 MUST 使用错误语义色。输入框 2px 焦点边框与按钮 2px 焦点外圈 MUST 始终可见且与相邻背景对比度至少 3:1；水波纹 MUST 仅为瞬态装饰，不影响布局、不拦截指针，也不承载唯一焦点识别。减少动态效果启用时 MUST 关闭水波纹动画并保留静态焦点反馈。
 
 #### Scenario: Field receives focus
 
 - **WHEN** 用户用鼠标或键盘聚焦任一登录输入框
 - **THEN** 输入框显示 2px 蓝色焦点边框并播放向外扩散的渐隐水波纹，全局偏移焦点外圈不叠加，表单布局不位移
+
+#### Scenario: Submit button receives focus
+
+- **WHEN** 用户用键盘聚焦登录按钮
+- **THEN** 按钮保留 2px 焦点外圈并播放与输入框一致的两层蓝色外框波纹，布局不位移
 
 #### Scenario: Invalid field receives focus
 
@@ -54,7 +59,7 @@
 
 - **GIVEN** 用户启用减少动态效果
 - **WHEN** 用户聚焦输入框
-- **THEN** 水波纹不播放扩散动画，2px 焦点边框保持可见
+- **THEN** 水波纹不播放扩散动画，2px 焦点边框与按钮焦点外圈保持可见
 
 ### Requirement: Minimal tenant account form
 

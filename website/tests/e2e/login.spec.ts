@@ -119,7 +119,7 @@ test('校验错误仅显示在对应输入框下方，提交后聚焦首个无�
     const geometry = await page.evaluate((fieldName) => {
       const inputElement = document.getElementById(`login-${fieldName}`)
       const errorElement = document.getElementById(`login-${fieldName}-error`)
-      const fieldElement = inputElement?.closest('.login-field')
+      const fieldElement = inputElement?.closest('.input-ripple-field')
       if (!inputElement || !errorElement || !fieldElement) return null
       return {
         fieldBottom: fieldElement.getBoundingClientRect().bottom,
@@ -180,7 +180,7 @@ test('卡片无外框且悬停无变化，输入聚焦显示水波纹', async ({
     expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none')
   }
 
-  const field = page.locator('.login-field').first()
+  const field = page.locator('.input-ripple-field').first()
   const tenant = page.getByLabel('租户', { exact: true })
   await tenant.focus()
   await expect
@@ -206,8 +206,8 @@ test('卡片无外框且悬停无变化，输入聚焦显示水波纹', async ({
   expect(focus.outlineStyle).toBe('none')
   expect(focus.borderWidth).toBe('2px')
   expect(focus.boxShadow).toBe('none')
-  expect(focus.rippleName).toMatch(/^login-ripple/)
-  expect(focus.afterRippleName).toMatch(/^login-ripple/)
+  expect(focus.rippleName).toMatch(/^control-ripple/)
+  expect(focus.afterRippleName).toMatch(/^control-ripple/)
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const reduced = await field.evaluate((element) => {
@@ -222,11 +222,25 @@ test('卡片无外框且悬停无变化，输入聚焦显示水波纹', async ({
   expect(parseFloat(reduced.rippleDuration)).toBeLessThan(0.001)
   expect(reduced.cardTransform).toBe('none')
   expect(parseFloat(reduced.cardTransitionDuration)).toBeLessThan(0.001)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const submit = page.getByRole('button', { name: '登录', exact: true })
+  await submit.focus()
+  const button = await submit.evaluate((element) => ({
+    before: getComputedStyle(element, '::before').animationName,
+    after: getComputedStyle(element, '::after').animationName,
+    color: getComputedStyle(element, '::before').borderTopColor,
+  }))
+  expect(button).toEqual({
+    before: 'control-ripple',
+    after: 'control-ripple',
+    color: 'rgb(37, 99, 235)',
+  })
 })
 
 test('输入文字与左侧图标垂直中线一致', async ({ page }) => {
   await page.goto('/login')
-  const field = page.locator('.login-field').first()
+  const field = page.locator('.input-ripple-field').first()
   const measure = () =>
     field.evaluate((element) => {
       const centerY = (node: Element | null) => {

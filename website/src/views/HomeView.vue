@@ -2,6 +2,9 @@
 import { RouterLink } from 'vue-router'
 import CounterExample from '@/components/examples/CounterExample.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import MotionReveal from '@/components/motion/MotionReveal.vue'
+import MotionStagger from '@/components/motion/MotionStagger.vue'
+import MotionStaggerItem from '@/components/motion/MotionStaggerItem.vue'
 
 const technologies = [
   { name: 'Vue 3', category: '界面', description: '组合式组件，让关注点保持清晰。' },
@@ -28,7 +31,7 @@ const commands = [
       </h1>
       <p class="welcome-description">工程基础已经搭好。把精力留给真正重要的产品与体验。</p>
       <div class="welcome-actions">
-        <RouterLink to="/examples" class="welcome-button">
+        <RouterLink to="/examples" class="welcome-button control-ripple">
           查看组件示例
           <AppIcon name="arrow" />
         </RouterLink>
@@ -41,14 +44,15 @@ const commands = [
     </div>
   </section>
   <section aria-labelledby="stack-title" class="technology-section">
-    <div class="section-heading">
+    <MotionReveal class="section-heading">
       <h2 id="stack-title">一套熟悉的技术，协同工作</h2>
       <span class="section-number">THE FOUNDATION</span>
-    </div>
-    <div class="technology-grid">
-      <article
+    </MotionReveal>
+    <MotionStagger as="div" class="technology-grid">
+      <MotionStaggerItem
         v-for="(technology, index) in technologies"
         :key="technology.name"
+        as="article"
         class="technology-card"
       >
         <div class="technology-top">
@@ -57,8 +61,8 @@ const commands = [
         </div>
         <h3>{{ technology.name }}</h3>
         <p>{{ technology.description }}</p>
-      </article>
-    </div>
+      </MotionStaggerItem>
+    </MotionStagger>
   </section>
   <div class="home-grid">
     <CounterExample />
@@ -70,17 +74,17 @@ const commands = [
         </div>
         <AppIcon name="code" />
       </div>
-      <dl class="commands">
-        <div v-for="item in commands" :key="item.command">
+      <MotionStagger as="dl" class="commands">
+        <MotionStaggerItem v-for="item in commands" :key="item.command" as="div">
           <dt>
             <code>{{ item.command }}</code>
           </dt>
           <dd>{{ item.label }}</dd>
-        </div>
-      </dl>
+        </MotionStaggerItem>
+      </MotionStagger>
     </section>
   </div>
-  <section class="extension-note" aria-labelledby="extension-title">
+  <MotionReveal as="section" class="extension-note" aria-labelledby="extension-title">
     <AppIcon name="examples" />
     <div>
       <h2 id="extension-title">从一个页面，长成你的应用。</h2>
@@ -94,7 +98,7 @@ const commands = [
         维护外观。
       </p>
     </div>
-  </section>
+  </MotionReveal>
 </template>
 
 <style scoped>

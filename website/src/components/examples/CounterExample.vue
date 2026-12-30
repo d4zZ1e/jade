@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { NButton } from 'naive-ui'
 import { useCounterStore } from '@/stores/counter'
+import MotionNumber from '@/components/motion/MotionNumber.vue'
 
 const counter = useCounterStore()
 const { count } = storeToRefs(counter)
@@ -17,10 +18,10 @@ const { count } = storeToRefs(counter)
       <span class="technology-label">Pinia</span>
     </div>
     <div class="counter-body">
-      <p class="counter-value" aria-live="polite" aria-atomic="true">
-        <span class="sr-only">共享计数：</span>
-        <span data-testid="shared-count">{{ count }}</span>
-        <span class="counter-unit">次</span>
+      <p class="counter-value">
+        <span class="sr-only" aria-live="polite" aria-atomic="true">共享计数：{{ count }} 次</span>
+        <MotionNumber data-testid="shared-count" aria-hidden="true" :value="count" />
+        <span class="counter-unit" aria-hidden="true">次</span>
       </p>
       <div class="button-row">
         <NButton @click="counter.increment">增加计数</NButton>

@@ -112,7 +112,10 @@ onBeforeUnmount(() => {
         :path="field"
         :label-props="{ for: `login-${field}` }"
       >
-        <div class="login-field" :class="{ 'is-error': Boolean(errors[field]) }">
+        <div
+          class="control-ripple input-ripple-field"
+          :class="{ 'is-error': Boolean(errors[field]) }"
+        >
           <NInput
             v-model:value="model[field]"
             :type="field === 'password' ? 'password' : 'text'"
@@ -180,54 +183,6 @@ onBeforeUnmount(() => {
 :deep(.n-input__prefix) {
   margin-right: 10px;
   color: var(--color-text-muted);
-}
-.login-field {
-  --login-ripple-color: var(--color-primary);
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  border-radius: 8px;
-}
-.login-field.is-error {
-  --login-ripple-color: var(--color-danger);
-}
-.login-field :deep(.n-input) {
-  position: relative;
-  z-index: 1;
-  border-radius: inherit;
-}
-.login-field :deep(.n-input:focus-within) {
-  outline: none;
-}
-.login-field::before,
-.login-field::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border: 2px solid var(--login-ripple-color);
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-}
-.login-field:focus-within::before {
-  animation: login-ripple 1100ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-.login-field:focus-within::after {
-  animation: login-ripple 1100ms 160ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-@keyframes login-ripple {
-  0% {
-    transform: scale(1);
-    opacity: 0.42;
-  }
-  65% {
-    opacity: 0.16;
-  }
-  100% {
-    transform: scale(1.035, 1.16);
-    opacity: 0;
-  }
 }
 .login-status {
   min-height: 48px;

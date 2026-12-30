@@ -51,11 +51,25 @@ macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Chromium 161.0.8219.4（Pl
 | 占位文字／输入背景             | 7.58:1     | 6.96:1     |
 | 非聚焦输入边界／输入背景       | 4.76:1     | 3.75:1     |
 
-主按钮 hover 与 pressed 状态文字均达到 4.5:1。输入焦点实际为 2px 实线外圈、2px 间隙，浅深主题分别使用基线中的焦点色。减少动态效果开启时，过渡时长不超过 0.01ms，操作和最终反馈仍可用。
+主按钮 hover 与 pressed 状态文字均达到 4.5:1。初始版本输入焦点为 2px 实线外圈、2px 间隙；后续统一收敛后，控件默认边框、焦点识别与波纹以 [UI 设计基线](../design-system/jade-scaffold/MASTER.md) 的「控件边框与波纹反馈」状态矩阵为准。减少动态效果开启时，过渡时长不超过 0.01ms，操作和最终反馈仍可用。
 
 检查过程中修正了主题首屏应用时机、画布跨主题过渡、输入焦点外圈，以及组件库深色默认透明边界和选中分段控件配色；通过统一 token 的 overrides 保持对比度，没有在页面散落独立色值。加载状态播报移至忙碌容器之外，避免被 aria-busy 延迟吞掉。
 
 独立构建与开发实例中还验证了：`/jade/settings` 可直达并刷新；`VITE_APP_TITLE` 同时修改品牌和文档标题；源文件修改经 HMR 更新，无需手动刷新，临时修改已恢复。
+
+## 页面动效补充验收（2026-12-30）
+
+本轮新增 Motion for Vue 页面动效，规则已收敛到 [UI 设计基线](../design-system/jade-scaffold/MASTER.md) 的「页面动效」。
+
+- 依赖与接入：`motion-v@2.15.0` 与 peer 依赖 `@vueuse/core@15.1.0` 以精确版本写入 `package.json` 与 `pnpm-lock.yaml`；`AppProviders` 使用 `MotionConfig reducedMotion="user"` 与 `LazyMotion`（`domAnimation`），`RouteTransition` 包裹工作台页面，登录页保持静态。
+- 实现范围：`src/theme/motion.ts` 集中动效 token；`src/components/motion/` 提供 `MotionPage`、`MotionReveal`、`MotionStagger`、`MotionStaggerItem`、`MotionCollapse`、`MotionNumber` 与 `MotionSwap`；首页、示例页、数据状态切换和共享计数已接入，`/examples` 增加可交互动效示例面板。
+- 基线收敛：页面不再传入局部交错间隔、距离或视口阈值，统一使用 `MotionStagger`、`MotionReveal`、`MotionSwap` 的基线默认值；`motionDistance.xs: 6px` 与 `motionStagger.amount: 0.2` 纳入 UI 设计基线，动效示例说明从 token 生成；README 仅保留摘要并指向 UI 设计基线「页面动效」。
+- 收敛复验：基线收敛后重新执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test:unit`（59 项）与 `pnpm build`，全部通过；本机 Chrome 下重跑 `tests/e2e/motion.spec.ts` 与 `tests/e2e/examples.spec.ts`，桌面与移动共 26 项全部通过。
+- 工程检查：`pnpm typecheck`、`pnpm lint`、`pnpm format:check` 通过；`pnpm test:unit` 为 9 个测试文件、59 项通过（新增 `tests/unit/motion.test.ts`，共享计数单测等待弹簧收敛）；`pnpm build` 通过，主入口 506.75 kB（gzip 162.61 kB），Vite 对单 chunk 超过 500 kB 给出非阻断建议。
+- 浏览器回归：使用本机 Chrome 的临时 Playwright 配置执行完整套件，76 项中 73 项通过、3 项桌面专属用例在 mobile 项目按设计跳过；新增 `tests/e2e/motion.spec.ts` 12 项（桌面与 375px 各 6 项），覆盖页面转场、滚动显现与交错、重播、折叠展开、常用视口无横向溢出、减少动态效果与数字播报。
+- 实际动画采样：1440×1000 Chrome 下路由切换采样 44 帧，其中 25 帧处于过渡；旧页透明度 `1 → 0`、上移约 3.5px 后卸载，新页透明度 `0 → 1`、位移 `8 → 0`，约 412ms 完成。重播交错列表时 4 张卡片由透明度 `0`、12px 位移开始，约每 70ms 依次入场，约 556ms 全部落位。折叠展开高度 `0 → 103px`、透明度 `0 → 1`，260ms 完成，`inert` 与 `aria-hidden` 同步切换。
+- 移动端修复：新增示例区块曾因 `.stack` 包装层缺少 `min-width: 0` 导致内部滚动区 `scrollWidth` 达到 652px；补充 `.stack > * { min-width: 0 }` 后，375px 下滚动容器与文档均无横向溢出（`scrollWidth === clientWidth`），375／768／1024／1440px 视口测试通过。
+- 截图与减少动态效果复核：人工查看桌面首页、桌面动效示例收起／展开态与 375px 动效示例；`reducedMotion: reduce` 下卡片直接为 `opacity: 1`、`transform: none`，折叠在下一帧达到最终高度，计数直接跳到目标值，路由切换后页面直接可见且无位移，桌面与移动项目均通过。
 
 ## 能力与实现对应
 
@@ -65,6 +79,7 @@ macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Chromium 161.0.8219.4（Pl
 | application-navigation | src/router、src/layouts、AppNavigation、各页面                    | navigation.spec.ts、手工 200% 缩放、视口组合检查                         |
 | appearance-preferences | appearance Store、AppProviders、theme、SettingsView               | appearance.test.ts、providers.test.ts、appearance.spec.ts、渲染色对检查  |
 | component-examples     | counter Store、components/examples、composables、mocks            | counter／profile-validation／submission／records 单测与 examples.spec.ts |
+| page-motion            | src/theme/motion.ts、src/components/motion、RouteTransition       | motion.test.ts、motion.spec.ts、Chrome 动画帧采样与截图复核              |
 
 ## 范围与限制
 

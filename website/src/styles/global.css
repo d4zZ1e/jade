@@ -46,10 +46,62 @@ a {
 }
 .n-input:focus-within,
 .n-radio:focus-within,
-.n-radio-button:focus-within,
 .n-button:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+/* 控件外框波纹：Naive 按钮与选择控件自动生效，自定义按钮添加 .control-ripple，输入框由 .input-ripple-field 包装层承载；分段单选保留静态外框与分隔线，聚焦不追加外圈或状态边框，仅播放波纹。 */
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple) {
+  --control-ripple-color: var(--color-primary);
+  position: relative;
+  isolation: isolate;
+}
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple).is-error {
+  --control-ripple-color: var(--color-danger);
+}
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple)::before,
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 2px solid var(--control-ripple-color);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple):focus-within::before,
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple):active::before {
+  animation: control-ripple 1100ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple):focus-within::after,
+:is(.n-button, .n-radio, .n-radio-button, .control-ripple):active::after {
+  animation: control-ripple 1100ms 160ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes control-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.42;
+  }
+  65% {
+    opacity: 0.16;
+  }
+  100% {
+    transform: scale(1.035, 1.16);
+    opacity: 0;
+  }
+}
+.input-ripple-field {
+  width: 100%;
+  border-radius: 8px;
+}
+.input-ripple-field .n-input {
+  position: relative;
+  z-index: 1;
+  border-radius: inherit;
+}
+.input-ripple-field .n-input:focus-within {
+  outline: none;
 }
 /* 主题切换直接更新页面画布与正文，避免跨主题插值导致短暂不可读。 */
 body {
@@ -127,6 +179,9 @@ pre {
   display: grid;
   gap: 24px;
 }
+.stack > * {
+  min-width: 0;
+}
 .technology-label {
   display: inline-flex;
   align-items: center;
@@ -153,6 +208,13 @@ pre {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+.motion-page {
+  width: 100%;
+  min-width: 0;
+}
+.motion-collapse {
+  overflow: hidden;
 }
 @media (max-width: 767px) {
   .panel {

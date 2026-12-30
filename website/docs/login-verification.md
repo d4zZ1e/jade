@@ -6,7 +6,7 @@
 
 ## 范围
 
-`/login` 独立蓝白登录页、工作台导航入口、路由外壳与主题选择、Naive UI 三字段表单、仅行内校验、本地模拟提交及同步 loading／disabled／防重入；按反馈移除卡片外框线并改为静态阴影、增加输入框聚焦水波纹，后续复核移除卡片悬停变化，并修正输入框文字与左侧图标中线对齐。实现参考 [完整设计基线](../design-system/jade-scaffold/MASTER.md) 和 [登录页覆盖](../design-system/jade-scaffold/pages/login.md)。
+`/login` 独立蓝白登录页、工作台导航入口、路由外壳与主题选择、Naive UI 三字段表单、仅行内校验、本地模拟提交及同步 loading／disabled／防重入；按反馈移除卡片外框线并改为静态阴影、增加输入框聚焦水波纹，后续复核移除卡片悬停变化，并修正输入框文字与左侧图标中线对齐。此后整体配色、滚动条与输入框波纹统一收敛为全局 UI 设计基线，登录页与工作台表单共用同一实现。实现参考 [完整设计基线](../design-system/jade-scaffold/MASTER.md) 和 [登录页覆盖](../design-system/jade-scaffold/pages/login.md)。
 
 ## 工程与行为检查
 
@@ -34,7 +34,7 @@ Provider 检查验证 document 和 Naive UI 使用同一登录配置，返回后
 
 输入框对齐已修复：原 `large` 输入框内部沿用 Naive UI 默认 40px 高、15px 字号，外层 `min-height: 48px` 只撑高容器，原生 input 贴顶使文字中线比图标高约 4px。现由主题 token 统一 `heightLarge: 48px`、`fontSizeLarge: 16px` 并移除外层 `min-height`；3 倍像素密度下实测 `.n-input`、原生 input、占位元素与左侧 18px 图标中心线均为 `383.89px`，输入前、输入后的中心偏差均为 0，输入文字为 16px、行高与盒高均为 48px。
 
-输入框聚焦后的计算样式为 2px `rgb(37, 99, 235)` 边框、无 Naive 默认 box-shadow、无全局偏移 outline；包装层 `::before`／`::after` 运行两层 `login-ripple`（scoped 后带哈希后缀）扩散动画，单层约 1.1s、第二层延迟约 160ms，实测 320ms 时两层都在运行，1.2s 后透明度归零，仅保留 2px 焦点边框。错误态字段的边框与伪元素波纹均切换为 `rgb(185, 28, 28)`。开启减少动态效果时，卡片位移为 `none`、过渡时长降至 0.01ms，波纹动画时长同样降至 0.01ms（实际不播放）。
+输入框聚焦后的计算样式为 2px `rgb(37, 99, 235)` 边框、无 Naive 默认 box-shadow、无全局偏移 outline；全局 `.control-ripple`（输入框包装层同时带 `.input-ripple-field`）的 `::before`／`::after` 运行两层 `control-ripple` 扩散动画，单层约 1.1s、第二层延迟约 160ms，实测 320ms 时两层都在运行，1.2s 后透明度归零，仅保留 2px 焦点边框。错误态字段的边框与伪元素波纹均切换为 `rgb(185, 28, 28)`。开启减少动态效果时，卡片位移为 `none`、过渡时长降至 0.01ms，波纹动画时长同样降至 0.01ms（实际不播放）。统一基线后，工作台组件示例表单、登录与工作台按钮、主题单选卡片、分段单选及自定义图标按钮同步使用 `.control-ripple` 与 `control-ripple`，其中数据示例的分段单选保留 Naive 默认静态外框线与分隔线，聚焦时不追加焦点外圈或状态边框，仅叠加波纹；输入框错误色、浅色主色与深色浅蓝主色由主题 token 自动切换。
 
 实际渲染对比度（颜色过渡稳定后记录，本轮重新测量）：
 

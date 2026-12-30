@@ -9,6 +9,7 @@ import {
   dateZhCN,
   zhCN,
 } from 'naive-ui'
+import { LazyMotion, MotionConfig, domAnimation } from 'motion-v'
 import { applyDocumentTheme, getThemeOverrides } from '@/theme/tokens'
 import type { ThemeVariant } from '@/theme/tokens'
 
@@ -28,11 +29,15 @@ watchEffect(() => applyDocumentTheme(theme.value, props.variant))
     :locale="zhCN"
     :date-locale="dateZhCN"
   >
-    <NGlobalStyle />
-    <NMessageProvider>
-      <NDialogProvider>
-        <slot />
-      </NDialogProvider>
-    </NMessageProvider>
+    <MotionConfig reduced-motion="user">
+      <LazyMotion :features="domAnimation" strict>
+        <NGlobalStyle />
+        <NMessageProvider>
+          <NDialogProvider>
+            <slot />
+          </NDialogProvider>
+        </NMessageProvider>
+      </LazyMotion>
+    </MotionConfig>
   </NConfigProvider>
 </template>

@@ -96,17 +96,22 @@ const resetForm = () => {
       <div class="form-fields">
         <div>
           <NFormItem label="名称" path="name" :label-props="{ for: 'profile-name' }">
-            <NInput
-              v-model:value="model.name"
-              placeholder="例如：Jade"
-              :input-props="{
-                id: 'profile-name',
-                autocomplete: 'name',
-                required: true,
-                'aria-invalid': Boolean(errors.name),
-                'aria-describedby': errors.name ? 'profile-name-error' : 'profile-name-help',
-              }"
-            />
+            <div
+              class="control-ripple input-ripple-field"
+              :class="{ 'is-error': Boolean(errors.name) }"
+            >
+              <NInput
+                v-model:value="model.name"
+                placeholder="例如：Jade"
+                :input-props="{
+                  id: 'profile-name',
+                  autocomplete: 'name',
+                  required: true,
+                  'aria-invalid': Boolean(errors.name),
+                  'aria-describedby': errors.name ? 'profile-name-error' : 'profile-name-help',
+                }"
+              />
+            </div>
             <template #feedback>
               <span v-if="errors.name" id="profile-name-error">{{ errors.name }}</span>
             </template>
@@ -115,18 +120,23 @@ const resetForm = () => {
         </div>
         <div>
           <NFormItem label="邮箱" path="email" :label-props="{ for: 'profile-email' }">
-            <NInput
-              v-model:value="model.email"
-              placeholder="jade@example.com"
-              :input-props="{
-                id: 'profile-email',
-                autocomplete: 'email',
-                inputmode: 'email',
-                required: true,
-                'aria-invalid': Boolean(errors.email),
-                'aria-describedby': errors.email ? 'profile-email-error' : 'profile-email-help',
-              }"
-            />
+            <div
+              class="control-ripple input-ripple-field"
+              :class="{ 'is-error': Boolean(errors.email) }"
+            >
+              <NInput
+                v-model:value="model.email"
+                placeholder="jade@example.com"
+                :input-props="{
+                  id: 'profile-email',
+                  autocomplete: 'email',
+                  inputmode: 'email',
+                  required: true,
+                  'aria-invalid': Boolean(errors.email),
+                  'aria-describedby': errors.email ? 'profile-email-error' : 'profile-email-help',
+                }"
+              />
+            </div>
             <template #feedback>
               <span v-if="errors.email" id="profile-email-error">{{ errors.email }}</span>
             </template>

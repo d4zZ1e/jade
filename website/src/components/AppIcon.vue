@@ -7,6 +7,8 @@ const paths: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'm6 6 12 12M6 18 18 6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  sidebarCollapse: 'M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3',
+  sidebarExpand: 'M4 4h16v16H4zM9 4v16M13 9l3 3-3 3',
   code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
   check: 'm5 12 4 4L19 6',
   jade: 'M5 5h14l-7 16L5 5Zm0 0 7 6 7-6',

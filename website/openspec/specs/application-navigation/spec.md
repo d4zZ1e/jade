@@ -41,6 +41,35 @@
 - **WHEN** 用户打开登录页
 - **THEN** 页面只保留登录场景所需的品牌、简介和表单，不为工作台导航预留侧栏空间，并保留可聚焦的主内容与跳转链接
 
+### Requirement: Collapsible workspace sidebar
+
+工作台在 `≥768px` 视口 SHALL 在侧栏底部提供贯穿整个侧栏宽度的收起与展开控制；侧栏内容 MUST 使用 Naive UI `NScrollbar` 滚动，并使用当前主题主色系滑块，内容溢出时底部控制 MUST 保持可见。收起后 MUST 只显示导航与切换图标，主内容区同步扩展且不遮挡内容。图标链接 MUST 保留可访问名称，鼠标悬停时 MUST 显示对应页面名称的 tooltip。收起状态 SHALL 保存在本机，存储不可用时 MUST 不阻止切换并在当前会话生效。`<768px` 继续使用可关闭的移动导航抽屉。
+
+#### Scenario: Collapse and restore desktop sidebar
+
+- **WHEN** 用户在工作台点击“收起侧边栏”
+- **THEN** 侧栏缩为图标栏并显示“展开侧边栏”，主内容区向外扩展，刷新后仍保持收起
+
+#### Scenario: Identify collapsed destinations
+
+- **WHEN** 侧栏收起后用户将鼠标移入任一导航图标
+- **THEN** 显示对应页面名称的 tooltip，链接仍具有可识别的中文可访问名称
+
+### Requirement: Workspace content scrolling
+
+工作台正文区 MUST 使用 Naive UI `NScrollbar` 独立纵向滚动，并使用当前主题主色系滑块；顶部栏 MUST 保持固定，不随正文滚动移出视口。正文、顶部栏与页脚 MUST 左对齐并与侧栏保持紧凑间距，不得因宽屏内容居中产生过大的侧栏间隙。主动导航后正文滚动区 MUST 回到顶部，浏览器前进后退 MUST 恢复对应历史记录的正文滚动位置，主内容聚焦不得覆盖该位置。登录页仍使用自身页面滚动，不套用工作台滚动外壳。
+
+#### Scenario: Scroll long workspace content
+
+- **WHEN** 用户在组件示例页纵向滚动正文
+- **THEN** 顶部栏和侧栏保持原位，正文区显示主题统一的 Naive UI 滚动条
+
+#### Scenario: Navigate and return with content scroll
+
+- **GIVEN** 用户在偏好设置页将正文滚动到非顶部位置
+- **WHEN** 用户导航到组件示例页再使用浏览器后退返回
+- **THEN** 组件示例页正文从顶部开始，返回偏好设置页后恢复此前正文滚动位置
+
 ### Requirement: Recoverable unknown route
 
 应用 MUST 对未知路径显示 404 页面，提供可操作的返回首页入口，并保留公共导航。

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import AppProviders from '@/app/providers/AppProviders.vue'
+import RouteTransition from '@/components/RouteTransition.vue'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()
@@ -15,6 +16,6 @@ onUnmounted(appearance.stopSystemTracking)
 <template>
   <AppProviders :dark="appearance.isDark" :variant="standalone ? 'login' : 'workspace'">
     <RouterView v-if="standalone" />
-    <AppLayout v-else><RouterView /></AppLayout>
+    <AppLayout v-else><RouteTransition /></AppLayout>
   </AppProviders>
 </template>

@@ -72,3 +72,157 @@ test('共享计数跨页保持，刷新清零且不影响主题', async ({ page 
   await expect(page.getByTestId('shared-count')).toHaveText('0')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
+
+test('工作台输入框复用全局边框与波纹焦点反馈', async ({ page }) => {
+  await page.goto('/examples')
+  const field = page.locator('.input-ripple-field').first()
+  const name = page.locator('#profile-name')
+  await name.focus()
+  await expect
+    .poll(() =>
+      field.evaluate(
+        (element) =>
+          getComputedStyle(element.querySelector('.n-input__state-border')!).borderTopColor,
+      ),
+    )
+    .toBe('rgb(37, 99, 235)')
+  const focus = await field.evaluate((element) => {
+    const input = element.querySelector('.n-input')!
+    const stateBorder = element.querySelector('.n-input__state-border')!
+    const pseudo = getComputedStyle(element, '::before')
+    return {
+      outlineStyle: getComputedStyle(input).outlineStyle,
+      borderWidth: getComputedStyle(stateBorder).borderTopWidth,
+      boxShadow: getComputedStyle(stateBorder).boxShadow,
+      rippleName: pseudo.animationName,
+      afterRippleName: getComputedStyle(element, '::after').animationName,
+      rippleColor: pseudo.borderTopColor,
+    }
+  })
+  expect(focus).toEqual({
+    outlineStyle: 'none',
+    borderWidth: '2px',
+    boxShadow: 'none',
+    rippleName: 'control-ripple',
+    afterRippleName: 'control-ripple',
+    rippleColor: 'rgb(37, 99, 235)',
+  })
+
+  await page.getByRole('button', { name: '提交示例' }).click()
+  const summary = page.locator('[aria-labelledby="error-summary-title"]')
+  await expect(summary).toBeFocused()
+  await summary.getByRole('link').first().click()
+  await expect(name).toBeFocused()
+  await expect
+    .poll(() =>
+      field.evaluate((element) => ({
+        errorClass: element.classList.contains('is-error'),
+        borderColor: getComputedStyle(element.querySelector('.n-input__state-border')!)
+          .borderTopColor,
+        rippleColor: getComputedStyle(element, '::before').borderTopColor,
+      })),
+    )
+    .toEqual({
+      errorClass: true,
+      borderColor: 'rgb(185, 28, 28)',
+      rippleColor: 'rgb(185, 28, 28)',
+    })
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const reduced = await field.evaluate(
+    (element) => getComputedStyle(element, '::before').animationDuration,
+  )
+  expect(parseFloat(reduced)).toBeLessThan(0.001)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/settings')
+  await page.getByText('深色', { exact: true }).click()
+  await page.goto('/examples')
+  await page.locator('#profile-name').focus()
+  await expect
+    .poll(() =>
+      page
+        .locator('.input-ripple-field')
+        .first()
+        .evaluate((element) => ({
+          borderColor: getComputedStyle(element.querySelector('.n-input__state-border')!)
+            .borderTopColor,
+          rippleColor: getComputedStyle(element, '::before').borderTopColor,
+        })),
+    )
+    .toEqual({ borderColor: 'rgb(96, 165, 250)', rippleColor: 'rgb(96, 165, 250)' })
+})
+
+test('工作台按钮与选择控件使用统一外框波纹', async ({ page }) => {
+  await page.goto('/examples')
+  await expect(page.getByRole('cell', { name: '应用入口示例' })).toBeVisible()
+  const reload = page.getByRole('button', { name: '重新加载' })
+  await reload.focus()
+  expect(
+    await reload.evaluate((element) => ({
+      before: getComputedStyle(element, '::before').animationName,
+      after: getComputedStyle(element, '::after').animationName,
+      color: getComputedStyle(element, '::before').borderTopColor,
+      pointerEvents: getComputedStyle(element, '::before').pointerEvents,
+    })),
+  ).toEqual({
+    before: 'control-ripple',
+    after: 'control-ripple',
+    color: 'rgb(37, 99, 235)',
+    pointerEvents: 'none',
+  })
+
+  const radioButton = page.locator('.n-radio-button').first()
+  await page.getByRole('radio', { name: '正常', exact: true }).focus()
+  await expect
+    .poll(() =>
+      radioButton
+        .locator('.n-radio-button__state-border')
+        .evaluate((element) => getComputedStyle(element).boxShadow),
+    )
+    .toBe('none')
+  expect(
+    await radioButton.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const stateBorder = element.querySelector('.n-radio-button__state-border')!
+      const splitor = element.parentElement!.querySelector('.n-radio-group__splitor')!
+      return {
+        borderWidth: style.borderTopWidth,
+        borderLeftWidth: style.borderLeftWidth,
+        borderTopLeftRadius: style.borderTopLeftRadius,
+        outlineStyle: style.outlineStyle,
+        stateBorderDisplay: getComputedStyle(stateBorder).display,
+        stateBorderBoxShadow: getComputedStyle(stateBorder).boxShadow,
+        splitorDisplay: getComputedStyle(splitor).display,
+      }
+    }),
+  ).toEqual({
+    borderWidth: '1px',
+    borderLeftWidth: '1px',
+    borderTopLeftRadius: '8px',
+    outlineStyle: 'none',
+    stateBorderDisplay: 'block',
+    stateBorderBoxShadow: 'none',
+    splitorDisplay: 'inline-block',
+  })
+  expect(
+    await radioButton.evaluate((element) => ({
+      before: getComputedStyle(element, '::before').animationName,
+      after: getComputedStyle(element, '::after').animationName,
+      color: getComputedStyle(element, '::before').borderTopColor,
+    })),
+  ).toEqual({
+    before: 'control-ripple',
+    after: 'control-ripple',
+    color: 'rgb(37, 99, 235)',
+  })
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(
+    parseFloat(
+      await radioButton.evaluate(
+        (element) => getComputedStyle(element, '::before').animationDuration,
+      ),
+    ),
+  ).toBeLessThan(0.001)
+})

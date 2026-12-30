@@ -1,23 +1,36 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import { NTooltip } from 'naive-ui'
 import { navigation } from '@/router/navigation'
 import AppIcon from '@/components/AppIcon.vue'
 
+withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: false })
 const emit = defineEmits<{ navigate: [] }>()
 </script>
 
 <template>
-  <nav aria-label="主导航" class="app-navigation">
-    <RouterLink
+  <nav aria-label="主导航" class="app-navigation" :class="{ 'is-collapsed': collapsed }">
+    <NTooltip
       v-for="item in navigation"
       :key="item.path"
-      :to="item.path"
-      class="nav-link"
-      @click="emit('navigate')"
+      placement="right"
+      trigger="hover"
+      :disabled="!collapsed"
+      :delay="100"
     >
-      <AppIcon :name="item.icon" />
-      <span>{{ item.title }}</span>
-    </RouterLink>
+      <template #trigger>
+        <RouterLink
+          :to="item.path"
+          class="nav-link"
+          :aria-label="collapsed ? item.title : undefined"
+          @click="emit('navigate')"
+        >
+          <AppIcon :name="item.icon" :size="collapsed ? 22 : 20" />
+          <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
+        </RouterLink>
+      </template>
+      {{ item.title }}
+    </NTooltip>
   </nav>
 </template>
 
@@ -49,5 +62,17 @@ const emit = defineEmits<{ navigate: [] }>()
   background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
   border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-surface));
   font-weight: 600;
+}
+.app-navigation.is-collapsed {
+  justify-items: center;
+}
+.app-navigation.is-collapsed .nav-link {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+}
+.nav-label {
+  white-space: nowrap;
 }
 </style>

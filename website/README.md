@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好和本地交互示例。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好、页面动效和本地交互示例。
 
 ## 环境与首次运行
 
@@ -54,9 +54,9 @@ VITE_APP_TITLE=我的开发工作台
 
 - `src/config/`：类型化环境读取与默认值。
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
-- `src/app/providers/`：Naive UI 全局配置；`src/theme/`：双主题语义 token。
+- `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
-- `src/stores/`：Pinia 共享状态；`src/components/`：实际复用的界面组件。
+- `src/stores/`：Pinia 共享状态；`src/components/`：实际复用的界面组件；`src/components/motion/`：Motion for Vue 动效组件。
 - `tests/unit/`：行为单测；`tests/e2e/`：生产预览的用户路径测试。
 - `design-system/jade-scaffold/MASTER.md`：UI 完整基线。
 - `openspec/config.yaml`：项目约束与工作流指引。
@@ -77,17 +77,27 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 登录页面
 
-独立登录页位于 `/login`，也可从工作台导航的“登录”进入。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。设计覆盖见 [登录页基线](design-system/jade-scaffold/pages/login.md)。
+独立登录页位于 `/login`，也可从工作台导航的“登录”进入。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
 
 表单仅包含租户、用户名、密码与登录按钮，所有字段必填。租户和用户名提交时去除首尾空白，第三项原样处理。点击登录或按 Enter 后，在校验与本地异步演示期间显示 loading，并同步禁用三个输入和按钮；重复提交被忽略，校验失败或处理完成后恢复操作。
 
 当前没有连接认证服务：不会发送或保存凭据、创建会话或自动进入已登录页面。完成时明确显示“登录交互已完成，待接入认证服务”。失败时可保留输入重试，离开页面取消未完成处理；浏览器后退再进入不保留上次输入。登录验收见 [登录页验收记录](docs/login-verification.md)。
 
+## 工作台配色与侧栏
+
+工作台浅色与登录页共用同一套蓝白语义色；深色工作台使用深蓝背景和浅蓝主色。`768px` 及以上视口可通过侧栏底部的通栏按钮收起左侧栏，收起后只保留图标并扩展主内容区，鼠标悬停图标显示对应页面名称。桌面侧栏默认 232px、收起后 72px，正文、顶部栏与页脚左对齐并与侧栏保持 24px 紧凑间距。侧栏内容与正文区均使用 Naive UI `NScrollbar` 独立滚动，滑块颜色随当前主题主色统一；侧栏内容溢出时底部折叠按钮保持可见，正文区顶部栏保持固定，主动导航回到页首，浏览器前进后退恢复对应正文滚动位置。侧栏状态保存在 `jade-scaffold:sidebar:v1`；存储不可用时仅保留当前会话状态。小屏继续使用顶部按钮打开导航抽屉。
+
+所有页面的输入框、按钮与选择控件统一遵循 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「控件边框与波纹反馈」状态矩阵：输入框聚焦为 2px 语义色边框加双层波纹；`NButton` 与主题单选卡片保留 2px 焦点外圈并叠加同一波纹；分段单选（`NRadioButton`）保留静态外框与分隔线，聚焦只显示波纹；原生按钮与按钮式链接添加 `.control-ripple`。实现集中在 `src/styles/global.css` 与 `src/theme/tokens.ts`，页面不得复制样式、覆盖控件状态或新增独立色值；完整配色、滚动条与波纹参数以基线为准。
+
+## 页面动效
+
+工作台页面动效统一采用 Motion for Vue（`motion-v` 2.15.0，固定配套 `@vueuse/core` 15.1.0），由 `src/theme/motion.ts` 集中提供动效 token，`AppProviders` 启用，页面只组合 `src/components/motion/` 中的封装组件且不传入自定义参数。完整 token、组件清单、使用约束、减少动态效果与验收标准统一收敛在 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「页面动效」；可交互示例位于 `/examples` 的动效面板，实现见 `src/components/examples/MotionExample.vue`。
+
 ## 主题与全局配置
 
-在 `/settings` 选择浅色、深色或跟随系统。默认跟随系统，无法检测时回退浅色。偏好只保存于 `jade-scaffold:appearance:v1`，损坏数据回退默认值，存储受限不影响当前会话。
+在 `/settings` 选择浅色、深色或跟随系统。默认跟随系统，无法检测时回退浅色。浅色采用与登录页一致的蓝白配色，深色采用蓝色主色。主题偏好只保存于 `jade-scaffold:appearance:v1`，损坏数据回退默认值，存储受限不影响当前会话。
 
-`src/theme/tokens.ts` 是实际颜色的统一来源，映射到 CSS 语义变量与 Naive UI overrides。修改主题前对照完整 UI 基线，分别验证浅深主题及 hover、pressed、focus、error 状态。`src/app/providers/AppProviders.vue` 统一中文组件文案、日期、消息与对话框；在后代组件中调用 `useMessage`、`useDialog`。
+`src/theme/tokens.ts` 是实际颜色的统一来源，映射到 CSS 语义变量与 Naive UI overrides（含 Input 边框、阴影、Scrollbar 与 Tooltip）；修改主题前对照完整 UI 基线，分别验证浅深主题及 hover、pressed、focus、error 状态。`src/app/providers/AppProviders.vue` 统一中文组件文案、日期、消息与对话框，并提供 `MotionConfig` 与 `LazyMotion`；在后代组件中调用 `useMessage`、`useDialog`。
 
 ## 生产预览
 

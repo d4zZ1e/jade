@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CounterExample from '@/components/examples/CounterExample.vue'
@@ -13,10 +13,14 @@ describe('共享计数', () => {
     const appearance = useAppearanceStore()
     appearance.setMode('dark')
     await first.findAll('button')[0]!.trigger('click')
-    expect(first.get('[data-testid="shared-count"]').text()).toBe('1')
-    expect(second.get('[data-testid="shared-count"]').text()).toBe('1')
+    await vi.waitFor(() => {
+      expect(first.get('[data-testid="shared-count"]').text()).toBe('1')
+      expect(second.get('[data-testid="shared-count"]').text()).toBe('1')
+    })
     await second.findAll('button')[1]!.trigger('click')
-    expect(first.get('[data-testid="shared-count"]').text()).toBe('0')
+    await vi.waitFor(() => {
+      expect(first.get('[data-testid="shared-count"]').text()).toBe('0')
+    })
     expect(appearance.mode).toBe('dark')
     first.unmount()
     second.unmount()

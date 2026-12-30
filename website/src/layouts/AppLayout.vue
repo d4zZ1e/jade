@@ -1,15 +1,33 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { NDrawer, NDrawerContent } from 'naive-ui'
+import { NDrawer, NDrawerContent, NScrollbar, NTooltip } from 'naive-ui'
 import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { rememberWorkspaceScroll } from '@/router/scroll-state'
 
 const route = useRoute()
 const menuOpen = ref(false)
 const menuTrigger = ref<HTMLButtonElement>()
 const restoreTrigger = ref(true)
+const SIDEBAR_COLLAPSED_KEY = 'jade-scaffold:sidebar:v1'
+const readSidebarCollapsed = () => {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+const sidebarCollapsed = ref(readSidebarCollapsed())
+const toggleSidebar = () => {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed.value))
+  } catch {
+    /* 存储受限时保留当前会话中的侧栏状态。 */
+  }
+}
 const openMenu = () => {
   restoreTrigger.value = true
   menuOpen.value = true
@@ -25,40 +43,67 @@ const afterDrawerLeave = () => {
   if (restoreTrigger.value) menuTrigger.value?.focus()
   else document.getElementById('main-content')?.focus({ preventScroll: true })
 }
+const handleWorkspaceScroll = (event: Event) => {
+  const target = event.target
+  if (target instanceof HTMLElement) rememberWorkspaceScroll(route.fullPath, target.scrollTop)
+}
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <a class="skip-link" href="#main-content">跳转到主内容</a>
     <aside class="sidebar" aria-label="工作空间侧栏">
-      <div class="brand">
-        <span class="brand-mark"><AppIcon name="jade" :size="24" /></span>
-        <div class="brand-copy">
-          <strong>{{ appTitle }}</strong>
-          <span>你的下一个开发起点</span>
+      <NScrollbar
+        class="sidebar-scroll"
+        content-class="sidebar-scroll-content"
+        :x-scrollable="false"
+      >
+        <div class="sidebar-header">
+          <div class="brand">
+            <span class="brand-mark"><AppIcon name="jade" :size="24" /></span>
+            <div class="brand-copy">
+              <strong>{{ appTitle }}</strong>
+              <span>你的下一个开发起点</span>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="navigation-heading">工作空间</div>
-      <AppNavigation />
-      <div class="sidebar-note">
-        <span class="sidebar-note-line"></span>
-        <p>
-          清晰的结构，
-          <br />
-          自由的扩展。
-        </p>
-        <span>BUILT FOR YOUR NEXT IDEA</span>
-      </div>
-      <div class="sidebar-footer">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span>Jade · v0.1.0</span>
-      </div>
+        <div class="navigation-heading">工作空间</div>
+        <AppNavigation id="sidebar-navigation" :collapsed="sidebarCollapsed" />
+        <div class="sidebar-note">
+          <span class="sidebar-note-line"></span>
+          <p>
+            清晰的结构，
+            <br />
+            自由的扩展。
+          </p>
+          <span>BUILT FOR YOUR NEXT IDEA</span>
+        </div>
+        <div class="sidebar-footer">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Jade · v0.1.0</span>
+        </div>
+      </NScrollbar>
+      <NTooltip placement="right" trigger="hover" :disabled="!sidebarCollapsed" :delay="100">
+        <template #trigger>
+          <button
+            class="sidebar-toggle control-ripple"
+            :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+            :aria-expanded="!sidebarCollapsed"
+            aria-controls="sidebar-navigation"
+            @click="toggleSidebar"
+          >
+            <AppIcon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" />
+            <span v-if="!sidebarCollapsed">收起侧边栏</span>
+          </button>
+        </template>
+        {{ sidebarCollapsed ? '展开侧边栏' : '收起侧边栏' }}
+      </NTooltip>
     </aside>
     <div class="workspace">
       <header class="topbar">
         <button
           ref="menuTrigger"
-          class="icon-button menu-trigger"
+          class="icon-button menu-trigger control-ripple"
           aria-label="打开导航"
           :aria-expanded="menuOpen"
           @click="openMenu"
@@ -76,11 +121,18 @@ const afterDrawerLeave = () => {
           TypeScript
         </span>
       </header>
-      <main id="main-content" tabindex="-1" class="main-content"><slot /></main>
-      <footer class="workspace-footer">
-        <span>{{ appTitle }}</span>
-        <span>为构建留出更多空间。</span>
-      </footer>
+      <NScrollbar
+        class="workspace-scroll"
+        content-class="workspace-scroll-content"
+        :x-scrollable="false"
+        @scroll="handleWorkspaceScroll"
+      >
+        <main id="main-content" tabindex="-1" class="main-content"><slot /></main>
+        <footer class="workspace-footer">
+          <span>{{ appTitle }}</span>
+          <span>为构建留出更多空间。</span>
+        </footer>
+      </NScrollbar>
     </div>
     <NDrawer
       v-model:show="menuOpen"
@@ -94,7 +146,7 @@ const afterDrawerLeave = () => {
         <template #header>
           <div class="drawer-header">
             <strong>{{ appTitle }}</strong>
-            <button class="icon-button" aria-label="关闭导航" @click="closeMenu">
+            <button class="icon-button control-ripple" aria-label="关闭导航" @click="closeMenu">
               <AppIcon name="close" />
             </button>
           </div>
@@ -107,26 +159,61 @@ const afterDrawerLeave = () => {
 
 <style scoped>
 .app-shell {
-  min-height: 100dvh;
+  --sidebar-width: 232px;
+  height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 0% 0%,
+      color-mix(in srgb, var(--color-primary) 5%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 100% 100%,
+      color-mix(in srgb, var(--color-primary) 4%, transparent),
+      transparent 50%
+    ),
+    var(--color-background);
+}
+.app-shell.sidebar-collapsed {
+  --sidebar-width: 72px;
 }
 .sidebar {
-  width: 232px;
+  --sidebar-inline-padding: 16px;
+  width: var(--sidebar-width);
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  padding: 32px 16px 20px;
   border-right: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  overflow-y: auto;
+  background: var(--color-intro-surface);
+  overflow: hidden;
+  transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.sidebar :deep(.sidebar-scroll-content) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 20px var(--sidebar-inline-padding) 12px;
+}
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 32px;
 }
 .brand {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 8px;
-  margin-bottom: 48px;
+  min-width: 0;
+  padding-left: 4px;
 }
 .brand-mark {
   display: grid;
@@ -139,19 +226,25 @@ const afterDrawerLeave = () => {
   color: var(--color-on-primary);
 }
 .brand-copy {
+  flex: 1;
   min-width: 0;
 }
 .brand-copy strong {
   display: block;
   font-size: 16px;
   font-weight: 650;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .brand-copy > span {
   display: block;
   font-size: 12px;
   color: var(--color-text-muted);
   margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .navigation-heading {
   padding: 0 16px;
@@ -161,7 +254,7 @@ const afterDrawerLeave = () => {
 }
 .sidebar-note {
   margin-top: auto;
-  padding: 64px 16px 32px;
+  padding: 40px 12px 24px;
 }
 .sidebar-note-line {
   display: block;
@@ -187,7 +280,7 @@ const afterDrawerLeave = () => {
   gap: 8px;
   align-items: center;
   border-top: 1px solid var(--color-divider);
-  padding: 20px 16px 0;
+  padding: 16px 12px 0;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -198,15 +291,30 @@ const afterDrawerLeave = () => {
   background: var(--color-primary);
 }
 .workspace {
-  margin-left: 232px;
+  margin-left: var(--sidebar-width);
+  height: 100dvh;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: margin-left 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.workspace-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.workspace :deep(.workspace-scroll-content) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 .topbar {
-  min-height: 80px;
+  min-height: 72px;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 32px;
+  padding: 14px 24px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
 }
@@ -231,20 +339,24 @@ const afterDrawerLeave = () => {
   padding: 0 8px;
 }
 .main-content {
+  width: 100%;
   max-width: 1200px;
-  padding: 32px;
-  margin: 0 auto;
-  min-height: calc(100dvh - 152px);
+  padding: 24px;
+  margin: 0;
+  flex: 1 0 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .workspace-footer {
+  width: 100%;
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px 32px;
+  margin: 0;
+  padding: 20px 24px 24px;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -263,10 +375,65 @@ const afterDrawerLeave = () => {
   transition: background-color 150ms;
 }
 .icon-button:hover {
-  background: var(--color-background);
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-divider));
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
 }
 .menu-trigger {
   display: none;
+}
+.sidebar-collapsed .sidebar-header {
+  justify-content: center;
+  margin-bottom: 32px;
+}
+.sidebar-collapsed .brand {
+  flex: 0 0 auto;
+  justify-content: center;
+  padding-left: 0;
+}
+.sidebar-collapsed .brand-copy,
+.sidebar-collapsed .navigation-heading,
+.sidebar-collapsed .sidebar-note {
+  display: none;
+}
+.sidebar-collapsed .sidebar-footer {
+  justify-content: center;
+  margin-top: auto;
+  padding-inline: 0;
+}
+.sidebar-collapsed .sidebar-footer > span:not(.status-dot) {
+  display: none;
+}
+.sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px var(--sidebar-inline-padding);
+  flex: 0 0 auto;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: var(--color-intro-surface);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.sidebar-toggle:hover {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
+}
+.sidebar-collapsed .sidebar {
+  --sidebar-inline-padding: 12px;
+}
+.sidebar-collapsed .sidebar-toggle {
+  gap: 0;
+  padding-inline: 0;
 }
 .drawer-header {
   display: flex;
@@ -293,12 +460,17 @@ const afterDrawerLeave = () => {
   transform: translateY(0);
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-  .sidebar {
-    width: 200px;
-    padding-inline: 12px;
+  .app-shell {
+    --sidebar-width: 200px;
   }
-  .workspace {
-    margin-left: 200px;
+  .app-shell.sidebar-collapsed {
+    --sidebar-width: 72px;
+  }
+  .sidebar {
+    --sidebar-inline-padding: 12px;
+  }
+  .sidebar-header {
+    margin-bottom: 32px;
   }
   .brand {
     gap: 8px;
@@ -307,10 +479,13 @@ const afterDrawerLeave = () => {
   .brand-copy strong {
     font-size: 14px;
   }
+  .brand-copy > span {
+    display: none;
+  }
   .main-content,
   .topbar,
   .workspace-footer {
-    padding-inline: 24px;
+    padding-inline: 20px;
   }
 }
 @media (max-width: 767px) {
@@ -324,7 +499,7 @@ const afterDrawerLeave = () => {
     display: inline-flex;
   }
   .topbar {
-    min-height: 76px;
+    min-height: 68px;
     padding: 16px;
   }
   .main-content {

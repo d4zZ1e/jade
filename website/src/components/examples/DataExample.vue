@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { NAlert, NButton, NDataTable, NEmpty, NRadioButton, NRadioGroup, NSkeleton } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import MotionSwap from '@/components/motion/MotionSwap.vue'
 import { useDemoRecords } from '@/composables/useDemoRecords'
 import type { DemoRecord } from '@/types/demo-record'
 
@@ -25,6 +26,12 @@ const columns: DataTableColumns<DemoRecord> = [
   },
 ]
 const rowKey = (row: DemoRecord) => row.id
+const contentKey = computed(() => {
+  if (status.value === 'idle' || status.value === 'loading') return 'loading'
+  if (status.value === 'error') return 'error'
+  if (!records.value.length) return 'empty'
+  return `ready:${scenario.value}`
+})
 const selectScenario = (value: string | number) => {
   if (value === 'normal' || value === 'empty' || value === 'error') void demo.load(value)
 }
@@ -68,28 +75,36 @@ onMounted(() => {
       }}
     </p>
     <div class="data-content" :aria-busy="status === 'loading'">
-      <div v-if="status === 'idle' || status === 'loading'" class="loading-state">
-        <p>正在加载示例数据…</p>
-        <NSkeleton text :repeat="3" />
-      </div>
-      <NAlert v-else-if="status === 'error'" type="error" title="加载未完成" class="error-state">
-        <p>{{ error }}</p>
-        <NButton @click="demo.retry">重试</NButton>
-      </NAlert>
-      <div v-else-if="!records.length" class="empty-state">
-        <NEmpty description="暂无示例数据" />
-        <p class="muted">切换演示场景即可查看正常数据。</p>
-        <NButton @click="demo.retry">查看正常数据</NButton>
-      </div>
-      <div v-else role="region" aria-label="示例记录，可横向滚动" tabindex="0" class="table-region">
-        <NDataTable
-          :columns="columns"
-          :data="records"
-          :row-key="rowKey"
-          :bordered="false"
-          :style="{ minWidth: '600px' }"
-        />
-      </div>
+      <MotionSwap :swap-key="contentKey">
+        <div v-if="status === 'idle' || status === 'loading'" class="loading-state">
+          <p>正在加载示例数据…</p>
+          <NSkeleton text :repeat="3" />
+        </div>
+        <NAlert v-else-if="status === 'error'" type="error" title="加载未完成" class="error-state">
+          <p>{{ error }}</p>
+          <NButton @click="demo.retry">重试</NButton>
+        </NAlert>
+        <div v-else-if="!records.length" class="empty-state">
+          <NEmpty description="暂无示例数据" />
+          <p class="muted">切换演示场景即可查看正常数据。</p>
+          <NButton @click="demo.retry">查看正常数据</NButton>
+        </div>
+        <div
+          v-else
+          role="region"
+          aria-label="示例记录，可横向滚动"
+          tabindex="0"
+          class="table-region"
+        >
+          <NDataTable
+            :columns="columns"
+            :data="records"
+            :row-key="rowKey"
+            :bordered="false"
+            :style="{ minWidth: '600px' }"
+          />
+        </div>
+      </MotionSwap>
     </div>
     <p class="data-note muted">本地模拟数据 · 示例时间按浏览器时区显示 · 无需连接后端</p>
   </section>

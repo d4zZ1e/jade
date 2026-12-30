@@ -26,6 +26,51 @@
 - **WHEN** 用户进入登录页后使用浏览器后退返回工作台
 - **THEN** 登录页显示蓝白浅色，返回后的工作台恢复深色，已保存模式未被覆盖
 
+### Requirement: Unified workspace blue-white palette
+
+工作台浅色主题 SHALL 与登录页共用同一套蓝白语义色，包括淡蓝背景、白色面板、深蓝正文与蓝色主操作；深色工作台 MUST 延续蓝色主色，不得回退到独立的绿色品牌色。登录页仍固定蓝白浅色，且访问登录页不改变工作台主题偏好。
+
+#### Scenario: Compare workspace and login colors
+
+- **WHEN** 用户在浅色工作台与登录页之间切换
+- **THEN** 两处的背景、面板、正文、主色、分隔线与焦点色保持一致
+
+#### Scenario: Select dark workspace
+
+- **WHEN** 用户在工作台选择“深色”
+- **THEN** 界面使用深蓝背景与浅蓝主色，同时保持可读的文字和控件对比度
+
+### Requirement: Unified control outline ripple
+
+工作台与登录页的输入框、按钮与选择控件 MUST 使用同一套全局外框波纹反馈，由统一的 `.control-ripple` 实现与 `control-ripple` 关键帧提供。输入框默认 1px 控件边界，悬停 1px 主色，聚焦 2px 主色并移除 Naive UI 默认焦点阴影与全局偏移外圈；错误字段 MUST 使用 2px 错误语义色。按钮与主题单选卡片 MUST 保留 2px 焦点外圈与 2px 间隙作为持久焦点识别；分段单选（`NRadioButton`） MUST 保留 Naive 默认的 1px 静态外框线与分段分隔线，聚焦或按压时 MUST NOT 追加焦点外圈或焦点状态边框，仅播放外框波纹，并以 `primary` 选中填充表达选中态。所有按钮与选择控件在获得焦点或按压时 MUST 播放与输入框相同的两层渐隐波纹。波纹 MUST 使用 2px 边框与语义色（普通控件主色、错误输入框错误色），约 1.1s、第二层延迟约 160ms；波纹 MUST 不改变布局、不拦截指针，也不承担唯一焦点识别。减少动态效果启用时 MUST 关闭波纹动画并保留静态焦点边框、焦点外圈或选中填充；深色工作台 MUST 使用深色语义色。
+
+#### Scenario: Workspace form input receives focus
+
+- **WHEN** 用户在浅色工作台的组件示例表单中聚焦名称输入框
+- **THEN** 输入框显示 2px 蓝色实线焦点边框并播放两层向外渐隐的蓝色波纹，不出现全局偏移焦点外圈，布局不位移
+
+#### Scenario: Buttons and radio cards receive focus or press
+
+- **WHEN** 用户聚焦或按下工作台按钮或主题单选卡片
+- **THEN** 控件保留 2px 焦点外圈并播放两层向外渐隐的蓝色外框波纹，布局不位移且指针事件不受拦截
+
+#### Scenario: Segmented radio buttons keep static borders and ripple-only focus
+
+- **WHEN** 用户查看、聚焦或选择数据示例中的分段单选控件
+- **THEN** 静态 1px 外框线与分隔线保持可见，选中项以主色填充显示，聚焦或点击时不出现焦点外圈或额外状态边框，仅叠加两层蓝色外框波纹
+
+#### Scenario: Error input receives focus in dark workspace
+
+- **GIVEN** 用户处于深色工作台且表单字段校验失败
+- **WHEN** 用户聚焦该错误输入框
+- **THEN** 边框与两层波纹使用深色主题的错误语义色，正常字段与按钮仍使用深色的浅蓝主色
+
+#### Scenario: Reduced motion control focus
+
+- **GIVEN** 用户启用减少动态效果
+- **WHEN** 用户聚焦或按下任一页面的输入框、按钮或选择控件
+- **THEN** 波纹不播放扩散动画，静态焦点边框、焦点外圈或分段单选选中填充保持可见
+
 ### Requirement: System appearance tracking
 
 选择“跟随系统”时，应用 MUST 根据系统配色偏好确定工作台实际主题并响应系统变化；用户显式选择主题时 MUST 不被系统变化覆盖。不支持系统偏好检测时 MUST 回退为浅色。系统配色变化 MUST 不改变登录页的蓝白外观；返回工作台时使用最新的系统主题。

@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { nextTick } from 'vue'
 import { appTitle } from '@/config/env'
+import { prepareWorkspaceScroll } from '@/router/scroll-state'
+
+const WORKSPACE_SCROLL_SELECTOR = '.workspace-scroll .n-scrollbar-container'
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -27,7 +30,12 @@ export const router = createRouter({
       meta: { title: '页面不存在' },
     },
   ],
-  scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },
+  scrollBehavior: (to, _from, savedPosition) => {
+    const container = document.querySelector<HTMLElement>(WORKSPACE_SCROLL_SELECTOR)
+    if (!container) return savedPosition ?? { top: 0 }
+    container.scrollTop = prepareWorkspaceScroll(to.fullPath, savedPosition !== null)
+    return { left: 0, top: 0 }
+  },
 })
 
 router.afterEach(async (to, from, failure) => {
