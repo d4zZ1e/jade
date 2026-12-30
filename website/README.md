@@ -1,0 +1,183 @@
+# Jade Scaffold
+
+Vue 3 + TypeScript + Pinia + Naive UI 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好和本地交互示例。
+
+## 环境与首次运行
+
+- Node **22.24.0**（受支持范围 `>=22.24.0 <23`），版本文件见 `.nvmrc`。
+- pnpm **11.13.0**，版本固定在 `package.json` 的 `packageManager`。
+- 使用本机已有的版本管理工具准备环境；项目命令不会安装全局工具。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+在终端显示的本地地址打开应用。开发服务器默认只绑定 `127.0.0.1`，修改页面后自动更新。项目锁定依赖版本并启用严格 peer 检查，请提交依赖修改对应的 `pnpm-lock.yaml`。
+
+## 命令
+
+| 命令                | 用途                              |
+| ------------------- | --------------------------------- |
+| `pnpm dev`          | 本地开发与热更新                  |
+| `pnpm typecheck`    | TypeScript 与 Vue 模板类型检查    |
+| `pnpm lint`         | ESLint 只读检查，包含箭头函数约定 |
+| `pnpm lint:fix`     | 显式应用 ESLint 可修复项          |
+| `pnpm format:check` | Prettier 只读格式检查             |
+| `pnpm format`       | 显式写入格式调整                  |
+| `pnpm test:unit`    | 非交互运行单测                    |
+| `pnpm test:e2e`     | Chromium 桌面与 375px 浏览器测试  |
+| `pnpm build`        | 先检查类型，再输出 `dist/`        |
+| `pnpm preview`      | 预览生产构建                      |
+
+第一次运行端到端测试前，显式准备浏览器：
+
+```bash
+pnpm exec playwright install chromium
+pnpm build
+pnpm test:e2e
+```
+
+测试使用 `http://127.0.0.1:4173`，没有预览服务时自动启动；本地可复用已有服务，复用前务必重新构建。报告在 `playwright-report/`，失败截图和 trace 在 `test-results/`，均不提交到 Git。Linux CI 的系统依赖可按 Playwright 官方说明准备，普通测试命令不隐式下载浏览器。
+
+## 环境配置
+
+复制 `.env.example` 为 `.env.local` 后按需修改：
+
+```dotenv
+VITE_APP_TITLE=我的开发工作台
+```
+
+标题去除首尾空白，缺失或空白时回退为 `Jade Scaffold`。修改后重启开发服务或重新构建。`VITE_` 配置会暴露给浏览器，不能包含私密凭据；本阶段没有需要配置的后端地址。
+
+## 代码组织与约定
+
+- `src/config/`：类型化环境读取与默认值。
+- `src/main.ts`：应用初始化；`src/App.vue`：根组件。
+- `src/app/providers/`：Naive UI 全局配置；`src/theme/`：双主题语义 token。
+- `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
+- `src/stores/`：Pinia 共享状态；`src/components/`：实际复用的界面组件。
+- `tests/unit/`：行为单测；`tests/e2e/`：生产预览的用户路径测试。
+- `design-system/jade-scaffold/MASTER.md`：UI 完整基线。
+- `openspec/config.yaml`：项目约束与工作流指引。
+
+Vue 使用 `<script setup lang="ts">` 与 Composition API。普通命名函数、回调、Store action 和测试辅助函数使用箭头函数，命名函数以 `const` 绑定：
+
+```ts
+const handleClick = (): void => {
+  // 操作逻辑
+}
+
+export const normalizeName = (value: string): string => value.trim()
+```
+
+ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 const 绑定的箭头函数。仅对无法等价转换的必要场景，局部禁用相应规则并解释原因。
+
+开发 UI 前读取完整设计基线及存在的页面覆盖，完成后检查浅深主题、响应式布局、键盘焦点与减少动态效果。OpenSpec 变更完成后再按独立指令归档。
+
+## 主题与全局配置
+
+在 `/settings` 选择浅色、深色或跟随系统。默认跟随系统，无法检测时回退浅色。偏好只保存于 `jade-scaffold:appearance:v1`，损坏数据回退默认值，存储受限不影响当前会话。
+
+`src/theme/tokens.ts` 是实际颜色的统一来源，映射到 CSS 语义变量与 Naive UI overrides。修改主题前对照完整 UI 基线，分别验证浅深主题及 hover、pressed、focus、error 状态。`src/app/providers/AppProviders.vue` 统一中文组件文案、日期、消息与对话框；在后代组件中调用 `useMessage`、`useDialog`。
+
+## 生产预览
+
+```bash
+pnpm build
+pnpm preview --port 4173
+```
+
+预览服务用于本地验收；部署时将 `dist/` 交给静态服务器，不要将开发服务器用作生产服务。
+
+## 新增页面与导航
+
+1. 在 `src/views/` 新增 Vue SFC，使用 `<script setup lang="ts">`。
+2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由及 `meta.title`。
+3. 需要主导航入口时，在 `src/router/navigation.ts` 添加 path、title、icon 和说明。
+4. 对照完整设计基线及存在的页面覆盖，实现并验证直达、刷新、活动导航和键盘焦点。
+
+```ts
+// routes 中的一项；页面通过动态导入分割。
+{
+  path: '/reports',
+  component: () => import('@/views/ReportsView.vue'),
+  meta: { title: '报告' },
+}
+```
+
+页面使用一个 h1，外壳已经提供 main，不要嵌套第二个 main。页面标题由路由与应用标题组合。主动导航将主内容聚焦并回到页首，前进后退恢复保存的位置；小屏抽屉可按 Escape 关闭。
+
+## 新增共享状态
+
+在 `src/stores/` 使用 Pinia Setup Store；跨页共享的数据才进入 Store，表单与临时请求状态默认留在组件内。命名函数与 action 使用 const 箭头函数：
+
+```ts
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+
+export const useFeatureStore = defineStore('feature', () => {
+  const count = ref(0)
+  const increment = () => {
+    count.value += 1
+  }
+  return { count, increment }
+})
+```
+
+组件通过 `storeToRefs(store)` 解构响应式状态，动作通过 `store.increment()` 调用。参考 `src/stores/counter.ts` 及 `src/components/examples/CounterExample.vue`：计数在首页和示例页同步，刷新清零；主题偏好单独保存，不随计数重置。
+
+## 示例复现
+
+所有演示都在浏览器本地运行，延迟固定约 600ms，不需要网络服务，不持久化名称和邮箱。
+
+1. **共享计数**：在 `/examples` 增加两次，切换到首页仍显示 2；重置或刷新清零，已保存主题保持不变。
+2. **表单校验**：空表单提交后聚焦错误摘要；填写合法名称与非法邮箱再提交，聚焦邮箱并保留输入。名称去除首尾空白后支持 2–40 个 Unicode 字符，邮箱示例为 `jade@example.com`。
+3. **异步提交**：合法提交后显示进行中状态并防重复；成功结果保留输入，显式“重置表单”才清空。离开页面会取消待处理操作，不在其他页显示过期结果。
+4. **数据场景**：选择“正常”“空数据”“加载失败”复现对应结果；失败后的“重试”切回正常模拟响应。快速切换场景不会被旧结果覆盖。表格是本地示例记录，不代表真实任务状态。
+5. **外观与反馈**：在 `/settings` 选择主题，测试中文消息与对话框。系统模式响应设备外观变化，显式选择不受系统变化影响。
+
+## 静态部署与子路径
+
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问 `/examples` 或刷新 `/settings` 会返回服务器 404。以 Nginx 根路径部署为例：
+
+```nginx
+server {
+    listen 80;
+    root /srv/jade/dist;
+    index index.html;
+
+    location /assets/ {
+        try_files $uri =404;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+若部署至 `/jade/`，构建时设置相同 base：
+
+```bash
+pnpm build --base=/jade/
+pnpm preview --port 4173
+```
+
+将产物放在服务器 `/srv/www/jade/` 下，并配置：
+
+```nginx
+location /jade/assets/ {
+    root /srv/www;
+    try_files $uri =404;
+}
+location /jade/ {
+    root /srv/www;
+    try_files $uri $uri/ /jade/index.html;
+}
+```
+
+Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/settings`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
+
+## 验收记录
+
+已执行的工程检查、浏览器行为与 UI 基线验收见 [实施验收记录](docs/verification.md)。OpenSpec 实施进度见 [已归档任务记录](openspec/changes/archive/2026-12-30-bootstrap-vue-typescript-scaffold/tasks.md)。
