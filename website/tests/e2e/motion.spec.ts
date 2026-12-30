@@ -138,12 +138,9 @@ test('减少动态效果时页面与组件直接呈现最终状态', async ({ pa
   const toggle = panel.locator('button[aria-controls="motion-details"]')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      }),
-  )
+  await expect
+    .poll(() => collapse.evaluate((element) => element.getBoundingClientRect().height))
+    .toBeGreaterThan(40)
   const expanded = await collapse.evaluate((element) => ({
     height: element.getBoundingClientRect().height,
     opacity: getComputedStyle(element).opacity,

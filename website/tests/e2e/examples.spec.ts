@@ -75,8 +75,8 @@ test('共享计数跨页保持，刷新清零且不影响主题', async ({ page 
 
 test('工作台输入框复用全局边框与波纹焦点反馈', async ({ page }) => {
   await page.goto('/examples')
-  const field = page.locator('.input-ripple-field').first()
   const name = page.locator('#profile-name')
+  const field = page.locator('.input-ripple-field:has(#profile-name)')
   await name.focus()
   await expect
     .poll(() =>
@@ -141,14 +141,11 @@ test('工作台输入框复用全局边框与波纹焦点反馈', async ({ page 
   await page.locator('#profile-name').focus()
   await expect
     .poll(() =>
-      page
-        .locator('.input-ripple-field')
-        .first()
-        .evaluate((element) => ({
-          borderColor: getComputedStyle(element.querySelector('.n-input__state-border')!)
-            .borderTopColor,
-          rippleColor: getComputedStyle(element, '::before').borderTopColor,
-        })),
+      field.evaluate((element) => ({
+        borderColor: getComputedStyle(element.querySelector('.n-input__state-border')!)
+          .borderTopColor,
+        rippleColor: getComputedStyle(element, '::before').borderTopColor,
+      })),
     )
     .toEqual({ borderColor: 'rgb(96, 165, 250)', rippleColor: 'rgb(96, 165, 250)' })
 })

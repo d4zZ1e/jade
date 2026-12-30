@@ -4,6 +4,9 @@ const paths: Record<string, string> = {
   home: 'M3 10 12 3l9 7M5 9v11h5v-6h4v6h5V9',
   examples: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   settings: 'M4 7h16M4 17h16M9 4v6M15 14v6',
+  search: 'M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15ZM16 16l5 5',
+  language:
+    'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 2.8 3 15.2 0 18M12 3c-3 2.8-3 15.2 0 18',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'm6 6 12 12M6 18 18 6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',

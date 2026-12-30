@@ -44,6 +44,59 @@ test('设计断点和横屏下布局不溢出', async ({ page }) => {
   }
 })
 
+test('工作台 Header 展示面包屑、预留搜索框与右侧入口', async ({ page }, testInfo) => {
+  await page.goto('/examples')
+  const topbar = page.locator('.topbar')
+  const breadcrumb = topbar.getByRole('navigation', { name: '面包屑' })
+  await expect(breadcrumb).toContainText('工作空间')
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('组件示例')
+
+  const search = topbar.getByRole('textbox', { name: '全局搜索（暂未开放）' })
+  await expect(search).toBeVisible()
+  await expect(search).toHaveAttribute('placeholder', '搜索页面、组件或文档')
+  await expect(search).toHaveAttribute('autocomplete', 'off')
+  await search.focus()
+  await expect
+    .poll(() =>
+      topbar
+        .locator('.topbar-search')
+        .evaluate((element) => getComputedStyle(element, '::before').animationName),
+    )
+    .toBe('control-ripple')
+
+  const settings = topbar.getByRole('button', { name: '设置', exact: true })
+  const language = topbar.getByRole('button', { name: '切换语言', exact: true })
+  const avatar = topbar.getByRole('button', { name: '账户：Jade', exact: true })
+  for (const control of [settings, language, avatar]) {
+    await expect(control).toBeVisible()
+  }
+
+  if (testInfo.project.name === 'desktop') {
+    const geometry = await topbar.evaluate((element) => {
+      const left = (selector: string) =>
+        element.querySelector(selector)!.getBoundingClientRect().left
+      return {
+        breadcrumb: left('.breadcrumb'),
+        search: left('.topbar-search'),
+        settings: left('[aria-label="设置"]'),
+        language: left('[aria-label="切换语言"]'),
+        avatar: left('[aria-label="账户：Jade"]'),
+      }
+    })
+    expect(geometry.breadcrumb).toBeLessThan(geometry.search)
+    expect(geometry.search).toBeLessThan(geometry.settings)
+    expect(geometry.settings).toBeLessThan(geometry.language)
+    expect(geometry.language).toBeLessThan(geometry.avatar)
+  }
+
+  const currentUrl = page.url()
+  await settings.click()
+  await language.click()
+  await avatar.click()
+  await expect(page).toHaveURL(currentUrl)
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('组件示例')
+})
+
 test('宽屏下正文与侧栏保持紧凑且对齐', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '紧凑侧栏间距用于桌面与平板布局')
   await page.setViewportSize({ width: 1920, height: 1000 })

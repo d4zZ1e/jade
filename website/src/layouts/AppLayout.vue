@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { NDrawer, NDrawerContent, NScrollbar, NTooltip } from 'naive-ui'
+import { NAvatar, NDrawer, NDrawerContent, NInput, NScrollbar, NTooltip } from 'naive-ui'
 import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -101,25 +101,49 @@ const handleWorkspaceScroll = (event: Event) => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <button
-          ref="menuTrigger"
-          class="icon-button menu-trigger control-ripple"
-          aria-label="打开导航"
-          :aria-expanded="menuOpen"
-          @click="openMenu"
-        >
-          <AppIcon name="menu" />
-        </button>
-        <div class="breadcrumb">
-          <span class="breadcrumb-root">工作空间</span>
-          <span class="breadcrumb-divider" aria-hidden="true">/</span>
-          <span>{{ route.meta.title }}</span>
+        <div class="topbar-left">
+          <button
+            ref="menuTrigger"
+            class="icon-button menu-trigger control-ripple"
+            aria-label="打开导航"
+            :aria-expanded="menuOpen"
+            @click="openMenu"
+          >
+            <AppIcon name="menu" />
+          </button>
+          <nav class="breadcrumb" aria-label="面包屑">
+            <span class="breadcrumb-root">工作空间</span>
+            <span class="breadcrumb-divider" aria-hidden="true">/</span>
+            <span class="breadcrumb-current" aria-current="page">{{ route.meta.title }}</span>
+          </nav>
         </div>
-        <span class="topbar-caption">
-          Vue
-          <span aria-hidden="true">/</span>
-          TypeScript
-        </span>
+        <div class="topbar-search control-ripple input-ripple-field">
+          <NInput
+            class="header-search-input"
+            placeholder="搜索页面、组件或文档"
+            :input-props="{ 'aria-label': '全局搜索（暂未开放）', autocomplete: 'off' }"
+          >
+            <template #prefix>
+              <AppIcon name="search" :size="18" />
+            </template>
+          </NInput>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="header-action control-ripple" aria-label="设置">
+            <AppIcon name="settings" />
+          </button>
+          <button
+            type="button"
+            class="header-action language-switch control-ripple"
+            aria-label="切换语言"
+          >
+            <AppIcon name="language" />
+            <span class="language-label">中文</span>
+          </button>
+          <button type="button" class="avatar-button control-ripple" aria-label="账户：Jade">
+            <NAvatar round :size="36" class="header-avatar" aria-hidden="true">J</NAvatar>
+          </button>
+        </div>
       </header>
       <NScrollbar
         class="workspace-scroll"
@@ -311,32 +335,106 @@ const handleWorkspaceScroll = (event: Event) => {
 .topbar {
   min-height: 72px;
   flex: 0 0 auto;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
   padding: 14px 24px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
 }
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
 .breadcrumb {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
   font-size: 14px;
 }
 .breadcrumb-root,
-.breadcrumb-divider,
-.topbar-caption {
+.breadcrumb-divider {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.breadcrumb-current {
+  color: var(--color-text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-search {
+  width: clamp(220px, 30vw, 360px);
+  max-width: 100%;
+  border-radius: 8px;
+}
+.header-search-input {
+  width: 100%;
+}
+.topbar-search :deep(.n-input) {
+  background: var(--color-background);
+}
+.topbar-search :deep(.n-input:focus-within) {
+  background: var(--color-surface);
+}
+.topbar-search :deep(.n-input__prefix) {
   color: var(--color-text-muted);
 }
-.topbar-caption {
-  margin-left: auto;
-  white-space: nowrap;
-  font-size: 12px;
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+  min-width: 0;
 }
-.topbar-caption > span {
-  padding: 0 8px;
+.header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.header-action:hover {
+  color: var(--color-text);
+  background: var(--color-background);
+}
+.language-label {
+  white-space: nowrap;
+}
+.avatar-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color 150ms;
+}
+.avatar-button:hover {
+  background: var(--color-background);
+}
+.header-avatar {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 14px;
+  font-weight: 650;
 }
 .main-content {
   width: 100%;
@@ -487,6 +585,22 @@ const handleWorkspaceScroll = (event: Event) => {
   .workspace-footer {
     padding-inline: 20px;
   }
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 12px;
+  }
+  .topbar-search {
+    width: clamp(180px, 28vw, 260px);
+  }
+  .breadcrumb-root,
+  .breadcrumb-divider,
+  .language-label {
+    display: none;
+  }
+  .language-switch {
+    width: 44px;
+    padding: 0;
+  }
 }
 @media (max-width: 767px) {
   .sidebar {
@@ -499,8 +613,25 @@ const handleWorkspaceScroll = (event: Event) => {
     display: inline-flex;
   }
   .topbar {
-    min-height: 68px;
-    padding: 16px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'left actions'
+      'search search';
+    gap: 12px 8px;
+    min-height: 0;
+    padding: 12px 16px;
+  }
+  .topbar-left {
+    grid-area: left;
+    gap: 8px;
+  }
+  .topbar-search {
+    grid-area: search;
+    width: 100%;
+  }
+  .topbar-actions {
+    grid-area: actions;
+    gap: 2px;
   }
   .main-content {
     padding: 24px 16px;
@@ -510,8 +641,12 @@ const handleWorkspaceScroll = (event: Event) => {
   }
   .breadcrumb-root,
   .breadcrumb-divider,
-  .topbar-caption {
+  .language-label {
     display: none;
+  }
+  .language-switch {
+    width: 44px;
+    padding: 0;
   }
 }
 </style>
