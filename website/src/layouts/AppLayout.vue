@@ -12,6 +12,18 @@ const menuOpen = ref(false)
 const menuTrigger = ref<HTMLButtonElement>()
 const restoreTrigger = ref(true)
 const SIDEBAR_COLLAPSED_KEY = 'jade-scaffold:sidebar:v1'
+const headerSearchThemeOverrides = {
+  borderRadius: '14px',
+  fontSizeMedium: '14px',
+  color: 'color-mix(in srgb, var(--color-text-muted) 5%, var(--color-surface))',
+  colorHover: 'color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface))',
+  colorFocus: 'var(--color-surface)',
+  border: '1px solid color-mix(in srgb, var(--color-text-muted) 16%, var(--color-surface))',
+  borderHover: '1px solid var(--color-primary)',
+  borderFocus: '2px solid var(--color-primary)',
+  boxShadowFocus: 'none',
+  placeholderColor: 'var(--color-text-muted)',
+}
 const readSidebarCollapsed = () => {
   try {
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true'
@@ -120,11 +132,18 @@ const handleWorkspaceScroll = (event: Event) => {
         <div class="topbar-search control-ripple input-ripple-field">
           <NInput
             class="header-search-input"
-            placeholder="搜索页面、组件或文档"
+            placeholder="搜索"
+            :theme-overrides="headerSearchThemeOverrides"
             :input-props="{ 'aria-label': '全局搜索（暂未开放）', autocomplete: 'off' }"
           >
             <template #prefix>
               <AppIcon name="search" :size="18" />
+            </template>
+            <template #suffix>
+              <span class="search-shortcuts" aria-hidden="true">
+                <kbd class="search-key">⌘</kbd>
+                <kbd class="search-key">K</kbd>
+              </span>
             </template>
           </NInput>
         </div>
@@ -369,21 +388,40 @@ const handleWorkspaceScroll = (event: Event) => {
   white-space: nowrap;
 }
 .topbar-search {
-  width: clamp(220px, 30vw, 360px);
+  width: clamp(220px, 24vw, 280px);
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: 14px;
 }
 .header-search-input {
   width: 100%;
 }
-.topbar-search :deep(.n-input) {
-  background: var(--color-background);
-}
-.topbar-search :deep(.n-input:focus-within) {
-  background: var(--color-surface);
-}
 .topbar-search :deep(.n-input__prefix) {
   color: var(--color-text-muted);
+  margin-right: 10px;
+}
+.topbar-search :deep(.n-input__suffix) {
+  margin-left: 8px;
+}
+.search-shortcuts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.search-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 14%, var(--color-surface));
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
 }
 .topbar-actions {
   display: flex;
@@ -590,7 +628,7 @@ const handleWorkspaceScroll = (event: Event) => {
     gap: 12px;
   }
   .topbar-search {
-    width: clamp(180px, 28vw, 260px);
+    width: clamp(180px, 24vw, 220px);
   }
   .breadcrumb-root,
   .breadcrumb-divider,

@@ -53,8 +53,21 @@ test('工作台 Header 展示面包屑、预留搜索框与右侧入口', async 
 
   const search = topbar.getByRole('textbox', { name: '全局搜索（暂未开放）' })
   await expect(search).toBeVisible()
-  await expect(search).toHaveAttribute('placeholder', '搜索页面、组件或文档')
+  await expect(search).toHaveAttribute('placeholder', '搜索')
   await expect(search).toHaveAttribute('autocomplete', 'off')
+  const shortcuts = topbar.locator('.search-shortcuts')
+  await expect(shortcuts).toHaveAttribute('aria-hidden', 'true')
+  await expect(shortcuts.locator('.search-key')).toHaveText(['⌘', 'K'])
+  expect(
+    await topbar.locator('.header-search-input').evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        borderRadius: style.borderRadius,
+        fontSize: style.fontSize,
+        hasBackground: style.backgroundColor !== 'rgba(0, 0, 0, 0)',
+      }
+    }),
+  ).toEqual({ borderRadius: '14px', fontSize: '14px', hasBackground: true })
   await search.focus()
   await expect
     .poll(() =>

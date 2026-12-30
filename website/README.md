@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好、页面动效和本地交互示例。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好、页面动效和本地交互示例。
 
 ## 环境与首次运行
 
@@ -56,7 +56,7 @@ VITE_APP_TITLE=我的开发工作台
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
 - `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
-- `src/stores/`：Pinia 共享状态；`src/components/`：实际复用的界面组件；`src/components/motion/`：Motion for Vue 动效组件。
+- `src/stores/`：Pinia 共享状态；`src/components/`：实际复用的界面组件；`src/components/AppIcon.vue`：xicons 图标统一封装；`src/components/motion/`：Motion for Vue 动效组件。
 - `tests/unit/`：行为单测；`tests/e2e/`：生产预览的用户路径测试。
 - `design-system/jade-scaffold/MASTER.md`：UI 完整基线。
 - `openspec/config.yaml`：项目约束与工作流指引。
@@ -92,6 +92,10 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 ## 页面动效
 
 工作台页面动效统一采用 Motion for Vue（`motion-v` 2.15.0，固定配套 `@vueuse/core` 15.1.0），由 `src/theme/motion.ts` 集中提供动效 token，`AppProviders` 启用，页面只组合 `src/components/motion/` 中的封装组件且不传入自定义参数。完整 token、组件清单、使用约束、减少动态效果与验收标准统一收敛在 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「页面动效」；可交互示例位于 `/examples` 的动效面板，实现见 `src/components/examples/MotionExample.vue`。
+
+## 图标
+
+界面图标统一采用 xicons 的 Tabler 线性图标包（`@vicons/tabler` 0.13.0，精确锁版本），通过 `src/components/AppIcon.vue` 按语义名称引用，默认 20px、继承 `currentColor`、装饰性 `aria-hidden`，未命中名称回退 `code`。导航、Header、首页与登录表单不再维护自绘路径；新增或替换图标只更新该封装，不在页面内直接引入图标包。完整约定见 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「字体与图标」。
 
 ## 主题与全局配置
 

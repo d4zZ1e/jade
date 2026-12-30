@@ -21,6 +21,7 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@vicons/tabler": "0.13.0",
     "@vueuse/core": "15.1.0",
     "motion-v": "2.15.0",
     "naive-ui": "2.45.3",

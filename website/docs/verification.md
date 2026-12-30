@@ -73,9 +73,19 @@ macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Chromium 161.0.8219.4（Pl
 
 ## Header 补充验收（2026-12-30）
 
-- 布局：工作台 Header 左侧为面包屑，中间为预留搜索输入框（`NInput` + 搜索图标，带全局输入框波纹包装，仅展示、不触发搜索），右侧从左到右依次为设置、语言切换与 `NAvatar` 头像；三个入口仅呈现页面效果，不绑定点击行为。
+- 布局：工作台 Header 左侧为面包屑，中间为预留搜索输入框（`NInput` + 搜索图标 + `⌘` `K` 装饰徽标，14px 圆角浅色底与柔和边框，带全局输入框波纹包装，仅展示、不触发搜索），右侧从左到右依次为设置、语言切换与 `NAvatar` 头像；三个入口仅呈现页面效果，不绑定点击行为。
 - 响应式：1440px 下搜索框居中、右侧入口按顺序贴右；1024px 保持完整三栏；768px 隐藏面包屑根节点／分隔线及语言文字，缩紧搜索框与入口；375px Header 分两行，第一行为菜单／面包屑与三个入口，第二行为通栏搜索框，四档视口均无横向溢出。
-- 复核：人工查看 1440／768／375px Chrome 截图；新增 `tests/e2e/navigation.spec.ts` 的 Header 用例覆盖桌面与 375px，断言搜索框波纹、入口顺序及点击按钮不改变 URL；同时修正工作台输入框测试对 `input-ripple-field` 的精确定位，并将减少动态效果折叠断言改为轮询以消除并行压力下的竞态。完整 Playwright 套件 78 项中 75 项通过、3 项按设计在移动项目跳过。
+- 复核：人工查看 1440／768／375px Chrome 截图；新增 `tests/e2e/navigation.spec.ts` 的 Header 用例覆盖桌面与 375px，断言搜索框圆角样式、装饰徽标、波纹、入口顺序及点击按钮不改变 URL；同时修正工作台输入框测试对 `input-ripple-field` 的精确定位，并将减少动态效果折叠断言改为轮询以消除并行压力下的竞态。完整 Playwright 套件 78 项中 75 项通过、3 项按设计在移动项目跳过；搜索框参考图样式调整后复跑 `navigation.spec.ts`，17 项通过、3 项按设计跳过。
+
+## 图标库接入补充验收（2026-12-30）
+
+- 依赖与接入：接入 xicons 的 Tabler Vue 3 包 `@vicons/tabler@0.13.0`，以精确版本写入 `package.json` 与 `pnpm-lock.yaml`；`src/components/AppIcon.vue` 保持 `name`／`size` 接口不变，内部由自绘 `paths` 映射改为组件映射，根节点仍输出单个 `svg` 并透传宽高、`aria-hidden="true"` 与 `focusable="false"`。
+- 图标映射：`home → Home`、`examples → Components`、`settings → Settings`、`search → Search`、`language → Language`、`menu → Menu2`、`close → X`、`arrow → ArrowRight`、`sidebarCollapse → LayoutSidebarLeftCollapse`、`sidebarExpand → LayoutSidebarLeftExpand`、`code → Code`、`check → Check`、`jade → Diamond`、`login → Login`、`tenant → Building`、`user → User`、`lock → Lock`；未知名称回退 `Code`。
+- 使用范围：导航、工作台 Header、侧栏折叠按钮、首页装饰与操作、登录品牌标识、登录表单前缀和提交按钮统一复用该封装，页面内无直接引入的图标包或剩余自绘功能图标（登录页装饰插画除外）。
+- 基线收敛：`design-system/jade-scaffold/MASTER.md`「字体与图标」与 `README.md` 补充 xicons 约定；后续新增或替换图标仅维护 `AppIcon`，不在页面散落图标组件或路径。
+- 工程检查：`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test:unit`（9 个测试文件、59 项）与 `pnpm build` 全部通过；检查构建产物确认只打入当前使用的 17 个图标，未使用的 Tabler 图标已被 tree-shake。
+- 浏览器回归：使用本机 Chrome 的临时 Playwright 配置运行完整套件，78 项中 75 项通过、3 项桌面专属用例在 mobile 项目按设计跳过；`navigation.spec.ts` 与 `login.spec.ts` 先行复核共 35 项通过、3 项跳过，覆盖侧栏收起图标与 tooltip、Header 图标入口、登录输入框前缀图标垂直中线对齐与移动抽屉。
+- 截图复核：人工查看 1440px 浅色首页、Header、侧栏展开／收起／tooltip、示例页、设置页、登录页与 375px 移动抽屉；图标尺寸、线性粗细、品牌宝石标识、表单前缀对齐与蓝白主题一致。
 
 ## 能力与实现对应
 
@@ -86,6 +96,7 @@ macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Chromium 161.0.8219.4（Pl
 | appearance-preferences | appearance Store、AppProviders、theme、SettingsView               | appearance.test.ts、providers.test.ts、appearance.spec.ts、渲染色对检查  |
 | component-examples     | counter Store、components/examples、composables、mocks            | counter／profile-validation／submission／records 单测与 examples.spec.ts |
 | page-motion            | src/theme/motion.ts、src/components/motion、RouteTransition       | motion.test.ts、motion.spec.ts、Chrome 动画帧采样与截图复核              |
+| icon-system            | src/components/AppIcon.vue、package.json、pnpm-lock.yaml          | AppIcon 映射、构建 tree-shake 检查、typecheck／lint／单测与完整 E2E      |
 
 ## 范围与限制
 
