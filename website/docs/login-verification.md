@@ -61,6 +61,14 @@ Provider 检查验证 document 和 Naive UI 使用同一登录配置，返回后
 | application-navigation | router、navigation、App、main                                  | 登录直达与工作台入口、初次外壳观察、navigation.spec.ts        |
 | appearance-preferences | AppProviders、theme/tokens，沿用 appearance Store              | providers.test.ts、登录主题与系统变化 E2E、原 appearance 回归 |
 
+## 密码显隐补充验收（2026-12-31）
+
+- 实现：`LoginForm.vue` 为密码输入框增加右侧 32×32 CSS px 图标按钮，默认遮挡并在 `password`／`text` 间切换；按钮透明背景、无边框、使用 8px 圆角与全局 `control-ripple`，`AppIcon.vue` 注册 Tabler `Eye`／`EyeOff`。切换只更新组件内显示状态，不修改密码值、自动填充语义或提交载荷。
+- 可访问性与状态：按钮使用 `type="button"`、动态 `aria-label`（“显示密码”／“隐藏密码”）、`aria-pressed` 与 `aria-controls`；鼠标按下保持输入焦点，键盘可聚焦并用 Enter／Space 切换；登录校验与处理期间与密码输入框同步禁用，并保留全局焦点样式。
+- 工程检查：`pnpm lint`、`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过；`pnpm test:unit` 为 10 个测试文件、70 项通过，其中登录组件新增显隐切换、值保留与防误提交用例。
+- 浏览器回归：使用本机 Chrome 的临时 Playwright 配置执行 `tests/e2e/login.spec.ts`，桌面与 375px 移动项目共 20 项全部通过。新增用例验证默认遮挡、显示／隐藏切换、按钮可访问名称与按压状态、键盘 Enter、密码值与自动填充属性保持、状态区不触发播报且不跳转；既有退出登录后不保留密码、表单忙碌禁用、输入中线、卡片反馈与移动端无横向溢出回归均通过。
+- 范围：本次不新增依赖、认证、密码规则、持久化或父仓库其他应用修改；自动化仍基于 Chromium，不代表真实屏幕阅读器或跨浏览器验收。
+
 ## 范围限制
 
 本次是本地 UI 演示，真实 IAM、会话创建和后端异常未验证；异常恢复通过组件测试注入失败验证，没有增加用于触发失败的额外表单控件。模拟成功不会创建会话或跳转为已登录状态。

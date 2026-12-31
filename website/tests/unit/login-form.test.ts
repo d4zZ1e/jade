@@ -107,6 +107,32 @@ describe('登录表单', () => {
     expectDisabled(false)
   })
 
+  it('切换密码显示状态且不改变密码值或触发表单提交', async () => {
+    const view = await setup()
+    const submit = vi.spyOn(service, 'submitLogin')
+    const formSubmit = vi.fn()
+    view.get('form').element.addEventListener('submit', formSubmit)
+
+    expect(view.get('#login-password').attributes('type')).toBe('password')
+    expect(view.get('.password-toggle').attributes('aria-label')).toBe('显示密码')
+    expect(view.get('.password-toggle').attributes('aria-pressed')).toBe('false')
+
+    await view.get('.password-toggle').trigger('click')
+    expect(view.get('#login-password').attributes('type')).toBe('text')
+    expect((view.get('#login-password').element as HTMLInputElement).value).toBe(sampleSecret)
+    expect(view.get('.password-toggle').attributes('aria-label')).toBe('隐藏密码')
+    expect(view.get('.password-toggle').attributes('aria-pressed')).toBe('true')
+
+    await view.get('.password-toggle').trigger('click')
+    await flushPromises()
+    expect(view.get('#login-password').attributes('type')).toBe('password')
+    expect((view.get('#login-password').element as HTMLInputElement).value).toBe(sampleSecret)
+    expect(view.get('.password-toggle').attributes('aria-label')).toBe('显示密码')
+    expect(view.get('.password-toggle').attributes('aria-pressed')).toBe('false')
+    expect(formSubmit).not.toHaveBeenCalled()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   it('校验等待及处理期间使用同一个锁，重复提交只处理一次', async () => {
     const view = await setup()
     const validation = defer<Awaited<ReturnType<FormInst['validate']>>>()
@@ -121,7 +147,7 @@ describe('登录表单', () => {
     dispatch()
     await nextTick()
     expectDisabled(true)
-    expect(view.get('button').text()).toBe('登录中')
+    expect(view.get('.login-submit').text()).toBe('登录中')
     expect(view.get('form').attributes('aria-busy')).toBe('true')
     expect(validate).toHaveBeenCalledTimes(1)
     expect(submit).not.toHaveBeenCalled()

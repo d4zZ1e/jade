@@ -18,6 +18,7 @@ const placeholders: Record<LoginField, string> = {
 const model = reactive<LoginCredentials>({ tenant: '', username: '', password: '' })
 const errors = reactive<Record<LoginField, string>>({ tenant: '', username: '', password: '' })
 const busy = ref(false)
+const showPassword = ref(false)
 const result = ref('')
 const failed = ref(false)
 const blurAnnouncement = ref('')
@@ -44,6 +45,9 @@ const rules: FormRules = Object.fromEntries(
   ]),
 )
 const focusField = (field: LoginField) => document.getElementById(`login-${field}`)?.focus()
+const togglePasswordVisibility = () => {
+  showPassword.value = !showPassword.value
+}
 
 const handleSubmit = async () => {
   if (busy.value || disposed || !form.value) return
@@ -118,7 +122,7 @@ onBeforeUnmount(() => {
         >
           <NInput
             v-model:value="model[field]"
-            :type="field === 'password' ? 'password' : 'text'"
+            :type="field === 'password' && !showPassword ? 'password' : 'text'"
             :placeholder="placeholders[field]"
             :disabled="busy"
             size="large"
@@ -138,6 +142,20 @@ onBeforeUnmount(() => {
             }"
           >
             <template #prefix><AppIcon :name="icons[field]" :size="18" /></template>
+            <template v-if="field === 'password'" #suffix>
+              <button
+                class="password-toggle control-ripple"
+                type="button"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-pressed="showPassword"
+                :aria-controls="`login-${field}`"
+                :disabled="busy"
+                @mousedown.prevent
+                @click="togglePasswordVisibility"
+              >
+                <AppIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="18" />
+              </button>
+            </template>
           </NInput>
         </div>
         <template #feedback>
@@ -183,6 +201,29 @@ onBeforeUnmount(() => {
 :deep(.n-input__prefix) {
   margin-right: 10px;
   color: var(--color-text-muted);
+}
+:deep(.n-input__suffix) {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+}
+.password-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+.password-toggle:hover:not(:disabled) {
+  color: var(--color-text);
+}
+.password-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .login-status {
   min-height: 48px;

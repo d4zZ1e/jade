@@ -77,6 +77,7 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入', async ({
     await expect(page.getByLabel(label, { exact: true })).toBeDisabled()
   }
   await expect(page.getByRole('button', { name: '登录中' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '显示密码', exact: true })).toBeDisabled()
   await expect(page.getByRole('status')).toHaveText('登录中，请稍候。')
   expect(
     await page.getByRole('status').evaluate((element) => element.closest('[aria-busy="true"]')),
@@ -93,10 +94,44 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入', async ({
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled()
   }
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('local-demo')
+  await expect(page.getByRole('button', { name: '显示密码', exact: true })).toBeEnabled()
   await page.getByLabel('密码', { exact: true }).press('Enter')
   await expect(page.getByRole('button', { name: '登录中' })).toBeDisabled()
   await page.clock.resume()
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled()
+  await expect(page).toHaveURL('/login')
+})
+
+test('密码图标可切换显示与隐藏且不改变输入值或提交表单', async ({ page }) => {
+  await page.goto('/login')
+  const password = page.getByLabel('密码', { exact: true })
+  const toggle = page.getByRole('button', { name: '显示密码', exact: true })
+
+  await password.fill('local-demo')
+  await expect(password).toHaveAttribute('type', 'password')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(toggle).toHaveAttribute('aria-controls', 'login-password')
+
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(password).toHaveValue('local-demo')
+  await expect(page.getByRole('button', { name: '隐藏密码', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: '隐藏密码', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByRole('status')).toHaveText('')
+  await expect(page).toHaveURL('/login')
+
+  await page.getByRole('button', { name: '隐藏密码', exact: true }).click()
+  await expect(password).toHaveAttribute('type', 'password')
+  await expect(password).toHaveValue('local-demo')
+  await expect(page.getByRole('button', { name: '显示密码', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(page.getByRole('status')).toHaveText('')
   await expect(page).toHaveURL('/login')
 })
 
