@@ -90,6 +90,28 @@ impl TokenPair {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AccessibleTenant {
+    pub(crate) id: SnowflakeId,
+    pub(crate) code: String,
+    pub(crate) name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AuthContext {
+    pub(crate) user_id: SnowflakeId,
+    pub(crate) username: String,
+    pub(crate) display_name: Option<String>,
+    pub(crate) is_platform_admin: bool,
+    pub(crate) current_tenant_id: Option<SnowflakeId>,
+    pub(crate) tenants: Vec<AccessibleTenant>,
+}
+
+pub(crate) struct LoginSession {
+    pub(crate) tokens: TokenPair,
+    pub(crate) context: AuthContext,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,5 @@
 use super::{
-    dto::{LoginRequest, LoginResponse, RefreshRequest, RefreshResponse},
+    dto::{LoginRequest, LoginResponse, RefreshRequest, RefreshResponse, SwitchTenantRequest},
     error::AuthError,
 };
 use crate::AppState;
@@ -16,17 +16,16 @@ pub(super) async fn login(
     Extension(context): Extension<RequestContext>,
     ApiJson(request): ApiJson<LoginRequest>,
 ) -> Result<Response, AuthError> {
-    let pair = state
+    let session = state
         .services
         .auth
-        .login(
-            request.username,
-            request.password,
-            request.tenant_id,
-            context.client_ip,
-        )
+        .login(request.username, request.password, context.client_ip)
         .await?;
-    Ok(Json(Success::new(LoginResponse::from(pair), context.request_id)).into_response())
+    Ok(Json(Success::new(
+        LoginResponse::from(session),
+        context.request_id,
+    ))
+    .into_response())
 }
 
 pub(super) async fn refresh(
@@ -37,6 +36,27 @@ pub(super) async fn refresh(
     let access = state.services.auth.refresh(request.refresh_token).await?;
     Ok(Json(Success::new(
         RefreshResponse::new(access),
+        context.request_id,
+    ))
+    .into_response())
+}
+
+pub(super) async fn switch_tenant(
+    State(state): State<AppState>,
+    Extension(context): Extension<RequestContext>,
+    ApiJson(request): ApiJson<SwitchTenantRequest>,
+) -> Result<Response, AuthError> {
+    let principal = context
+        .principal
+        .as_ref()
+        .ok_or(AuthError::AuthenticationRequired)?;
+    let session = state
+        .services
+        .auth
+        .switch_tenant(principal.identity().user_id(), request.tenant_id)
+        .await?;
+    Ok(Json(Success::new(
+        LoginResponse::from(session),
         context.request_id,
     ))
     .into_response())

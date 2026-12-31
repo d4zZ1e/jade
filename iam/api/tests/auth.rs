@@ -104,25 +104,17 @@ async fn login_request(
     .await
 }
 
-async fn login_request_with_tenant(
+async fn switch_tenant_request(
     router: &Router,
-    username: &str,
-    credential: &str,
-    tenant_id: Option<&str>,
+    access_token: &str,
+    tenant_id: &str,
 ) -> TestResponse {
-    let mut body = json!({
-        "username": username,
-        "password": credential,
-    });
-    if let Some(tenant_id) = tenant_id {
-        body["tenant_id"] = json!(tenant_id);
-    }
     request(
         router,
         Method::POST,
-        "/api/v1/auth/login",
-        None,
-        Some(body),
+        "/api/v1/auth/switch-tenant",
+        Some(access_token),
+        Some(json!({"tenant_id": tenant_id})),
         &[],
     )
     .await
@@ -146,21 +138,6 @@ async fn refresh_request(
 
 async fn login_tokens(router: &Router, username: &str, credential: &str) -> (String, String) {
     let response = login_request(router, username, credential, &[]).await;
-    assert_eq!(response.status, StatusCode::OK);
-    let body = response.json();
-    (
-        body["data"]["access_token"].as_str().unwrap().to_owned(),
-        body["data"]["refresh_token"].as_str().unwrap().to_owned(),
-    )
-}
-
-async fn login_tokens_with_tenant(
-    router: &Router,
-    username: &str,
-    credential: &str,
-    tenant_id: Option<&str>,
-) -> (String, String) {
-    let response = login_request_with_tenant(router, username, credential, tenant_id).await;
     assert_eq!(response.status, StatusCode::OK);
     let body = response.json();
     (
@@ -360,6 +337,7 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         object_keys(data),
         vec![
             "access_token",
+            "auth_context",
             "expires_in",
             "refresh_expires_in",
             "refresh_token",
@@ -369,6 +347,24 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
     assert_eq!(data["token_type"], "Bearer");
     assert_eq!(data["expires_in"], 86_400);
     assert_eq!(data["refresh_expires_in"], 1_296_000);
+    let auth_context = &data["auth_context"];
+    assert_eq!(
+        object_keys(auth_context),
+        vec![
+            "current_tenant_id",
+            "display_name",
+            "is_platform_admin",
+            "tenants",
+            "user_id",
+            "username",
+        ]
+    );
+    assert_eq!(auth_context["user_id"], user.id.to_string());
+    assert_eq!(auth_context["username"], "contract.user");
+    assert!(auth_context["display_name"].is_null());
+    assert_eq!(auth_context["is_platform_admin"], false);
+    assert!(auth_context["current_tenant_id"].is_null());
+    assert_eq!(auth_context["tenants"], json!([]));
     let access = data["access_token"].as_str().unwrap();
     let refresh = data["refresh_token"].as_str().unwrap();
     assert!(!access.is_empty());
@@ -439,6 +435,22 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
     assert_error(&extra_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
     assert_response_omits(&extra_field, &[LOGIN_SECRET]);
 
+    let tenant_field = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": "contract.user",
+            "password": LOGIN_SECRET,
+            "tenant_id": user.id.to_string(),
+        })),
+        &[],
+    )
+    .await;
+    assert_error(&tenant_field, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    assert_response_omits(&tenant_field, &[LOGIN_SECRET]);
+
     let missing_field = request(
         &router,
         Method::POST,
@@ -467,6 +479,20 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         &wrong_method,
         StatusCode::METHOD_NOT_ALLOWED,
         "COMMON.METHOD_NOT_ALLOWED",
+    );
+    let switch_without_auth = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        None,
+        Some(json!({"tenant_id": user.id.to_string()})),
+        &[],
+    )
+    .await;
+    assert_error(
+        &switch_without_auth,
+        StatusCode::UNAUTHORIZED,
+        "AUTH.AUTHENTICATION_REQUIRED",
     );
 }
 
@@ -807,18 +833,72 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: PgPool) {
+async fn unified_login_returns_active_tenants_and_tenant_switch_scopes_tokens(pool: PgPool) {
     let ids = common::ids();
     let state = common::state(pool, ids.clone());
     let user = create_user(&state, &ids, "scoped.http.user", Some(LOGIN_SECRET)).await;
-    let tenant = state
+    let first = state
         .services
         .tenant
         .create(
             iam_api::NewTenant {
-                code: "scoped-http".into(),
-                name: "Scoped HTTP".into(),
+                code: "scoped-first".into(),
+                name: "Scoped First".into(),
             },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    let second = state
+        .services
+        .tenant
+        .create(
+            iam_api::NewTenant {
+                code: "scoped-second".into(),
+                name: "Scoped Second".into(),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    let disabled_tenant = state
+        .services
+        .tenant
+        .create(
+            iam_api::NewTenant {
+                code: "scoped-disabled".into(),
+                name: "Scoped Disabled".into(),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    let disabled_member_tenant = state
+        .services
+        .tenant
+        .create(
+            iam_api::NewTenant {
+                code: "scoped-member-disabled".into(),
+                name: "Scoped Member Disabled".into(),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    for tenant in [first.id, second.id, disabled_tenant.id] {
+        state
+            .services
+            .member_commands
+            .add_trusted(tenant, iam_api::NewMember { user_id: user.id }, actor(&ids))
+            .await
+            .unwrap();
+    }
+    let disabled_member = state
+        .services
+        .member_commands
+        .add_trusted(
+            disabled_member_tenant.id,
+            iam_api::NewMember { user_id: user.id },
             actor(&ids),
         )
         .await
@@ -826,23 +906,61 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
     state
         .services
         .member_commands
-        .add_trusted(
-            tenant.id,
-            iam_api::NewMember { user_id: user.id },
+        .update_trusted(
+            disabled_member_tenant.id,
+            disabled_member.id,
+            iam_api::MemberChanges {
+                status: Some(iam_api::MemberStatus::Disabled),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .tenant
+        .update(
+            disabled_tenant.id,
+            iam_api::TenantChanges {
+                status: Some(iam_api::TenantStatus::Disabled),
+                ..Default::default()
+            },
             actor(&ids),
         )
         .await
         .unwrap();
     let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
 
-    let unscoped = login_tokens(&router, "scoped.http.user", LOGIN_SECRET).await;
-    let unscoped_claims = decode_token(&unscoped.0, "iam-api", common::TEST_JWT_SECRET);
+    let login = login_request(&router, "scoped.http.user", LOGIN_SECRET, &[]).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let login_body = login.json();
+    let login_data = &login_body["data"];
+    let context = &login_data["auth_context"];
+    assert_eq!(context["user_id"], user.id.to_string());
+    assert_eq!(context["username"], "scoped.http.user");
+    assert_eq!(context["is_platform_admin"], false);
+    assert!(context["current_tenant_id"].is_null());
+    let tenants = context["tenants"].as_array().unwrap();
+    assert_eq!(tenants.len(), 2);
+    assert_eq!(tenants[0]["id"], first.id.to_string());
+    assert_eq!(tenants[0]["code"], "scoped-first");
+    assert_eq!(tenants[0]["name"], "Scoped First");
+    assert_eq!(object_keys(&tenants[0]), vec!["code", "id", "name"]);
+    assert_eq!(tenants[1]["id"], second.id.to_string());
+    assert_eq!(tenants[1]["code"], "scoped-second");
+    let unscoped_access = login_data["access_token"].as_str().unwrap().to_owned();
+    let unscoped_refresh = login_data["refresh_token"].as_str().unwrap().to_owned();
+    let unscoped_claims = decode_token(&unscoped_access, "iam-api", common::TEST_JWT_SECRET);
+    let unscoped_refresh_claims =
+        decode_token(&unscoped_refresh, "iam-refresh", common::TEST_JWT_SECRET);
     assert!(unscoped_claims.tenant_id.is_none());
+    assert!(unscoped_refresh_claims.tenant_id.is_none());
+
     let unscoped_request = request(
         &router,
         Method::GET,
         "/api/v1/tenant/members",
-        Some(&unscoped.0),
+        Some(&unscoped_access),
         None,
         &[],
     )
@@ -853,25 +971,66 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
         "AUTH.AUTHENTICATION_REQUIRED",
     );
 
-    let scoped = login_tokens_with_tenant(
+    for target in [
+        ids.next_id().unwrap(),
+        disabled_tenant.id,
+        disabled_member_tenant.id,
+    ] {
+        let denied = switch_tenant_request(&router, &unscoped_access, &target.to_string()).await;
+        assert_error(&denied, StatusCode::FORBIDDEN, "TENANT.ACCESS_DENIED");
+    }
+    let malformed = switch_tenant_request(&router, &unscoped_access, "not-an-id").await;
+    assert_error(&malformed, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
+    let malformed_shape = request(
         &router,
-        "scoped.http.user",
-        LOGIN_SECRET,
-        Some(&tenant.id.to_string()),
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&unscoped_access),
+        Some(json!({"tenant_id": first.id.to_string(), "extra": true})),
+        &[],
     )
     .await;
-    let scoped_claims = decode_token(&scoped.0, "iam-api", common::TEST_JWT_SECRET);
-    assert_eq!(
-        scoped_claims.tenant_id.as_deref(),
-        Some(tenant.id.to_string().as_str())
-    );
-    let refresh_claims = decode_token(&scoped.1, "iam-refresh", common::TEST_JWT_SECRET);
-    assert_eq!(
-        refresh_claims.tenant_id.as_deref(),
-        Some(tenant.id.to_string().as_str())
+    assert_error(
+        &malformed_shape,
+        StatusCode::BAD_REQUEST,
+        "COMMON.BAD_REQUEST",
     );
 
-    let refreshed = refresh_request(&router, &scoped.1, &[]).await;
+    let switched_response =
+        switch_tenant_request(&router, &unscoped_access, &first.id.to_string()).await;
+    assert_eq!(switched_response.status, StatusCode::OK);
+    let switched_body = switched_response.json();
+    let switched = &switched_body["data"];
+    assert_eq!(
+        object_keys(switched),
+        vec![
+            "access_token",
+            "auth_context",
+            "expires_in",
+            "refresh_expires_in",
+            "refresh_token",
+            "token_type",
+        ]
+    );
+    assert_eq!(
+        switched["auth_context"]["current_tenant_id"],
+        first.id.to_string()
+    );
+    assert_eq!(switched["auth_context"]["tenants"], context["tenants"]);
+    let scoped_access = switched["access_token"].as_str().unwrap().to_owned();
+    let scoped_refresh = switched["refresh_token"].as_str().unwrap().to_owned();
+    let scoped_claims = decode_token(&scoped_access, "iam-api", common::TEST_JWT_SECRET);
+    assert_eq!(
+        scoped_claims.tenant_id.as_deref(),
+        Some(first.id.to_string().as_str())
+    );
+    let refresh_claims = decode_token(&scoped_refresh, "iam-refresh", common::TEST_JWT_SECRET);
+    assert_eq!(
+        refresh_claims.tenant_id.as_deref(),
+        Some(first.id.to_string().as_str())
+    );
+
+    let refreshed = refresh_request(&router, &scoped_refresh, &[]).await;
     assert_eq!(refreshed.status, StatusCode::OK);
     let refreshed_access = refreshed.json()["data"]["access_token"]
         .as_str()
@@ -880,14 +1039,14 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
     let refreshed_claims = decode_token(&refreshed_access, "iam-api", common::TEST_JWT_SECRET);
     assert_eq!(
         refreshed_claims.tenant_id.as_deref(),
-        Some(tenant.id.to_string().as_str())
+        Some(first.id.to_string().as_str())
     );
 
     let tenant_route = request(
         &router,
         Method::GET,
         "/api/v1/tenant/members",
-        Some(&scoped.0),
+        Some(&scoped_access),
         None,
         &[("x-tenant-id", "not-an-id")],
     )
@@ -898,26 +1057,73 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
         "AUTH.PERMISSION_DENIED",
     );
 
-    let unavailable_tenant = login_request_with_tenant(
-        &router,
-        "scoped.http.user",
-        LOGIN_SECRET,
-        Some(&ids.next_id().unwrap().to_string()),
-    )
-    .await;
-    assert_error(
-        &unavailable_tenant,
-        StatusCode::UNAUTHORIZED,
-        "AUTH.INVALID_CREDENTIALS",
+    let switched_chained =
+        switch_tenant_request(&router, &scoped_access, &second.id.to_string()).await;
+    assert_eq!(switched_chained.status, StatusCode::OK);
+    let chained_body = switched_chained.json();
+    assert_eq!(
+        chained_body["data"]["auth_context"]["current_tenant_id"],
+        second.id.to_string()
     );
+    let second_claims = decode_token(
+        chained_body["data"]["access_token"].as_str().unwrap(),
+        "iam-api",
+        common::TEST_JWT_SECRET,
+    );
+    assert_eq!(
+        second_claims.tenant_id.as_deref(),
+        Some(second.id.to_string().as_str())
+    );
+}
 
-    let malformed_tenant =
-        login_request_with_tenant(&router, "scoped.http.user", LOGIN_SECRET, Some("not-an-id"))
-            .await;
-    assert_error(
-        &malformed_tenant,
-        StatusCode::BAD_REQUEST,
-        "COMMON.BAD_REQUEST",
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn login_context_reports_active_platform_role_without_requiring_tenant_membership(
+    pool: PgPool,
+) {
+    let ids = common::ids();
+    let state = common::state(pool, ids.clone());
+    let user = create_user(&state, &ids, "context.platform", Some(LOGIN_SECRET)).await;
+    let role = state
+        .services
+        .role
+        .create_platform(
+            iam_api::NewRole {
+                code: "context_platform".into(),
+                name: "Context Platform".into(),
+                description: None,
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .role
+        .assign_platform_user_role(user.id, role.id, actor(&ids))
+        .await
+        .unwrap();
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+
+    let login = login_request(&router, "context.platform", LOGIN_SECRET, &[]).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let body = login.json();
+    assert_eq!(body["data"]["auth_context"]["is_platform_admin"], true);
+    assert_eq!(body["data"]["auth_context"]["tenants"], json!([]));
+    let access = body["data"]["access_token"].as_str().unwrap();
+    let access_claims = decode_token(access, "iam-api", common::TEST_JWT_SECRET);
+    assert!(access_claims.tenant_id.is_none());
+
+    state
+        .services
+        .role
+        .unassign_platform_user_role(user.id, role.id, actor(&ids))
+        .await
+        .unwrap();
+    let login_after_unassign = login_request(&router, "context.platform", LOGIN_SECRET, &[]).await;
+    assert_eq!(login_after_unassign.status, StatusCode::OK);
+    assert_eq!(
+        login_after_unassign.json()["data"]["auth_context"]["is_platform_admin"],
+        false
     );
 }
 

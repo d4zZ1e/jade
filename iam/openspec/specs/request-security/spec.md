@@ -14,7 +14,7 @@
 - **THEN** 受保护路由拒绝且 Handler 不执行，未声明路由构建失败或不可访问，不产生业务副作用
 
 ### Requirement: 可信请求上下文
-系统 MUST 在服务端完成身份校验后才能构造可信主体和租户上下文。上下文 MUST 仅存在于请求内，含 request_id、可选 trace_id、主体、租户、成员、会话、scope、client_ip、started_at；平台与租户主体必须可区分。`Tenant` 策略 MUST 仅在全局用户、租户和成员均为 `active` 时构造租户上下文，成员 ID MUST 来自唯一成员关系；`X-Tenant-ID` 只可作为选择输入。普通业务不得直接构造可信主体或 TenantContext。
+系统 MUST 在服务端完成身份校验后才能构造可信主体和租户上下文。上下文 MUST 仅存在于请求内，含 request_id、可选 trace_id、主体、租户、成员、会话、scope、client_ip、started_at；平台与租户主体必须可区分。`Tenant` 策略 MUST 仅在全局用户、租户和成员均为 `active` 时构造租户上下文，成员 ID MUST 来自唯一成员关系；租户作用域 MUST 只来自服务端签发的 Access Token，客户端请求 Header、查询参数或业务请求体不得直接提供或覆盖作用域，登录后只能通过 `POST /api/v1/auth/switch-tenant` 由服务端按 active 成员关系换发带目标作用域的令牌。普通业务不得直接构造可信主体或 TenantContext。
 
 #### Scenario: 租户选择不等于授权
 - **WHEN** 已验证用户选择不属于自己的租户，或全局用户、租户、成员任一为 disabled/removed，或未认证请求携带租户/主体 Header
@@ -70,6 +70,21 @@ CORS MUST 默认不允许跨域，仅允许显式配置的来源、方法和 Hea
 #### Scenario: 租户选择与 Tenant/Member 门禁
 - **WHEN** 令牌缺少可解析的租户作用域，或其携带的租户作用域指向不存在或 disabled 租户，或该用户在该租户下的成员为 disabled/removed/不存在
 - **THEN** 缺少作用域时返回 401 `AUTH.AUTHENTICATION_REQUIRED`；其余门禁失败返回 403 `TENANT.ACCESS_DENIED`，均不构造 `TenantContext`
+
+### Requirement: 统一登录与租户切换门禁
+统一登录 MUST 仅签发无租户作用域 Token，并返回包含全部 active 可切换租户与平台管理员标识的 `auth_context`。`POST /api/v1/auth/switch-tenant` MUST 使用 `Authenticated` 策略，重新确认 active User、active 目标租户与唯一 active 成员后签发带目标租户作用域的新 Token 对；任一目标条件不满足 MUST 返回 403 `TENANT.ACCESS_DENIED`。
+
+#### Scenario: 统一登录成功
+- **WHEN** active 用户通过统一登录凭据校验
+- **THEN** 返回无租户作用域 Token 与基于当前 active 关系的 `auth_context`，不自动绑定租户
+
+#### Scenario: 租户切换成功
+- **WHEN** 已认证 active 用户选择具有唯一 active 成员关系的 active 目标租户
+- **THEN** 签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新 `auth_context`
+
+#### Scenario: 租户切换被拒绝
+- **WHEN** 目标租户不存在、非 active，或用户没有唯一 active 成员关系
+- **THEN** 不签发目标作用域 Token，返回 403 `TENANT.ACCESS_DENIED`，不泄露具体失败原因
 
 #### Scenario: 授权先于业务 SQL
 - **WHEN** 可信 `TenantContext` 已构造但路由权限或后续归属校验拒绝

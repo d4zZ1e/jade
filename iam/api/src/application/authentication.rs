@@ -1,11 +1,11 @@
 use crate::auth::{
-    domain::TokenPair,
+    domain::{AccessibleTenant, AuthContext, LoginSession},
     error::{AuthError, TokenError},
     limiter::LoginLimiter,
     token::JwtCodec,
 };
-use crate::{CredentialError, CredentialService, UserError, UserStatus};
-use iam_database::PgPool;
+use crate::{CredentialError, CredentialService, User, UserError, UserStatus};
+use iam_database::{PgConnection, PgPool};
 use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use std::{
@@ -41,9 +41,8 @@ impl AuthService {
         &self,
         raw_username: String,
         secret: SecretString,
-        tenant_id: Option<SnowflakeId>,
         client_ip: IpAddr,
-    ) -> Result<TokenPair, AuthError> {
+    ) -> Result<LoginSession, AuthError> {
         let normalized = crate::user::tx::normalize_authentication_username(&raw_username);
         let limiter_key = match &normalized {
             Ok(username) => username.clone(),
@@ -58,7 +57,7 @@ impl AuthService {
             return Err(AuthError::RateLimited { retry_after_secs });
         }
 
-        let eligible_user_id = match normalized {
+        let eligible_user = match normalized {
             Ok(username) => {
                 let lookup = match self.pool.acquire().await {
                     Ok(mut connection) => {
@@ -68,7 +67,7 @@ impl AuthService {
                     Err(_) => Err(UserError::Internal),
                 };
                 match lookup {
-                    Ok(Some(user)) if user.status == UserStatus::Active => Some(user.id),
+                    Ok(Some(user)) if user.status == UserStatus::Active => Some(user),
                     Ok(Some(_) | None) => None,
                     Err(_) => {
                         tracing::error!(
@@ -81,6 +80,7 @@ impl AuthService {
             }
             Err(_) => None,
         };
+        let eligible_user_id = eligible_user.as_ref().map(|user| user.id);
 
         let verified = match self
             .credentials
@@ -102,7 +102,7 @@ impl AuthService {
             }
         };
 
-        let Some(user_id) = eligible_user_id.filter(|_| verified) else {
+        let Some(user) = eligible_user.filter(|_| verified) else {
             tracing::warn!(
                 event = "authentication.login_failed",
                 reason = "invalid_credentials",
@@ -110,47 +110,159 @@ impl AuthService {
             );
             return Err(AuthError::InvalidCredentials);
         };
-        let tenant_id = match tenant_id {
-            Some(tenant_id) => {
-                let valid = match self.pool.acquire().await {
-                    Ok(mut connection) => matches!(
-                        crate::member::tx::resolve_active_membership(
-                            &mut connection,
-                            tenant_id,
-                            user_id,
-                            false,
-                        )
-                        .await,
-                        Ok(Some(_))
-                    ),
-                    Err(_) => false,
-                };
-                if !valid {
-                    tracing::warn!(
-                        event = "authentication.login_failed",
-                        reason = "invalid_credentials",
-                        "login rejected"
-                    );
-                    return Err(AuthError::InvalidCredentials);
-                }
-                Some(tenant_id)
-            }
-            None => None,
-        };
-        match self.codec.issue_pair(user_id, tenant_id) {
-            Ok(pair) => {
-                tracing::info!(
-                    event = "authentication.login_succeeded",
-                    user_id = %user_id,
-                    "login succeeded"
+        let mut connection = self.pool.acquire().await.map_err(|_| {
+            tracing::error!(
+                event = "authentication.context_lookup_failed",
+                "authentication context connection failed"
+            );
+            AuthError::Unavailable
+        })?;
+        let context = self.load_auth_context(&mut connection, &user, None).await?;
+        let session = self.issue_session(user.id, None, context)?;
+        tracing::info!(
+            event = "authentication.login_succeeded",
+            user_id = %user.id,
+            "login succeeded"
+        );
+        Ok(session)
+    }
+
+    pub(crate) async fn switch_tenant(
+        &self,
+        user_id: SnowflakeId,
+        tenant_id: SnowflakeId,
+    ) -> Result<LoginSession, AuthError> {
+        let mut connection = self.pool.acquire().await.map_err(|_| {
+            tracing::error!(
+                event = "authentication.switch_tenant_lookup_failed",
+                "tenant switch connection failed"
+            );
+            AuthError::Unavailable
+        })?;
+        let user = match crate::user::tx::find_by_id(&mut connection, user_id).await {
+            Ok(Some(user)) if user.status == UserStatus::Active => user,
+            Ok(Some(_) | None) | Err(UserError::NotFound) => {
+                tracing::warn!(
+                    event = "authentication.switch_tenant_failed",
+                    reason = "tenant_access_denied",
+                    "tenant switch rejected"
                 );
-                Ok(pair)
+                return Err(AuthError::TenantAccessDenied);
             }
+            Err(_) => {
+                tracing::error!(
+                    event = "authentication.switch_tenant_lookup_failed",
+                    "tenant switch user lookup failed"
+                );
+                return Err(AuthError::Unavailable);
+            }
+        };
+        let membership = match crate::member::tx::resolve_active_membership(
+            &mut connection,
+            tenant_id,
+            user.id,
+            false,
+        )
+        .await
+        {
+            Ok(membership) => membership,
+            Err(_) => {
+                tracing::error!(
+                    event = "authentication.switch_tenant_lookup_failed",
+                    "tenant switch membership lookup failed"
+                );
+                return Err(AuthError::Unavailable);
+            }
+        };
+        if membership.is_none() {
+            tracing::warn!(
+                event = "authentication.switch_tenant_failed",
+                reason = "tenant_access_denied",
+                "tenant switch rejected"
+            );
+            return Err(AuthError::TenantAccessDenied);
+        }
+        let context = self
+            .load_auth_context(&mut connection, &user, Some(tenant_id))
+            .await?;
+        let session = self.issue_session(user.id, Some(tenant_id), context)?;
+        tracing::info!(
+            event = "authentication.tenant_switched",
+            user_id = %user.id,
+            "tenant switched"
+        );
+        Ok(session)
+    }
+
+    async fn load_auth_context(
+        &self,
+        connection: &mut PgConnection,
+        user: &User,
+        current_tenant_id: Option<SnowflakeId>,
+    ) -> Result<AuthContext, AuthError> {
+        let rows: Vec<(i64, String, String)> = sqlx::query_as(
+            r#"SELECT t.id, t.code, t.name
+               FROM tenant_members tm
+               JOIN tenants t ON t.id = tm.tenant_id
+               WHERE tm.user_id = $1
+                 AND tm.status = 'active'
+                 AND t.status = 'active'
+               ORDER BY t.id"#,
+        )
+        .bind(user.id.get())
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(|error| {
+            crate::error::sql_error("authentication.context.tenants", error);
+            tracing::error!(
+                event = "authentication.context_lookup_failed",
+                "authentication context tenant lookup failed"
+            );
+            AuthError::Unavailable
+        })?;
+        let tenants = rows
+            .into_iter()
+            .map(|(id, code, name)| {
+                let id = SnowflakeId::try_from(id).map_err(|_| {
+                    crate::error::internal("authentication.context.tenants");
+                    AuthError::Unavailable
+                })?;
+                Ok(AccessibleTenant { id, code, name })
+            })
+            .collect::<Result<Vec<_>, AuthError>>()?;
+        let is_platform_admin =
+            crate::role::tx::has_active_platform_role(&mut *connection, user.id)
+                .await
+                .map_err(|_| {
+                    tracing::error!(
+                        event = "authentication.platform_role_lookup_failed",
+                        "authentication context platform role lookup failed"
+                    );
+                    AuthError::Unavailable
+                })?;
+        Ok(AuthContext {
+            user_id: user.id,
+            username: user.username.clone(),
+            display_name: user.display_name.clone(),
+            is_platform_admin,
+            current_tenant_id,
+            tenants,
+        })
+    }
+
+    fn issue_session(
+        &self,
+        user_id: SnowflakeId,
+        tenant_id: Option<SnowflakeId>,
+        context: AuthContext,
+    ) -> Result<LoginSession, AuthError> {
+        match self.codec.issue_pair(user_id, tenant_id) {
+            Ok(tokens) => Ok(LoginSession { tokens, context }),
             Err(TokenError::Signing | TokenError::Invalid) => {
                 crate::error::internal("authentication.token_issue");
                 tracing::error!(
                     event = "authentication.token_issue_failed",
-                    "login token issuance failed"
+                    "authentication token issuance failed"
                 );
                 Err(AuthError::Internal)
             }
@@ -414,11 +526,12 @@ mod tests {
             .await
             .unwrap();
 
-        let pair = fixture
+        let session = fixture
             .auth
-            .login("  ALICE.LOGIN ".into(), password(TEST_PASSWORD), None, ip())
+            .login("  ALICE.LOGIN ".into(), password(TEST_PASSWORD), ip())
             .await
             .unwrap();
+        let pair = &session.tokens;
         assert_eq!(
             fixture
                 .auth
@@ -426,6 +539,11 @@ mod tests {
                 .unwrap(),
             (active.id, None)
         );
+        assert_eq!(session.context.user_id, active.id);
+        assert_eq!(session.context.username, "alice.login");
+        assert!(!session.context.is_platform_admin);
+        assert_eq!(session.context.current_tenant_id, None);
+        assert!(session.context.tenants.is_empty());
         let issued_access = pair.access_secret().expose_secret().to_owned();
         let issued_refresh = pair.refresh_secret().expose_secret().to_owned();
 
@@ -439,7 +557,7 @@ mod tests {
         for (username, secret) in invalid {
             let error = fixture
                 .auth
-                .login(username.into(), secret, None, ip())
+                .login(username.into(), secret, ip())
                 .await
                 .err()
                 .unwrap();
@@ -456,11 +574,12 @@ mod tests {
         let fixture = Fixture::new(pool);
         let user = fixture.user("refresh.login").await;
         fixture.set_password(&user).await;
-        let pair = fixture
+        let session = fixture
             .auth
-            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
             .await
             .unwrap();
+        let pair = &session.tokens;
         let rows_before = table_counts(&fixture.pool).await;
         let refresh = pair.refresh_secret();
         let first = fixture.auth.refresh(refresh.clone()).await.unwrap();
@@ -537,24 +656,14 @@ mod tests {
             assert!(matches!(
                 fixture
                     .auth
-                    .login(
-                        "nonexistent.limit".into(),
-                        password(TEST_PASSWORD),
-                        None,
-                        ip(),
-                    )
+                    .login("nonexistent.limit".into(), password(TEST_PASSWORD), ip(),)
                     .await,
                 Err(AuthError::InvalidCredentials)
             ));
         }
         let limited = fixture
             .auth
-            .login(
-                "nonexistent.limit".into(),
-                password(TEST_PASSWORD),
-                None,
-                ip(),
-            )
+            .login("nonexistent.limit".into(), password(TEST_PASSWORD), ip())
             .await
             .err()
             .unwrap();
@@ -605,78 +714,95 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-    async fn login_scopes_tokens_to_the_explicitly_selected_tenant(pool: PgPool) {
+    async fn unified_login_returns_context_and_tenant_switch_scopes_both_tokens(pool: PgPool) {
         let fixture = Fixture::new(pool);
         let user = fixture.user("scoped.login").await;
         fixture.set_password(&user).await;
-        let tenant = fixture.tenant("scoped-login").await;
-        fixture.add_member(tenant.id, user.id).await;
+        let first = fixture.tenant("scoped-first").await;
+        let second = fixture.tenant("scoped-second").await;
+        fixture.add_member(first.id, user.id).await;
+        fixture.add_member(second.id, user.id).await;
 
-        let pair = fixture
+        let login = fixture
             .auth
-            .login(
-                user.username.clone(),
-                password(TEST_PASSWORD),
-                Some(tenant.id),
-                ip(),
-            )
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
             .await
             .unwrap();
         assert_eq!(
             fixture
                 .auth
-                .verify_access_token(pair.access_secret().expose_secret())
-                .unwrap(),
-            (user.id, Some(tenant.id))
-        );
-        assert_eq!(
-            fixture
-                .codec()
-                .verify_refresh(pair.refresh_secret().expose_secret()),
-            Ok((user.id, Some(tenant.id)))
-        );
-
-        let unscoped = fixture
-            .auth
-            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
-            .await
-            .unwrap();
-        assert_eq!(
-            fixture
-                .auth
-                .verify_access_token(unscoped.access_secret().expose_secret())
+                .verify_access_token(login.tokens.access_secret().expose_secret())
                 .unwrap(),
             (user.id, None)
         );
         assert_eq!(
             fixture
                 .codec()
-                .verify_refresh(unscoped.refresh_secret().expose_secret()),
+                .verify_refresh(login.tokens.refresh_secret().expose_secret()),
             Ok((user.id, None))
         );
+        assert_eq!(login.context.current_tenant_id, None);
+        assert_eq!(login.context.tenants.len(), 2);
+        assert_eq!(login.context.tenants[0].id, first.id);
+        assert_eq!(login.context.tenants[1].id, second.id);
+        assert_eq!(login.context.tenants[0].code, "scoped-first");
+        assert_eq!(login.context.tenants[1].code, "scoped-second");
+        assert!(!login.context.is_platform_admin);
+
+        let switched = fixture
+            .auth
+            .switch_tenant(user.id, second.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(switched.tokens.access_secret().expose_secret())
+                .unwrap(),
+            (user.id, Some(second.id))
+        );
+        assert_eq!(
+            fixture
+                .codec()
+                .verify_refresh(switched.tokens.refresh_secret().expose_secret()),
+            Ok((user.id, Some(second.id)))
+        );
+        assert_eq!(switched.context.current_tenant_id, Some(second.id));
+        assert_eq!(switched.context.tenants, login.context.tenants);
+
+        let switched_again = fixture.auth.switch_tenant(user.id, first.id).await.unwrap();
+        assert_eq!(
+            fixture
+                .auth
+                .verify_access_token(switched_again.tokens.access_secret().expose_secret())
+                .unwrap(),
+            (user.id, Some(first.id))
+        );
+        assert_eq!(switched_again.context.current_tenant_id, Some(first.id));
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-    async fn login_with_unavailable_tenant_reuses_invalid_credentials(pool: PgPool) {
+    async fn tenant_switch_requires_active_membership_without_leaking_state(pool: PgPool) {
         let fixture = Fixture::new(pool);
         let user = fixture.user("unavailable.login").await;
         fixture.set_password(&user).await;
         let other = fixture.tenant("unavailable-other").await;
+        let login = fixture
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
+            .await
+            .unwrap();
+        assert!(login.context.tenants.is_empty());
 
         let unknown_tenant = fixture.ids.next_id().unwrap();
         for tenant_id in [unknown_tenant, other.id] {
             let error = fixture
                 .auth
-                .login(
-                    user.username.clone(),
-                    password(TEST_PASSWORD),
-                    Some(tenant_id),
-                    ip(),
-                )
+                .switch_tenant(user.id, tenant_id)
                 .await
                 .err()
                 .unwrap();
-            assert!(matches!(error, AuthError::InvalidCredentials));
+            assert!(matches!(error, AuthError::TenantAccessDenied));
         }
 
         let wrong_password = fixture
@@ -684,13 +810,33 @@ mod tests {
             .login(
                 user.username.clone(),
                 password("wrong-login-password"),
-                Some(other.id),
                 ip(),
             )
             .await
             .err()
             .unwrap();
         assert!(matches!(wrong_password, AuthError::InvalidCredentials));
+
+        let member = fixture.add_member(other.id, user.id).await;
+        fixture
+            .member_commands
+            .update_trusted(
+                other.id,
+                member.id,
+                crate::MemberChanges {
+                    status: Some(crate::MemberStatus::Disabled),
+                },
+                actor(&fixture.ids),
+            )
+            .await
+            .unwrap();
+        let error = fixture
+            .auth
+            .switch_tenant(user.id, other.id)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(error, AuthError::TenantAccessDenied));
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
@@ -741,11 +887,12 @@ mod tests {
             .await
             .unwrap();
 
-        let pair = services
+        let session = services
             .auth
-            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
             .await
             .unwrap();
+        let pair = &session.tokens;
         assert_eq!(
             services
                 .auth
@@ -753,6 +900,9 @@ mod tests {
                 .unwrap(),
             (user.id, None)
         );
+        assert!(session.context.is_platform_admin);
+        assert!(session.context.tenants.is_empty());
+        assert_eq!(session.context.current_tenant_id, None);
         assert!(
             services
                 .role
@@ -770,19 +920,19 @@ mod tests {
         let tenant = fixture.tenant("scoped-refresh").await;
         fixture.add_member(tenant.id, user.id).await;
 
+        let login = fixture
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
+            .await
+            .unwrap();
         let scoped = fixture
             .auth
-            .login(
-                user.username.clone(),
-                password(TEST_PASSWORD),
-                Some(tenant.id),
-                ip(),
-            )
+            .switch_tenant(user.id, tenant.id)
             .await
             .unwrap();
         let refreshed = fixture
             .auth
-            .refresh(scoped.refresh_secret().clone())
+            .refresh(scoped.tokens.refresh_secret().clone())
             .await
             .unwrap();
         assert_eq!(
@@ -793,14 +943,9 @@ mod tests {
             (user.id, Some(tenant.id))
         );
 
-        let unscoped = fixture
-            .auth
-            .login(user.username.clone(), password(TEST_PASSWORD), None, ip())
-            .await
-            .unwrap();
         let refreshed = fixture
             .auth
-            .refresh(unscoped.refresh_secret().clone())
+            .refresh(login.tokens.refresh_secret().clone())
             .await
             .unwrap();
         assert_eq!(

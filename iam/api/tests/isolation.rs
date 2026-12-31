@@ -563,14 +563,27 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
         None,
         Some(json!({
             "username": user.username,
-            "password": password,
-            "tenant_id": tenant.id.to_string()
+            "password": password
         })),
         &[],
     )
     .await;
     assert_eq!(login.status, StatusCode::OK);
-    let access = login.json()["data"]["access_token"]
+    let unscoped_access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scoped = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&unscoped_access),
+        Some(json!({"tenant_id": tenant.id.to_string()})),
+        &[],
+    )
+    .await;
+    assert_eq!(scoped.status, StatusCode::OK);
+    let access = scoped.json()["data"]["access_token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -836,14 +849,27 @@ async fn tenant_scope_is_bound_to_the_token_and_cannot_cross_tenants(pool: PgPoo
         None,
         Some(json!({
             "username": user.username,
-            "password": password,
-            "tenant_id": tenant_a.id.to_string()
+            "password": password
         })),
         &[],
     )
     .await;
     assert_eq!(scoped_login.status, StatusCode::OK);
-    let scoped_access = scoped_login.json()["data"]["access_token"]
+    let login_access = scoped_login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scoped = common::request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&login_access),
+        Some(json!({"tenant_id": tenant_a.id.to_string()})),
+        &[],
+    )
+    .await;
+    assert_eq!(scoped.status, StatusCode::OK);
+    let scoped_access = scoped.json()["data"]["access_token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -851,20 +877,16 @@ async fn tenant_scope_is_bound_to_the_token_and_cannot_cross_tenants(pool: PgPoo
     let other_scope_login = common::request(
         &router,
         Method::POST,
-        "/api/v1/auth/login",
-        None,
-        Some(json!({
-            "username": user.username,
-            "password": password,
-            "tenant_id": tenant_b.id.to_string()
-        })),
+        "/api/v1/auth/switch-tenant",
+        Some(&login_access),
+        Some(json!({"tenant_id": tenant_b.id.to_string()})),
         &[],
     )
     .await;
     assert_error(
         &other_scope_login,
-        StatusCode::UNAUTHORIZED,
-        "AUTH.INVALID_CREDENTIALS",
+        StatusCode::FORBIDDEN,
+        "TENANT.ACCESS_DENIED",
     );
 
     let unscoped_login = common::request(

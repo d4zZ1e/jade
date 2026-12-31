@@ -23,9 +23,18 @@ pub(crate) fn routes<B: SecurityBackend>(
         .route(
             "/api/v1/auth/refresh",
             policy_route(
-                post(handler::refresh).with_state(state),
-                security,
+                post(handler::refresh).with_state(state.clone()),
+                security.clone(),
                 RoutePolicy::Public,
+                "",
+            ),
+        )
+        .route(
+            "/api/v1/auth/switch-tenant",
+            policy_route(
+                post(handler::switch_tenant).with_state(state),
+                security,
+                RoutePolicy::Authenticated,
                 "",
             ),
         )

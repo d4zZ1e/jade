@@ -1154,7 +1154,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
         "AUTH.AUTHENTICATION_REQUIRED",
     );
 
-    let scoped_login_denied = request(
+    let legacy_tenant_login = request(
         &router,
         Method::POST,
         "/api/v1/auth/login",
@@ -1168,9 +1168,24 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
     )
     .await;
     assert_error(
-        &scoped_login_denied,
-        StatusCode::UNAUTHORIZED,
-        "AUTH.INVALID_CREDENTIALS",
+        &legacy_tenant_login,
+        StatusCode::BAD_REQUEST,
+        "COMMON.BAD_REQUEST",
+    );
+
+    let switch_denied = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&access),
+        Some(json!({"tenant_id": tenant_id})),
+        &[],
+    )
+    .await;
+    assert_error(
+        &switch_denied,
+        StatusCode::FORBIDDEN,
+        "TENANT.ACCESS_DENIED",
     );
 
     state
@@ -1182,13 +1197,9 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
     let scoped_login = request(
         &router,
         Method::POST,
-        "/api/v1/auth/login",
-        None,
-        Some(json!({
-            "username": user.username,
-            "password": password,
-            "tenant_id": tenant_id
-        })),
+        "/api/v1/auth/switch-tenant",
+        Some(&access),
+        Some(json!({"tenant_id": tenant_id})),
         &[],
     )
     .await;

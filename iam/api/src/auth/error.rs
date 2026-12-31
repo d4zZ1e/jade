@@ -8,10 +8,14 @@ pub(crate) enum TokenError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
+    #[error("authentication required")]
+    AuthenticationRequired,
     #[error("invalid credentials")]
     InvalidCredentials,
     #[error("invalid refresh token")]
     InvalidRefreshToken,
+    #[error("tenant access denied")]
+    TenantAccessDenied,
     #[error("login rate limit exceeded")]
     RateLimited { retry_after_secs: u64 },
     #[error("authentication temporarily unavailable")]
@@ -23,8 +27,10 @@ pub enum AuthError {
 impl AuthError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::AuthenticationRequired => "AUTH.AUTHENTICATION_REQUIRED",
             Self::InvalidCredentials => "AUTH.INVALID_CREDENTIALS",
             Self::InvalidRefreshToken => "AUTH.INVALID_REFRESH_TOKEN",
+            Self::TenantAccessDenied => "TENANT.ACCESS_DENIED",
             Self::RateLimited { .. } => "COMMON.RATE_LIMITED",
             Self::Unavailable => "COMMON.UNAVAILABLE",
             Self::Internal => "COMMON.INTERNAL_ERROR",
@@ -44,7 +50,9 @@ impl axum::response::IntoResponse for AuthError {
         use axum::http::{HeaderValue, StatusCode, header};
 
         let status = match self {
+            Self::AuthenticationRequired => StatusCode::UNAUTHORIZED,
             Self::InvalidCredentials | Self::InvalidRefreshToken => StatusCode::UNAUTHORIZED,
+            Self::TenantAccessDenied => StatusCode::FORBIDDEN,
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,

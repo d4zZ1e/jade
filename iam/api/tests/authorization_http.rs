@@ -1429,14 +1429,27 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         None,
         Some(json!({
             "username": seed.operator.username,
-            "password": password,
-            "tenant_id": seed.tenant_a.id.to_string()
+            "password": password
         })),
         &[],
     )
     .await;
     assert_eq!(login.status, StatusCode::OK);
-    let access_token = login.json()["data"]["access_token"]
+    let login_access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let switched = request(
+        &production,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&login_access),
+        Some(json!({"tenant_id": seed.tenant_a.id.to_string()})),
+        &[],
+    )
+    .await;
+    assert_eq!(switched.status, StatusCode::OK);
+    let access_token = switched.json()["data"]["access_token"]
         .as_str()
         .unwrap()
         .to_owned();

@@ -1344,14 +1344,27 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
         None,
         Some(json!({
             "username": user.username,
-            "password": password,
-            "tenant_id": tenant.id.to_string()
+            "password": password
         })),
         &[],
     )
     .await;
     assert_eq!(login.status, StatusCode::OK);
-    let access_token = login.json()["data"]["access_token"]
+    let unscoped_access = login.json()["data"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let switched = request(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(&unscoped_access),
+        Some(json!({"tenant_id": tenant.id.to_string()})),
+        &[],
+    )
+    .await;
+    assert_eq!(switched.status, StatusCode::OK);
+    let access_token = switched.json()["data"]["access_token"]
         .as_str()
         .unwrap()
         .to_owned();

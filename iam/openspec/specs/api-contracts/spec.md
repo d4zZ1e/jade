@@ -116,13 +116,17 @@ OpenAPI 与错误契约 MUST 明确：Token 无效、过期或缺少租户作用
 - **WHEN** 重复授予同一权限、重复分配同一角色、重复撤销不存在的关系，或成功审计写入失败
 - **THEN** 幂等关系操作返回稳定成功且不重复写入/重复成功审计；审计失败时整个业务变更回滚并返回脱敏错误
 
-### Requirement: 登录与刷新租户作用域契约
-登录请求 DTO MUST 接受可选 `tenant_id` 字段并拒绝未知字段。登录响应 MUST NOT 回显租户作用域以外的敏感信息；租户作用域以 Access Token 声明形式承载。刷新请求 DTO MUST 只接受 `refresh_token`，MUST NOT 接受租户标识。
+### Requirement: 统一登录、认证上下文与租户切换契约
+统一登录请求 DTO MUST 只接受 `username` 与 password 并拒绝未知字段，MUST NOT 接受 `tenant_id`。登录响应 MUST 在 Token 字段外返回 `auth_context`：包含 `user_id`、`username`、`display_name`、`is_platform_admin`、`current_tenant_id` 与 `tenants`（每项含 `id`、`code`、`name`）；租户与成员状态均为 `active` 的租户才列入，按 ID 升序且不重复。OpenAPI MUST 声明 `POST /api/v1/auth/switch-tenant` 为 `Authenticated` 路由，请求只接受 `tenant_id`，成功响应与登录响应同形并返回最新 `auth_context`。刷新请求 DTO MUST 只接受 `refresh_token`，MUST NOT 接受租户标识；刷新签发的 Access Token MUST 沿用 Refresh Token 携带的租户作用域。
 
-#### Scenario: 登录请求接受可选租户
-- **WHEN** 客户端提交含 `username`、`password` 与可选 `tenant_id` 的登录请求
-- **THEN** 请求被接受，`tenant_id` 为正 Snowflake ID 字符串；字段格式非法时返回 400 `COMMON.BAD_REQUEST`
+#### Scenario: 统一登录只接受用户名与密码
+- **WHEN** 客户端提交含 `username` 与 password 的登录请求
+- **THEN** 请求被接受并返回 Token 与 `auth_context`；提交 `tenant_id` 或其他未知字段时返回 400 `COMMON.BAD_REQUEST`
+
+#### Scenario: 切换租户请求与响应
+- **WHEN** 已认证客户端提交 `{"tenant_id":"<snowflake-id>"}` 调用切换端点
+- **THEN** 合法且成员关系有效时返回新的 Token 对与最新 `auth_context`；`tenant_id` 格式非法或包含未知字段时返回 400 `COMMON.BAD_REQUEST`
 
 #### Scenario: 刷新请求拒绝租户输入
 - **WHEN** 客户端在刷新请求体中提交 `tenant_id` 或其他未知字段
-- **THEN** 返回 400 `COMMON.BAD_REQUEST`，不签发 Access Token
+- **THEN** 返回 400 `COMMON.BAD_REQUEST`，不签发 Access Token；刷新只在 Refresh Token 原携带租户作用域时沿用该作用域

@@ -7,15 +7,15 @@
 ## Requirements
 
 ### Requirement: 令牌承载身份与租户作用域
-Access Token MUST 在声明中承载用户标识与租户作用域。租户作用域 MUST 由服务端在签发时根据成员关系确定，MUST NOT 由客户端在请求时指定或覆盖。无租户作用域的令牌 MUST 仍可签发，但 MUST 只能访问不要求租户作用域的路由。
+Access Token MUST 在声明中承载用户标识；租户作用域存在时 MUST 在声明中承载 `tenant_id`。租户作用域 MUST 由服务端在签发时根据 active 成员关系确定，MUST NOT 由客户端在任何受保护请求的 Header、查询参数或业务请求体中指定或覆盖。统一登录 MUST 签发不含租户作用域的令牌；客户端只能调用 `Authenticated` 路由 `POST /api/v1/auth/switch-tenant` 请求目标租户，由服务端校验 active 租户与唯一 active 成员关系后换发带目标租户作用域的新 Token 对。无租户作用域的令牌 MUST 仍可用于不要求租户作用域的路由，但访问 `Tenant` 策略路由 MUST 被拒绝。
 
-#### Scenario: 签发带租户作用域的令牌
-- **WHEN** 用户在某个租户下存在唯一 active 成员关系，服务端为其签发 Access Token
-- **THEN** 令牌声明包含该用户标识与该租户标识，且同一用户在不同租户签发的令牌携带不同租户作用域
+#### Scenario: 切换租户后签发带租户作用域的令牌
+- **WHEN** 已认证用户在某个 active 租户下存在唯一 active 成员关系，并调用切换租户端点选择该租户
+- **THEN** 服务端为该用户签发携带该用户标识与目标租户标识的新 Access Token 与 Refresh Token，同一用户切换不同租户后签发的令牌携带不同租户作用域
 
-#### Scenario: 无成员关系时签发无作用域令牌
-- **WHEN** 用户在任何租户下都没有 active 成员关系，服务端为其签发 Access Token
-- **THEN** 令牌不含租户作用域，且该令牌访问要求租户作用域的路由时被拒绝
+#### Scenario: 统一登录签发无作用域令牌
+- **WHEN** 用户完成统一登录，不论其是否存在 active 租户成员关系
+- **THEN** Access Token 不含租户作用域，响应中的 `auth_context.tenants` 列出其全部 active 可切换租户（无则为空）；该令牌访问要求租户作用域的路由时被拒绝，访问 `Authenticated` 切换端点时允许继续校验目标成员关系
 
 ### Requirement: 令牌提取门禁
 Security 中间件 MUST 在验证令牌签名合法、用途正确且未过期之后，从令牌中提取用户标识与租户作用域，再进入后续校验。提取失败、声明缺失或格式非法 MUST 在用户、租户与成员校验之前拒绝，MUST NOT 构造任何主体或租户上下文。

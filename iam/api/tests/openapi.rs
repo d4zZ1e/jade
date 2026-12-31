@@ -36,6 +36,7 @@ fn openapi_matches_registered_routes_and_policies() {
         ("/health/ready", "get", "Public", None),
         ("/api/v1/auth/login", "post", "Public", None),
         ("/api/v1/auth/refresh", "post", "Public", None),
+        ("/api/v1/auth/switch-tenant", "post", "Authenticated", None),
         (
             "/api/v1/users",
             "get",
@@ -287,24 +288,23 @@ fn openapi_matches_registered_routes_and_policies() {
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 27);
+    assert_eq!(paths.len(), 28);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
         assert!(operation.is_object(), "missing {method} {path}");
         assert_eq!(operation["x-route-policy"], *policy);
+        if policy == "Public" {
+            assert_eq!(operation["security"], serde_json::json!([]));
+        } else {
+            assert_eq!(
+                operation["security"],
+                serde_json::json!([{ "BearerAuth": [] }])
+            );
+        }
         match permission {
-            Some(permission) => {
-                assert_eq!(operation["x-permission"], permission);
-                assert_eq!(
-                    operation["security"],
-                    serde_json::json!([{ "BearerAuth": [] }])
-                );
-            }
-            None => {
-                assert!(operation.get("x-permission").is_none());
-                assert_eq!(operation["security"], serde_json::json!([]));
-            }
+            Some(permission) => assert_eq!(operation["x-permission"], permission),
+            None => assert!(operation.get("x-permission").is_none()),
         }
     }
     assert_eq!(
@@ -465,6 +465,7 @@ fn openapi_request_id_is_canonical_uuid_v7() {
         "ErrorEnvelope",
         "LoginSuccess",
         "RefreshSuccess",
+        "SwitchTenantSuccess",
         "UserSuccess",
         "UserListSuccess",
         "CredentialMetadataSuccess",
@@ -498,6 +499,7 @@ fn openapi_authentication_contract_is_public_and_write_only() {
     let schemas = &doc["components"]["schemas"];
     let login = &doc["paths"]["/api/v1/auth/login"]["post"];
     let refresh = &doc["paths"]["/api/v1/auth/refresh"]["post"];
+    let switch = &doc["paths"]["/api/v1/auth/switch-tenant"]["post"];
 
     for operation in [login, refresh] {
         assert_eq!(operation["security"], serde_json::json!([]));
@@ -543,16 +545,13 @@ fn openapi_authentication_contract_is_public_and_write_only() {
     let login_request = &schemas["LoginRequest"];
     assert_eq!(
         object_keys(&login_request["properties"]),
-        vec!["password", "tenant_id", "username"]
+        vec!["password", "username"]
     );
     assert_eq!(
         login_request["required"],
         serde_json::json!(["username", "password"])
     );
-    assert_eq!(
-        login_request["properties"]["tenant_id"]["$ref"],
-        "#/components/schemas/SnowflakeId"
-    );
+    assert!(login_request["properties"].get("tenant_id").is_none());
     assert_eq!(login_request["additionalProperties"], false);
     assert_eq!(login_request["properties"]["password"]["writeOnly"], true);
     assert!(
@@ -581,6 +580,7 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         object_keys(&login_response["properties"]),
         vec![
             "access_token",
+            "auth_context",
             "expires_in",
             "refresh_expires_in",
             "refresh_token",
@@ -600,6 +600,74 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         login_response["properties"]["refresh_expires_in"]["enum"],
         serde_json::json!([1296000])
     );
+    assert_eq!(
+        login_response["properties"]["auth_context"]["$ref"],
+        "#/components/schemas/AuthContext"
+    );
+
+    let auth_context = &schemas["AuthContext"];
+    assert_eq!(
+        object_keys(&auth_context["properties"]),
+        vec![
+            "current_tenant_id",
+            "display_name",
+            "is_platform_admin",
+            "tenants",
+            "user_id",
+            "username",
+        ]
+    );
+    assert_eq!(auth_context["additionalProperties"], false);
+    assert_eq!(
+        auth_context["required"],
+        serde_json::json!([
+            "user_id",
+            "username",
+            "display_name",
+            "is_platform_admin",
+            "current_tenant_id",
+            "tenants"
+        ])
+    );
+    assert_eq!(
+        auth_context["properties"]["tenants"]["items"]["$ref"],
+        "#/components/schemas/AuthTenant"
+    );
+    let auth_tenant = &schemas["AuthTenant"];
+    assert_eq!(
+        object_keys(&auth_tenant["properties"]),
+        vec!["code", "id", "name"]
+    );
+    assert_eq!(auth_tenant["additionalProperties"], false);
+
+    assert_eq!(switch["x-route-policy"], "Authenticated");
+    assert!(switch.get("x-permission").is_none());
+    assert_eq!(switch["security"], serde_json::json!([{"BearerAuth": []}]));
+    assert_eq!(
+        switch["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SwitchTenantRequest"
+    );
+    for status in ["200", "400", "401", "403", "429", "500", "503"] {
+        assert!(
+            switch["responses"].get(status).is_some(),
+            "missing {status} switch response"
+        );
+    }
+    assert_eq!(
+        switch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SwitchTenantSuccess"
+    );
+    let switch_request = &schemas["SwitchTenantRequest"];
+    assert_eq!(
+        object_keys(&switch_request["properties"]),
+        vec!["tenant_id"]
+    );
+    assert_eq!(switch_request["required"], serde_json::json!(["tenant_id"]));
+    assert_eq!(switch_request["additionalProperties"], false);
+    assert_eq!(
+        schemas["SwitchTenantSuccess"]["properties"]["data"]["$ref"],
+        "#/components/schemas/LoginResponse"
+    );
 
     let refresh_response = &schemas["RefreshResponse"];
     assert_eq!(
@@ -607,7 +675,7 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         vec!["access_token", "expires_in", "token_type"]
     );
     assert_eq!(refresh_response["additionalProperties"], false);
-    for schema in ["LoginSuccess", "RefreshSuccess"] {
+    for schema in ["LoginSuccess", "RefreshSuccess", "SwitchTenantSuccess"] {
         assert_eq!(
             object_keys(&schemas[schema]["properties"]),
             vec!["code", "data", "message", "request_id"]
@@ -1106,8 +1174,9 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
     }
     for phrase in [
         "租户作用域只来自 Access Token 声明",
-        "登录时显式提供 tenant_id 才签发带作用域的令牌",
-        "未提供即签发无作用域令牌",
+        "统一登录仅接受 username 与密码并签发无租户作用域令牌",
+        "auth_context 列出全部 active 租户与 is_platform_admin",
+        "/api/v1/auth/switch-tenant",
         "Platform 策略不依赖令牌的租户作用域",
         "缺少租户作用域且路由为 Tenant 策略时 401 AUTH.AUTHENTICATION_REQUIRED",
         "任一前置门禁失败均不构造 TenantContext",
@@ -1120,20 +1189,19 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         assert!(info.contains(phrase), "info.description missing: {phrase}");
     }
 
-    let login =
-        doc["components"]["schemas"]["LoginRequest"]["properties"]["tenant_id"]["description"]
-            .as_str()
-            .unwrap();
+    let switch = doc["components"]["schemas"]["SwitchTenantRequest"]["properties"]["tenant_id"]
+        ["description"]
+        .as_str()
+        .unwrap();
     for phrase in [
-        "可选登录租户",
+        "目标租户 ID",
+        "active 租户",
         "唯一 active 成员关系",
-        "400 COMMON.BAD_REQUEST",
-        "401 AUTH.INVALID_CREDENTIALS",
-        "不提供时签发不含租户作用域的令牌",
+        "403 TENANT.ACCESS_DENIED",
     ] {
         assert!(
-            login.contains(phrase),
-            "LoginRequest tenant_id missing: {phrase}"
+            switch.contains(phrase),
+            "SwitchTenantRequest tenant_id missing: {phrase}"
         );
     }
 
@@ -1179,7 +1247,7 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
         .unwrap();
     for phrase in [
         "请求 JSON、路径或字段不符合可写 schema/格式",
-        "登录请求的 tenant_id 格式非法同样返回 400 COMMON.BAD_REQUEST",
+        "登录请求出现 tenant_id 等未知字段或切换租户请求的 tenant_id 格式非法均返回 400 COMMON.BAD_REQUEST",
     ] {
         assert!(
             bad_request.contains(phrase),

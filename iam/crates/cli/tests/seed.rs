@@ -371,8 +371,7 @@ async fn seed_to_login_platform_access_uses_initial_tenant_membership(pool: PgPo
     );
     let scoped_login = json!({
         "username":"platform.admin",
-        "password":INITIAL_SECRET,
-        "tenant_id":tenant
+        "password":INITIAL_SECRET
     });
     let (status, body) = call(
         &router,
@@ -380,6 +379,17 @@ async fn seed_to_login_platform_access_uses_initial_tenant_membership(pool: PgPo
         "/api/v1/auth/login",
         Some(scoped_login),
         None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let unscoped_token = body["data"]["access_token"].as_str().unwrap();
+    let (status, body) = call(
+        &router,
+        Method::POST,
+        "/api/v1/auth/switch-tenant",
+        Some(json!({"tenant_id": tenant})),
+        Some(unscoped_token),
         None,
     )
     .await;

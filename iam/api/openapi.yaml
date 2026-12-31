@@ -3,7 +3,7 @@
   "info": {
     "title": "IAM API Server — Authentication, Users, Credentials, Tenants and Members",
     "version": "0.1.0",
-    "description": "提供健康端点、账号密码登录与 JWT 刷新、Bearer Access Token 验证，以及受 Platform 与 Tenant 策略保护的用户、凭据、租户、成员、资源目录、权限目录和角色管理端点。用户、凭据、租户与成员关系使用共享 Schema；成员关系不使用外键，以显式状态保留移除历史并复用成员 ID 恢复。受保护请求严格按以下顺序执行：验证固定 HS256 Access Token → 提取令牌中的 user_id 与可选 tenant_id → 从数据库确认全局 User 为 active → 仅 Tenant 策略要求令牌携带租户作用域并校验目标 Tenant 为 active 且存在唯一 active 成员 → 构造可信 TenantContext → 主体限流 → 授权钩子（casbin-rs RBAC with Domains allow-only 与归属约束）→ Handler 与带 tenant_id 的业务 SQL。租户作用域只来自 Access Token 声明：登录时显式提供 tenant_id 才签发带作用域的令牌，未提供即签发无作用域令牌；Platform 策略不依赖令牌的租户作用域。错误优先级：Token 无效 401 AUTH.AUTHENTICATION_REQUIRED；有效 Token 但缺少租户作用域且路由为 Tenant 策略时 401 AUTH.AUTHENTICATION_REQUIRED；有效 Token 但全局 User 不存在或 disabled 时，Tenant 策略 403 TENANT.ACCESS_DENIED，其他策略 403 AUTH.PERMISSION_DENIED；租户缺失/disabled 或成员 disabled/removed 403 TENANT.ACCESS_DENIED；授权拒绝 403 AUTH.PERMISSION_DENIED。任一前置门禁失败均不构造 TenantContext；授权通过前不执行 Handler 或租户业务 SQL；生产授权按 active 角色显式权限并集由 casbin-rs 求值，缺少显式 allow、未注册/停用权限或跨域权限均拒绝，平台资格与平台权限不自动产生租户域授权，登录 Token 不自动获得权限。 平台管理只治理平台域资源（全局用户与凭据、租户生命周期、平台角色与平台用户角色分配、资源/权限目录），不提供跨租户的租户成员或租户角色管理端点，也不存在 /api/v1/tenants/{tenant_id}/members... 或 /api/v1/platform/tenants/{tenant_id}/... 路由；租户内部成员、角色与授权完全由本租户 active 成员在 tenant:<tenant_id> 域内自治，平台管理员也须通过 active 成员门禁并持有租户域角色授权。新租户首个 active 成员与 tenant_admin 由本地可信 seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id> 初始化（成对参数、目标租户与用户须为 active、system 审计、幂等且不恢复 disabled/removed 成员），不构成平台权限例外。所有端点统一使用 UUID v7 请求 ID 与成功/错误响应信封，破坏性变更升级 API 版本。Authorization 使用 Bearer Access Token；JSON 请求使用 application/json，成功使用 application/json，错误使用 application/json；Accept、Accept-Language、X-Request-ID 与 traceparent 仅用于内容协商或脱敏追踪，X-Request-ID 不被回信。X-Tenant-ID 已被移除并被忽略，客户端不得再以请求头选择租户作用域。"
+    "description": "提供健康端点、统一账号密码登录、认证上下文与租户切换、JWT 刷新、Bearer Access Token 验证，以及受 Platform 与 Tenant 策略保护的用户、凭据、租户、成员、资源目录、权限目录和角色管理端点。用户、凭据、租户与成员关系使用共享 Schema；成员关系不使用外键，以显式状态保留移除历史并复用成员 ID 恢复。受保护请求严格按以下顺序执行：验证固定 HS256 Access Token → 提取令牌中的 user_id 与可选 tenant_id → 从数据库确认全局 User 为 active → 仅 Tenant 策略要求令牌携带租户作用域并校验目标 Tenant 为 active 且存在唯一 active 成员 → 构造可信 TenantContext → 主体限流 → 授权钩子（casbin-rs RBAC with Domains allow-only 与归属约束）→ Handler 与带 tenant_id 的业务 SQL。租户作用域只来自 Access Token 声明：统一登录仅接受 username 与密码并签发无租户作用域令牌，未提供租户作用域；同时返回的 auth_context 列出全部 active 租户与 is_platform_admin，客户端调用 /api/v1/auth/switch-tenant 选择目标租户后由服务端校验 active 成员关系并换发带该租户作用域的新 Token 对；Platform 策略不依赖令牌的租户作用域。错误优先级：Token 无效 401 AUTH.AUTHENTICATION_REQUIRED；有效 Token 但缺少租户作用域且路由为 Tenant 策略时 401 AUTH.AUTHENTICATION_REQUIRED；有效 Token 但全局 User 不存在或 disabled 时，Tenant 策略 403 TENANT.ACCESS_DENIED，其他策略 403 AUTH.PERMISSION_DENIED；租户缺失/disabled 或成员 disabled/removed 403 TENANT.ACCESS_DENIED；授权拒绝 403 AUTH.PERMISSION_DENIED。任一前置门禁失败均不构造 TenantContext；授权通过前不执行 Handler 或租户业务 SQL；生产授权按 active 角色显式权限并集由 casbin-rs 求值，缺少显式 allow、未注册/停用权限或跨域权限均拒绝，平台资格与平台权限不自动产生租户域授权，登录 Token 不自动获得权限。 平台管理只治理平台域资源（全局用户与凭据、租户生命周期、平台角色与平台用户角色分配、资源/权限目录），不提供跨租户的租户成员或租户角色管理端点，也不存在 /api/v1/tenants/{tenant_id}/members... 或 /api/v1/platform/tenants/{tenant_id}/... 路由；租户内部成员、角色与授权完全由本租户 active 成员在 tenant:<tenant_id> 域内自治，平台管理员也须通过 active 成员门禁并持有租户域角色授权。新租户首个 active 成员与 tenant_admin 由本地可信 seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id> 初始化（成对参数、目标租户与用户须为 active、system 审计、幂等且不恢复 disabled/removed 成员），不构成平台权限例外。所有端点统一使用 UUID v7 请求 ID 与成功/错误响应信封，破坏性变更升级 API 版本。Authorization 使用 Bearer Access Token；JSON 请求使用 application/json，成功使用 application/json，错误使用 application/json；Accept、Accept-Language、X-Request-ID 与 traceparent 仅用于内容协商或脱敏追踪，X-Request-ID 不被回信。X-Tenant-ID 已被移除并被忽略，客户端不得再以请求头选择租户作用域。"
   },
   "paths": {
     "/health/live": {
@@ -98,7 +98,7 @@
         "summary": "账号密码登录并签发 JWT",
         "security": [],
         "x-route-policy": "Public",
-        "description": "按既有用户规则规范化 username 并验证 active 用户的独立密码凭据。字段缺失、未知或 JSON 格式错误返回 400；未知账号、停用账号、缺失凭据、错误密码或邮箱代替 username 统一返回 401 AUTH.INVALID_CREDENTIALS，不返回 422 凭据规则提示。不读取 Cookie 或 query Token。",
+        "description": "统一登录入口：按既有用户规则规范化 username 并验证 active 用户的独立密码凭据，只接受 username 与 password。字段缺失、未知（包括 tenant_id）或 JSON 格式错误返回 400；未知账号、停用账号、缺失凭据、错误密码或邮箱代替 username 统一返回 401 AUTH.INVALID_CREDENTIALS，不返回 422 凭据规则提示。成功签发无租户作用域 Token 并返回 auth_context（全部 active 可切换租户与 is_platform_admin）；租户作用域通过 /api/v1/auth/switch-tenant 选择。不读取 Cookie 或 query Token。",
         "requestBody": {
           "required": true,
           "content": {
@@ -111,7 +111,7 @@
         },
         "responses": {
           "200": {
-            "description": "登录成功，返回 Access Token 与 Refresh Token",
+            "description": "登录成功，返回无租户作用域的 Access Token、Refresh Token 与包含可切换租户和平台管理员标识的 auth_context",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -191,6 +191,69 @@
           },
           "401": {
             "$ref": "#/components/responses/InvalidRefreshToken"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/switch-tenant": {
+      "post": {
+        "operationId": "auth_switch_tenant",
+        "summary": "切换当前认证上下文的租户作用域",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Authenticated",
+        "description": "需要有效 Access Token 且对应全局 User 为 active。只接受 tenant_id，服务端确认目标租户为 active 且该用户在目标租户下存在唯一 active 成员关系后，签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新 auth_context；不修改原 Token。未知、disabled、removed 成员或不存在/disabled 租户统一返回 403 TENANT.ACCESS_DENIED，不泄露原因。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "切换成功，返回目标租户作用域的新 Token 对与最新认证上下文",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchTenantSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2440,10 +2503,6 @@
             "type": "string",
             "writeOnly": true,
             "description": "只写密码。登录不返回 422 长度提示；缺失或错误凭据统一返回 401，响应、日志和审计不回显。"
-          },
-          "tenant_id": {
-            "$ref": "#/components/schemas/SnowflakeId",
-            "description": "可选登录租户。提供时服务端必须确认该租户为 active 且该用户在该租户下存在唯一 active 成员关系，才签发携带该租户作用域的 Access Token 与 Refresh Token；不提供时签发不含租户作用域的令牌，不自动选择任何租户。格式非法返回 400 COMMON.BAD_REQUEST；租户不可用或成员关系不成立统一返回 401 AUTH.INVALID_CREDENTIALS。"
           }
         },
         "additionalProperties": false
@@ -2455,7 +2514,8 @@
           "access_token",
           "expires_in",
           "refresh_token",
-          "refresh_expires_in"
+          "refresh_expires_in",
+          "auth_context"
         ],
         "properties": {
           "token_type": {
@@ -2483,6 +2543,116 @@
             "enum": [
               1296000
             ]
+          },
+          "auth_context": {
+            "$ref": "#/components/schemas/AuthContext"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuthContext": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "is_platform_admin",
+          "current_tenant_id",
+          "tenants"
+        ],
+        "properties": {
+          "user_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "username": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_platform_admin": {
+            "type": "boolean",
+            "description": "当前用户是否存在 active 平台角色分配；与是否拥有租户成员关系无关。"
+          },
+          "current_tenant_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnowflakeId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前 Token 携带的租户作用域；统一登录后为 null，切换租户成功后为目标租户 ID。"
+          },
+          "tenants": {
+            "type": "array",
+            "description": "用户当前可切换的租户：仅包含 active 租户与 active 成员关系，按租户 ID 升序且不重复。",
+            "items": {
+              "$ref": "#/components/schemas/AuthTenant"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuthTenant": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SwitchTenantRequest": {
+        "type": "object",
+        "required": [
+          "tenant_id"
+        ],
+        "properties": {
+          "tenant_id": {
+            "$ref": "#/components/schemas/SnowflakeId",
+            "description": "目标租户 ID。必须是 active 租户且当前用户在该租户下存在唯一 active 成员关系；否则返回 403 TENANT.ACCESS_DENIED。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SwitchTenantSuccess": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LoginResponse"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "code": {
+            "type": "integer",
+            "const": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success"
           }
         },
         "additionalProperties": false
@@ -3712,7 +3882,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "请求 JSON、路径或字段不符合可写 schema/格式；登录请求的 tenant_id 格式非法同样返回 400 COMMON.BAD_REQUEST",
+        "description": "请求 JSON、路径或字段不符合可写 schema/格式；登录请求出现 tenant_id 等未知字段或切换租户请求的 tenant_id 格式非法均返回 400 COMMON.BAD_REQUEST",
         "content": {
           "application/json": {
             "schema": {
