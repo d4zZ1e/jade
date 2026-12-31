@@ -303,7 +303,7 @@ test('桌面侧栏宽度、折叠宽度与折叠菜单名生效并持久化', as
 
   await page.getByRole('button', { name: '收起侧边栏' }).click()
   await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(64, 0)
-  await expect(sidebar.locator('.nav-label')).toHaveCount(1)
+  await expect(sidebar.locator('.nav-label')).toHaveCount(3)
   await expect(sidebar.getByRole('link', { name: '租户管理', exact: true })).toContainText(
     '租户管理',
   )
@@ -315,5 +315,5 @@ test('桌面侧栏宽度、折叠宽度与折叠菜单名生效并持久化', as
 
   await page.reload()
   await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(64, 0)
-  await expect(sidebar.locator('.nav-label')).toHaveCount(1)
+  await expect(sidebar.locator('.nav-label')).toHaveCount(3)
 })

@@ -54,10 +54,85 @@ export const installTenantListMock = async (page: Page) => {
   })
 }
 
+export const installUserListMock = async (page: Page) => {
+  await page.route(/\/api\/v1\/users(?:\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    const data =
+      url.searchParams.get('status') === 'disabled'
+        ? []
+        : [
+            {
+              id: '2001',
+              username: 'jade',
+              email: 'jade@example.com',
+              display_name: 'Jade Admin',
+              status: 'active',
+              created_at: '2026-12-31T00:00:00Z',
+              updated_at: '2026-12-31T00:00:00Z',
+            },
+          ]
+    return route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data,
+        request_id: 'test-request',
+        pagination: {
+          page: Number(url.searchParams.get('page') || 1),
+          page_size: Number(url.searchParams.get('page_size') || 20),
+          total: data.length,
+          total_pages: data.length ? 1 : 0,
+          has_next: false,
+        },
+      },
+    })
+  })
+}
+
+export const installRoleListMock = async (page: Page) => {
+  await page.route(/\/api\/v1\/platform\/roles(?:\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    const data =
+      url.searchParams.get('status') === 'disabled'
+        ? []
+        : [
+            {
+              id: '3001',
+              tenant_id: null,
+              code: 'platform.auditor',
+              name: '平台审计员',
+              description: '只读审计平台配置',
+              status: 'active',
+              is_system: false,
+              created_at: '2026-12-31T00:00:00Z',
+              updated_at: '2026-12-31T00:00:00Z',
+              version: 1,
+            },
+          ]
+    return route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data,
+        request_id: 'test-request',
+        pagination: {
+          page: Number(url.searchParams.get('page') || 1),
+          page_size: Number(url.searchParams.get('page_size') || 20),
+          total: data.length,
+          total_pages: data.length ? 1 : 0,
+          has_next: false,
+        },
+      },
+    })
+  })
+}
+
 export const test = base.extend({
   page: async ({ page }, use) => {
     await installAuthenticatedSession(page)
     await installTenantListMock(page)
+    await installUserListMock(page)
+    await installRoleListMock(page)
     await use(page)
   },
 })

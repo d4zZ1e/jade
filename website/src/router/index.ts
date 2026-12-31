@@ -22,6 +22,16 @@ export const router = createRouter({
       meta: { title: '租户管理', fullWidth: true },
     },
     {
+      path: '/users',
+      component: () => import('@/views/UsersView.vue'),
+      meta: { title: '用户管理', fullWidth: true },
+    },
+    {
+      path: '/roles',
+      component: () => import('@/views/RolesView.vue'),
+      meta: { title: '角色管理', fullWidth: true },
+    },
+    {
       path: '/:pathMatch(.*)*',
       component: () => import('@/views/NotFoundView.vue'),
       meta: { title: '页面不存在' },

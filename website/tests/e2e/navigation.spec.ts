@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures'
 import { navigateTo } from './helpers'
 
-test('根地址和刷新进入唯一租户管理导航', async ({ page }) => {
+test('根地址和刷新进入租户管理并保留用户管理与角色管理导航', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveURL('/tenants')
   await expect(page).toHaveTitle('租户管理 · Jade Scaffold')
@@ -9,11 +9,13 @@ test('根地址和刷新进入唯一租户管理导航', async ({ page }) => {
   if ((page.viewportSize()?.width ?? 1440) < 768)
     await page.getByRole('button', { name: '打开导航' }).click()
   const navigation = page.getByRole('navigation', { name: '主导航' })
-  await expect(navigation.getByRole('link')).toHaveCount(1)
+  await expect(navigation.getByRole('link')).toHaveCount(3)
   await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   )
+  await expect(navigation.getByRole('link', { name: '用户管理', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '角色管理', exact: true })).toBeVisible()
   await page.reload()
   await expect(page).toHaveURL('/tenants')
   await expect(page.getByRole('main', { name: '租户管理', exact: true })).toBeVisible()
@@ -29,7 +31,7 @@ for (const path of ['/examples', '/settings', '/unknown-page']) {
   })
 }
 
-test('各断点的工作台与唯一导航保持可用', async ({ page }) => {
+test('各断点的工作台与导航保持可用', async ({ page }) => {
   for (const [width, height] of [
     [375, 812],
     [768, 900],
@@ -45,7 +47,7 @@ test('各断点的工作台与唯一导航保持可用', async ({ page }) => {
     if (width! < 768) {
       await page.getByRole('button', { name: '打开导航' }).click()
       await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(
-        1,
+        3,
       )
       await page.keyboard.press('Escape')
     }
@@ -82,11 +84,11 @@ test('键盘跳转主内容和导航后焦点恢复', async ({ page }) => {
   await expect(page.getByRole('main')).toBeFocused()
 })
 
-test('侧栏折叠后唯一租户链接保留名称并记住状态', async ({ page }, testInfo) => {
+test('侧栏折叠后导航链接保留名称并记住状态', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '侧栏折叠仅用于桌面与平板')
   await page.goto('/tenants')
   const sidebar = page.locator('.sidebar')
-  await expect(sidebar.getByRole('link')).toHaveCount(1)
+  await expect(sidebar.getByRole('link')).toHaveCount(3)
   await page.getByRole('button', { name: '收起侧边栏' }).click()
   const tenant = sidebar.getByRole('link', { name: '租户管理', exact: true })
   await expect(sidebar.locator('.nav-label')).toHaveCount(0)
@@ -95,7 +97,7 @@ test('侧栏折叠后唯一租户链接保留名称并记住状态', async ({ pa
   await page.reload()
   await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible()
   await page.getByRole('button', { name: '展开侧边栏' }).click()
-  await expect(sidebar.locator('.nav-label')).toHaveCount(1)
+  await expect(sidebar.locator('.nav-label')).toHaveCount(3)
 })
 
 test('长租户列表使用工作台独立滚动，顶栏保持固定', async ({ page }) => {

@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的租户管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 登录、租户管理及全局外观配置。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 登录、租户管理、用户管理、角色管理及全局外观配置。
 
 ## 环境与首次运行
 
@@ -57,7 +57,7 @@ VITE_API_BASE_URL=
 ## 代码组织与约定
 
 - `src/config/`：类型化环境读取与默认值。
-- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新与租户接口。
+- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新、租户、用户与平台角色接口。
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
 - `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
@@ -82,7 +82,7 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 页面范围
 
-工作台仅保留 `/tenants` 租户管理，主导航只有一个入口。根地址 `/` 与默认登录落点进入租户管理；有效的原页面查询与锚点仍会保留。
+工作台提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理，主导航包含三个业务入口。根地址 `/` 与默认登录落点进入租户管理；有效的原页面查询与锚点仍会保留。
 
 `/login` 是独立登录页，未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并提供“返回租户管理”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
@@ -108,7 +108,7 @@ HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）�
 
 ## 紧凑的信息管理界面
 
-当前工作台布局已收敛到 [UI 设计基线](design-system/jade-scaffold/MASTER.md)：全局框架尺寸、Content 双卡片、字体/控件密度、表格与分页、触屏和响应式规则统一在基线维护。租户页仅状态筛选、默认创建时间倒序等业务差异见 [租户页覆盖](design-system/jade-scaffold/pages/tenants.md)，登录页尺寸以 [登录页覆盖](design-system/jade-scaffold/pages/login.md) 为准。
+当前工作台布局已收敛到 [UI 设计基线](design-system/jade-scaffold/MASTER.md)：全局框架尺寸、Content 双卡片、字体/控件密度、表格与分页、触屏和响应式规则统一在基线维护。租户页、用户页与角色页均仅保留状态筛选、默认创建时间倒序，业务差异分别见 [租户页覆盖](design-system/jade-scaffold/pages/tenants.md)、[用户页覆盖](design-system/jade-scaffold/pages/users.md) 与 [角色页覆盖](design-system/jade-scaffold/pages/roles.md)，登录页尺寸以 [登录页覆盖](design-system/jade-scaffold/pages/login.md) 为准。
 
 新增信息管理页面沿用基线的铺满模式，不恢复独立 Content 大标题或宽松展示布局；使用路由 `meta.fullWidth: true`，配合外壳和共享密度 token。实际检查与限制见 [紧凑布局记录](docs/compact-workspace-verification.md)。
 
@@ -173,7 +173,7 @@ pnpm preview --port 4173
 
 ## 静态部署与子路径
 
-使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/tenants` 会返回服务器 404。以 Nginx 根路径部署为例：
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
 
 ```nginx
 server {
@@ -218,7 +218,7 @@ location /api/ {
 }
 ```
 
-Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
+Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`、`/jade/users` 或 `/jade/roles`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
 
 ## 验收记录
 
@@ -233,3 +233,23 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 这些接口由后端的平台权限控制：读取、创建、更新分别需要 `platform:tenant:read`、`platform:tenant:create`、`platform:tenant:update`。权限不足会显示中文提示；界面不通过账号名称推断权限。校验、编码冲突与请求失败保留上下文供重试，提交期间防止重复操作；页面离开取消请求。
 
 实现与验收记录见 [租户管理验证](docs/tenant-management-verification.md)，页面设计见 [tenants.md](design-system/jade-scaffold/pages/tenants.md)。浏览器自动测试采用隔离接口数据，不创建真实租户。
+
+## 用户管理
+
+从导航进入“用户管理”或访问 `/users`。页面沿用租户管理的铺满双卡片布局、登录守卫、令牌刷新和分页交互，提供全局用户列表、状态筛选、创建、资料编辑、启用与停用确认。
+
+列表调用 `GET /api/v1/users`；编辑前通过 `GET /api/v1/users/{user_id}` 取得最新详情；创建调用 `POST /api/v1/users`，提交规范化后的用户名、邮箱与可选显示名称；资料编辑与启停调用 `PATCH /api/v1/users/{user_id}`，只提交邮箱、显示名称或状态。用户名为全局唯一登录标识，创建后不可修改；显示名称留空时编辑提交 `null` 清除。新用户默认启用，停用不删除用户及其凭据；用户 ID 始终为字符串。
+
+这些接口由后端的平台权限控制：读取、创建、更新分别需要 `platform:user:read`、`platform:user:create`、`platform:user:update`。用户名冲突与邮箱冲突分别关联到对应字段，其他失败保留输入并可重试；提交期间防止重复操作，页面离开取消未完成请求。
+
+页面设计见 [users.md](design-system/jade-scaffold/pages/users.md)，实现与验证记录见 [用户管理验证](docs/user-management-verification.md)。浏览器自动测试采用隔离接口数据，不创建或修改真实用户。
+
+## 角色管理
+
+从导航进入“角色管理”或访问 `/roles`。页面沿用租户管理与用户管理的铺满双卡片布局、登录守卫、令牌刷新和分页交互，提供平台角色列表、状态筛选、创建、名称与描述编辑、启用与停用确认及删除。
+
+列表调用 `GET /api/v1/platform/roles`；编辑前通过 `GET /api/v1/platform/roles/{role_id}` 取得最新详情；创建调用 `POST /api/v1/platform/roles`，提交规范化后的角色编码、名称与可选描述；资料编辑与启停调用 `PATCH /api/v1/platform/roles/{role_id}`，删除调用 `DELETE /api/v1/platform/roles/{role_id}?version=`，所有更新与删除都携带读取到的 `version`。角色编码创建后不可修改，描述留空时编辑提交 `null` 清除。新角色默认启用；系统角色（`is_system = true`）由可信初始化维护，操作列只显示受保护说明，不提供编辑、启停或删除入口。版本冲突（412）会刷新列表并把启停与删除弹窗同步为最新状态与版本后重试；仍被分配的角色删除返回 `ROLE.IN_USE`，需先解除分配。
+
+这些接口由后端的平台权限控制：读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`。本页只管理平台域角色，不包含租户作用域角色、角色权限授予或主体角色分配。角色编码冲突关联到编码字段，其他失败保留输入并可重试；提交期间防止重复操作，页面离开取消未完成请求。
+
+页面设计见 [roles.md](design-system/jade-scaffold/pages/roles.md)，实现与验证记录见 [角色管理验证](docs/role-management-verification.md)。浏览器自动测试采用隔离接口数据，不创建或修改真实角色。
