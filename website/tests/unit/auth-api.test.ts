@@ -1,16 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import axios, { AxiosError, AxiosHeaders, CanceledError } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
-import { refreshAccessToken, submitLogin } from '@/api/auth'
+import { isAuthContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
 import { httpClient } from '@/api/client'
 import { isTenantId } from '@/types/login'
 
+const authContext = {
+  user_id: '9007199254740993',
+  username: 'jade',
+  display_name: null,
+  is_platform_admin: false,
+  current_tenant_id: null,
+  tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
+}
 const tokens = {
   token_type: 'Bearer',
   access_token: 'test-access',
   expires_in: 86400,
   refresh_token: 'test-refresh',
   refresh_expires_in: 1296000,
+  auth_context: authContext,
 }
 const originalAdapter = httpClient.defaults.adapter
 const mockAdapter = (implementation: AxiosAdapter) => {
@@ -39,7 +48,6 @@ const success = (data: unknown = tokens) => ({
   request_id: 'test-request',
 })
 const credentials = {
-  tenant: ' 9223372036854775807 ',
   username: ' Alice ',
   password: '  test value  ',
 }
@@ -48,7 +56,7 @@ afterEach(() => {
 })
 
 describe('IAM 登录接口与 Axios 拦截器', () => {
-  it('请求拦截器统一 JSON、语言、超时和凭据配置，保留租户与密码精度', async () => {
+  it('统一登录只提交用户名和密码，并统一 JSON、语言与超时配置', async () => {
     const adapter = respond(success())
     const controller = new AbortController()
     await expect(submitLogin(credentials, controller.signal)).resolves.toEqual(tokens)
@@ -66,8 +74,8 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     expect(JSON.parse(config.data)).toEqual({
       username: 'Alice',
       password: '  test value  ',
-      tenant_id: '9223372036854775807',
     })
+    expect(JSON.parse(config.data)).not.toHaveProperty('tenant_id')
     expect(config.headers.has('Authorization')).toBe(false)
     expect(config.headers.has('X-Tenant-ID')).toBe(false)
   })
@@ -80,14 +88,37 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     expect(response.data).not.toHaveProperty('request_id')
   })
 
-  it('留空租户时完全省略 tenant_id', async () => {
+  it('切换租户提交 tenant_id 并解析新 Token 与认证上下文', async () => {
+    const switched = {
+      ...tokens,
+      access_token: 'switched-access',
+      refresh_token: 'switched-refresh',
+      auth_context: {
+        ...authContext,
+        current_tenant_id: '9223372036854775807',
+        tenants: [
+          ...authContext.tenants,
+          { id: '9223372036854775807', code: 'team', name: '团队租户' },
+        ],
+      },
+    }
+    const adapter = respond(success(switched))
+    await expect(switchTenant('9223372036854775807')).resolves.toEqual(switched)
+    expect(adapter.mock.calls[0]![0].url).toBe('/api/v1/auth/switch-tenant')
+    expect(adapter.mock.calls[0]![0].method).toBe('post')
+    expect(JSON.parse(adapter.mock.calls[0]![0].data)).toEqual({
+      tenant_id: '9223372036854775807',
+    })
+  })
+
+  it('切换租户拒绝非法 ID 且不发送请求', async () => {
     const adapter = respond(success())
-    await submitLogin({ ...credentials, tenant: '  ' }, new AbortController().signal)
-    expect(JSON.parse(adapter.mock.calls[0]![0].data)).not.toHaveProperty('tenant_id')
+    await expect(switchTenant('not-an-id')).rejects.toThrow('请选择有效的租户')
+    expect(adapter).not.toHaveBeenCalled()
   })
 
   it.each([
-    [401, 'AUTH.INVALID_CREDENTIALS', '用户名、密码或租户信息不正确'],
+    [401, 'AUTH.INVALID_CREDENTIALS', '用户名或密码不正确'],
     [429, 'COMMON.RATE_LIMITED', '登录尝试过于频繁'],
     [503, 'COMMON.UNAVAILABLE', '认证服务暂不可用'],
     [500, 'COMMON.INTERNAL', '认证服务暂不可用'],
@@ -128,6 +159,8 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     { code: 200, message: 'success' },
     success({ ...tokens, expires_in: -1 }),
     success({ ...tokens, refresh_token: '' }),
+    success({ ...tokens, auth_context: null }),
+    success({ ...tokens, auth_context: { ...authContext, tenants: 'bad' } }),
   ])('拒绝不完整成功响应 %j', async (payload) => {
     respond(payload)
     await expect(submitLogin(credentials, new AbortController().signal)).rejects.toThrow(
@@ -203,6 +236,36 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     await expect(refreshAccessToken('test-refresh')).resolves.toEqual(access)
     expect(adapter.mock.calls[0]![0].url).toBe('/api/v1/auth/refresh')
     expect(JSON.parse(adapter.mock.calls[0]![0].data)).toEqual({ refresh_token: 'test-refresh' })
+  })
+})
+
+describe('认证上下文校验', () => {
+  it('接受包含平台管理员标识与可切换租户的上下文', () => {
+    expect(isAuthContext({ ...authContext, is_platform_admin: true })).toBe(true)
+    expect(
+      isAuthContext({
+        ...authContext,
+        current_tenant_id: '1001',
+      }),
+    ).toBe(true)
+  })
+
+  it.each([
+    null,
+    {},
+    { ...authContext, user_id: '0' },
+    { ...authContext, is_platform_admin: 'yes' },
+    { ...authContext, current_tenant_id: '9999' },
+    { ...authContext, tenants: [{ id: '1001', code: '', name: '默认租户' }] },
+    {
+      ...authContext,
+      tenants: [
+        { id: '1001', code: 'default', name: '默认租户' },
+        { id: '1001', code: 'duplicate', name: '重复租户' },
+      ],
+    },
+  ])('拒绝非法认证上下文 %j', (value) => {
+    expect(isAuthContext(value)).toBe(false)
   })
 })
 

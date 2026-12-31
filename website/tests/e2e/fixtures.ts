@@ -9,7 +9,14 @@ export const installAuthenticatedSession = async (page: Page) => {
     sessionStorage.setItem(
       'jade-scaffold:auth:v1',
       JSON.stringify({
-        username: 'Jade',
+        authContext: {
+          user_id: '9007199254740993',
+          username: 'Jade',
+          display_name: 'Jade Admin',
+          is_platform_admin: false,
+          current_tenant_id: '1001',
+          tenants: [{ id: '1001', code: 'test-tenant', name: '测试租户' }],
+        },
         accessToken: 'e2e-access',
         refreshToken: 'e2e-refresh',
         accessExpiresAt: Date.now() + 86400000,

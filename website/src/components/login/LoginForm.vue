@@ -4,22 +4,20 @@ import { NButton, NForm, NFormItem, NInput } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
-import { isTenantId } from '@/types/login'
 import type { LoginCredentials, LoginField } from '@/types/login'
 
 const emit = defineEmits<{ authenticated: [] }>()
 const auth = useAuthStore()
 const form = ref<FormInst>()
-const fields = ['tenant', 'username', 'password'] as const
-const labels: Record<LoginField, string> = { tenant: '租户', username: '用户名', password: '密码' }
-const icons: Record<LoginField, string> = { tenant: 'tenant', username: 'user', password: 'lock' }
+const fields = ['username', 'password'] as const
+const labels: Record<LoginField, string> = { username: '用户名', password: '密码' }
+const icons: Record<LoginField, string> = { username: 'user', password: 'lock' }
 const placeholders: Record<LoginField, string> = {
-  tenant: '可选，请输入数字租户 ID',
   username: '请输入用户名',
   password: '请输入密码',
 }
-const model = reactive<LoginCredentials>({ tenant: '', username: '', password: '' })
-const errors = reactive<Record<LoginField, string>>({ tenant: '', username: '', password: '' })
+const model = reactive<LoginCredentials>({ username: '', password: '' })
+const errors = reactive<Record<LoginField, string>>({ username: '', password: '' })
 const busy = ref(false)
 const showPassword = ref(false)
 const result = ref('')
@@ -32,14 +30,7 @@ let controller: AbortController | undefined
 
 const validateField = (field: LoginField, value: unknown) => {
   const text = typeof value === 'string' ? value : ''
-  const message =
-    field === 'tenant'
-      ? !text.trim() || isTenantId(text.trim())
-        ? ''
-        : '请输入有效的数字租户 ID。'
-      : (field === 'password' ? text : text.trim())
-        ? ''
-        : `请输入${labels[field]}。`
+  const message = (field === 'password' ? text : text.trim()) ? '' : `请输入${labels[field]}。`
   errors[field] = message
   if (!busy.value) blurAnnouncement.value = message ? `${labels[field]}：${message}` : ''
   return message ? new Error(message) : true
@@ -48,7 +39,7 @@ const rules: FormRules = Object.fromEntries(
   fields.map((field) => [
     field,
     {
-      required: field !== 'tenant',
+      required: true,
       trigger: 'blur',
       validator: (_rule: unknown, value: unknown) => validateField(field, value),
     },
@@ -77,7 +68,7 @@ const handleSubmit = async () => {
     }
     if (disposed || current.signal.aborted) return
     const authenticated = await auth.login(
-      { tenant: model.tenant.trim(), username: model.username.trim(), password: model.password },
+      { username: model.username.trim(), password: model.password },
       current.signal,
     )
     if (authenticated && !disposed && !current.signal.aborted) {
@@ -112,7 +103,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="login-form-container">
-    <p class="required-note">用户名和密码为必填，租户可留空。</p>
+    <p class="required-note">请输入用户名和密码，登录后可选择要进入的租户。</p>
     <NForm
       ref="form"
       :model="model"
@@ -120,7 +111,7 @@ onBeforeUnmount(() => {
       :show-require-mark="false"
       :disabled="busy"
       :aria-busy="busy"
-      aria-label="租户账号登录"
+      aria-label="统一账号登录"
       novalidate
       @submit.prevent="handleSubmit"
     >
@@ -143,13 +134,8 @@ onBeforeUnmount(() => {
             size="large"
             :input-props="{
               id: `login-${field}`,
-              required: field !== 'tenant',
-              autocomplete:
-                field === 'password'
-                  ? 'current-password'
-                  : field === 'tenant'
-                    ? 'organization'
-                    : 'username',
+              required: true,
+              autocomplete: field === 'password' ? 'current-password' : 'username',
               autocapitalize: 'none',
               spellcheck: false,
               'aria-invalid': Boolean(errors[field]),
@@ -195,7 +181,7 @@ onBeforeUnmount(() => {
       {{ statusMessage }}
     </p>
     <p class="sr-only" aria-live="polite">{{ blurAnnouncement }}</p>
-    <p class="session-note">留空租户可使用平台账号登录；访问租户工作空间时请填写租户 ID。</p>
+    <p class="session-note">登录成功后将展示当前账号可访问的全部租户，可在工作台内随时切换。</p>
   </div>
 </template>
 

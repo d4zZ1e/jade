@@ -7,7 +7,20 @@ test.beforeEach(async ({ page }) => {
 
 const key = 'jade-scaffold:auth:v1'
 const access = { token_type: 'Bearer', access_token: 'new-access', expires_in: 86400 }
-const loginData = { ...access, refresh_token: 'test-refresh', refresh_expires_in: 1296000 }
+const authContext = {
+  user_id: '9007199254740993',
+  username: 'jade',
+  display_name: null,
+  is_platform_admin: false,
+  current_tenant_id: null,
+  tenants: [{ id: '1001', code: 'test-tenant', name: '测试租户' }],
+}
+const loginData = {
+  ...access,
+  refresh_token: 'test-refresh',
+  refresh_expires_in: 1296000,
+  auth_context: authContext,
+}
 const envelope = (data: unknown) => ({
   code: 200,
   message: 'success',
@@ -52,18 +65,18 @@ test('已登录访问登录页跳首页，不使用登录页的返回参数', as
 })
 
 test('导航前自动刷新 Access Token，不闪现登录页', async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((context) => {
     sessionStorage.setItem(
       'jade-scaffold:auth:v1',
       JSON.stringify({
-        username: 'jade',
+        authContext: context,
         accessToken: 'expired-access',
         refreshToken: 'test-refresh',
         accessExpiresAt: Date.now() - 1000,
         refreshExpiresAt: Date.now() + 86400000,
       }),
     )
-  })
+  }, authContext)
   let refreshes = 0
   await page.route('**/api/v1/auth/refresh', (route) => {
     refreshes += 1
@@ -81,18 +94,18 @@ test('导航前自动刷新 Access Token，不闪现登录页', async ({ page })
 })
 
 test('导航刷新失败时清除会话，登录页保留原页面', async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((context) => {
     sessionStorage.setItem(
       'jade-scaffold:auth:v1',
       JSON.stringify({
-        username: 'jade',
+        authContext: context,
         accessToken: 'expired-access',
         refreshToken: 'test-refresh',
         accessExpiresAt: Date.now() - 1000,
         refreshExpiresAt: Date.now() + 86400000,
       }),
     )
-  })
+  }, authContext)
   await page.route('**/api/v1/auth/refresh', (route) =>
     route.fulfill({
       status: 503,

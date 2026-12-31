@@ -17,9 +17,10 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const errorMessages: Record<string, string> = {
-  'AUTH.INVALID_CREDENTIALS': '用户名、密码或租户信息不正确，请检查后重试。',
+  'AUTH.INVALID_CREDENTIALS': '用户名或密码不正确，请检查后重试。',
   'AUTH.INVALID_REFRESH_TOKEN': '登录已过期，请重新登录。',
   'AUTH.AUTHENTICATION_REQUIRED': '请先登录后再继续。',
+  'TENANT.ACCESS_DENIED': '当前账号无法访问该租户，请确认租户状态与成员权限。',
   'COMMON.BAD_REQUEST': '登录信息格式不正确，请检查后重试。',
   'COMMON.RATE_LIMITED': '登录尝试过于频繁，请稍后重试。',
   'COMMON.UNAVAILABLE': '认证服务暂不可用，请稍后重试。',

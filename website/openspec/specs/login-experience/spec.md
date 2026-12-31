@@ -2,7 +2,7 @@
 
 ## Purpose
 
-为用户提供清晰、专注且可操作的登录入口，以蓝白双栏卡片展示产品简介和租户账号表单，并在提交过程中同步反馈忙碌状态、锁定输入、防止重复处理，同时接入真实 IAM 登录与标签页会话管理。
+为用户提供清晰、专注且可操作的统一登录入口，以蓝白双栏卡片展示产品简介和账号表单，并在提交过程中同步反馈忙碌状态、锁定输入、防止重复处理；登录后依据 IAM 认证上下文展示平台管理员标识与可切换租户，同时维护标签页会话与租户切换状态。
 
 ## Requirements
 
@@ -61,9 +61,9 @@
 - **WHEN** 用户聚焦输入框
 - **THEN** 水波纹不播放扩散动画，2px 焦点边框与按钮焦点外圈保持可见
 
-### Requirement: Minimal tenant account form
+### Requirement: Unified account form
 
-表单 SHALL 只提供租户、用户名、密码三个输入字段与一个登录按钮，均有可见中文标签和必填／可选提示。用户名去除首尾空白后 MUST 非空；密码 MUST 非空并按输入原样保留。租户 SHALL 可留空，填写时 MUST 是正 i64 范围内的十进制字符串 ID。应用 MUST 默认遮挡密码，支持粘贴与密码管理器，不能因前端展示而写入持久化存储或日志。密码输入框右侧 MUST 提供显隐切换按钮，支持指针与键盘操作并随当前状态提供中文可访问名称；切换 MUST 保留已输入值且不得触发表单提交，登录处理中 MUST 与输入框同步禁用。校验信息 MUST 仅显示在对应输入框下方，不得在表单顶部或结果区重复显示。输入框 MUST 保持 48px 高度与 16px 字号，输入文字、占位提示与左侧图标 MUST 垂直居中对齐于同一中线。
+表单 SHALL 只提供用户名、密码两个输入字段与一个登录按钮，均有可见中文标签和必填提示。用户名去除首尾空白后 MUST 非空；密码 MUST 非空并按输入原样保留。应用 MUST 默认遮挡密码，支持粘贴与密码管理器，不能因前端展示而写入持久化存储或日志。密码输入框右侧 MUST 提供显隐切换按钮，支持指针与键盘操作并随当前状态提供中文可访问名称；切换 MUST 保留已输入值且不得触发表单提交，登录处理中 MUST 与输入框同步禁用。校验信息 MUST 仅显示在对应输入框下方，不得在表单顶部或结果区重复显示。输入框 MUST 保持 48px 高度与 16px 字号，输入文字、占位提示与左侧图标 MUST 垂直居中对齐于同一中线。
 
 #### Scenario: Required fields are missing
 
@@ -84,7 +84,7 @@
 
 - **GIVEN** 用户输入非空密码且包含首尾空格
 - **WHEN** 用户提交合法表单
-- **THEN** 租户与用户名按去除首尾空白后的值处理，密码按原始内容处理，不自动去除空格
+- **THEN** 用户名按去除首尾空白后的值处理，密码按原始内容处理，不自动去除空格
 
 #### Scenario: Toggle password visibility
 
@@ -104,30 +104,20 @@
 - **WHEN** 用户尝试操作密码显隐切换按钮
 - **THEN** 切换按钮与密码输入框同步禁用，处理完成或失败后恢复可用
 
-#### Scenario: Unscoped login
+#### Scenario: Unified login
 
-- **WHEN** 用户填写用户名和密码并留空租户
-- **THEN** 登录请求只含 username 和密码，不包含 tenant_id，不自动选择租户
-
-#### Scenario: Scoped login
-
-- **WHEN** 用户填写合法租户 ID 后提交
-- **THEN** 请求以字符串 tenant_id 提交租户 ID，不丢失精度；密码不去除首尾空白
-
-#### Scenario: Invalid tenant ID
-
-- **WHEN** 用户输入租户名称、零、负数、前导零或超出 i64 范围的 ID
-- **THEN** 不发送请求，在租户字段下显示中文错误并聚焦该字段
+- **WHEN** 用户填写用户名和密码后提交
+- **THEN** 登录请求只含 username 和密码，不包含 tenant_id，不自动选择租户；密码不去除首尾空白
 
 ### Requirement: Atomic busy state and duplicate submission prevention
 
-用户点击登录或按 Enter 提交时，表单 MUST 立即显示按钮 loading 和“登录中”反馈，同时禁用租户、用户名、密码和登录按钮。校验等待与异步处理期间的所有重复提交 MUST 被忽略；仅在本次处理结束后恢复操作，不能出现可再次提交但前次处理尚未结束的状态。
+用户点击登录或按 Enter 提交时，表单 MUST 立即显示按钮 loading 和“登录中”反馈，同时禁用用户名、密码和登录按钮。校验等待与异步处理期间的所有重复提交 MUST 被忽略；仅在本次处理结束后恢复操作，不能出现可再次提交但前次处理尚未结束的状态。
 
 #### Scenario: Submit valid credentials
 
-- **GIVEN** 用户名和密码已填写，租户为空或合法数字 ID
+- **GIVEN** 用户名和密码已填写
 - **WHEN** 用户点击登录
-- **THEN** 按钮显示 loading，三个字段和按钮同时禁用，页面可感知地播报登录中状态，处理完成后统一恢复
+- **THEN** 按钮显示 loading，两个字段和按钮同时禁用，页面可感知地播报登录中状态，处理完成后统一恢复
 
 #### Scenario: Repeated click and Enter
 
@@ -151,12 +141,12 @@
 
 ### Requirement: IAM login completion and recoverable failure
 
-登录 SHALL 调用 IAM 登录 API。仅在成功信封与令牌响应有效时 MUST 创建会话、清除密码并进入工作台。凭据错误、限流、服务故障、网络故障、超时或异常响应 MUST 提供中文重试指引并恢复表单、保留输入。离开登录页 MUST 取消未完成请求，迟到结果 MUST NOT 创建会话或触发跳转。
+登录 SHALL 调用 IAM 登录 API。仅在成功信封、令牌响应与 `auth_context` 有效时 MUST 创建会话、清除密码并进入工作台。凭据错误、限流、服务故障、网络故障、超时或异常响应 MUST 提供中文重试指引并恢复表单、保留输入。离开登录页 MUST 取消未完成请求，迟到结果 MUST NOT 创建会话或触发跳转。
 
 #### Scenario: Login succeeds
 
 - **WHEN** IAM 返回有效登录成功响应
-- **THEN** 密码清除，令牌及过期时间保存为标签页会话，用户返回安全的原页面，目标缺失或无效时进入 `/tenants`
+- **THEN** 密码清除，令牌、过期时间及认证上下文保存为标签页会话，工作台依据上下文展示平台管理员标识与可切换租户；用户返回安全的原页面，目标缺失或无效时进入 `/tenants`
 
 #### Scenario: Login fails
 
@@ -168,9 +158,33 @@
 - **WHEN** 用户在请求结束前离开登录页
 - **THEN** 请求被取消，迟到成功不写入会话，重新进入时不保留密码
 
+### Requirement: Authenticated context and tenant switching
+
+工作台 MUST 只信任经过结构校验的 `auth_context` 识别当前用户、平台管理员标识、当前租户和全部可切换租户；租户 ID 为唯一字符串列表，当前租户必须为空或属于该列表。存在会话且用户有可切换租户时，顶栏 MUST 提供租户选择控件；`is_platform_admin` 为真时 MUST 显示“平台管理员”标识。切换租户 MUST 调用 `POST /api/v1/auth/switch-tenant` 并只提交目标字符串 `tenant_id`；成功后 MUST 以返回的新 Token 对、到期时间和最新上下文原子替换会话，失败 MUST 保留原有会话并给出中文提示。切换期间 MUST 防止重复操作，退出、新登录或切换完成后迟到的旧刷新或切换结果 MUST NOT 覆盖当前会话。
+
+#### Scenario: Recognize login context
+
+- **WHEN** 登录成功响应包含平台管理员标识与多个可切换租户
+- **THEN** 工作台显示“平台管理员”标识与租户选择控件，选择项使用响应中的全部租户，未选择租户时显示“选择租户”
+
+#### Scenario: Switch tenant successfully
+
+- **WHEN** 用户选择目标租户且切换接口返回有效的新 Token 对与上下文
+- **THEN** 请求只含字符串 `tenant_id`，会话原子更新为新 Access Token、Refresh Token、到期时间与上下文，顶栏显示目标租户，旧刷新结果不能覆盖新状态
+
+#### Scenario: Switch tenant is rejected
+
+- **WHEN** 切换接口返回 403、其他错误或无效响应
+- **THEN** 原会话、令牌与当前租户保持不变，控件恢复可用并显示中文失败提示
+
+#### Scenario: Context has no switchable tenant or platform role
+
+- **WHEN** `tenants` 为空或 `is_platform_admin` 为假
+- **THEN** 分别隐藏租户选择控件或平台管理员标识，不从用户名、Token 内容或当前页面推断缺失资格
+
 ### Requirement: Tab session lifecycle
 
-登录会话 SHALL 仅保留在当前标签页，刷新页面可恢复。密码 MUST NOT 写入会话或日志。用户 SHALL 能通过工作台账户菜单使用鼠标或键盘退出，清除本地会话并回到登录页。损坏存储 MUST 回退为未登录，存储受限 MUST 不阻止当前内存会话使用。
+登录会话 SHALL 仅保留在当前标签页，刷新页面可恢复；令牌、过期时间与认证上下文 MUST 一起保存。密码 MUST NOT 写入会话或日志。用户 SHALL 能通过工作台账户菜单使用鼠标或键盘退出，清除本地会话并回到登录页。损坏存储 MUST 回退为未登录，存储受限 MUST 不阻止当前内存会话使用。
 
 #### Scenario: Reload and local logout
 
@@ -180,7 +194,7 @@
 
 ### Requirement: On demand access token refresh
 
-访问令牌获取能力 SHALL 在距到期不足 30 秒时按需刷新，并合并并发刷新。刷新 MUST 仅提交 refresh_token，保持原 Refresh Token 与过期时间；任何刷新失败或 Refresh Token 到期 MUST 清除会话；发生于业务请求恢复流程时 MUST 跳转登录页。退出或新登录后的旧刷新 MUST NOT 覆盖当前状态。
+访问令牌获取能力 SHALL 在距到期不足 30 秒时按需刷新，并合并并发刷新。刷新 MUST 仅提交 refresh_token，保持原 Refresh Token、其过期时间与认证上下文；任何刷新失败或 Refresh Token 到期 MUST 清除会话；发生于业务请求恢复流程时 MUST 跳转登录页。退出、新登录或租户切换后的旧刷新 MUST NOT 覆盖当前状态。
 
 #### Scenario: Concurrent refresh
 

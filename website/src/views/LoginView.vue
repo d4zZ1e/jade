@@ -81,7 +81,7 @@ const enterWorkspace = () => router.replace(resolveLoginRedirect(route.query.red
             <header class="login-heading">
               <p class="login-eyebrow">WELCOME BACK</p>
               <h1 id="login-title">欢迎回来</h1>
-              <p>登录你的租户，继续今天的工作。</p>
+              <p>登录你的统一账号，继续今天的工作。</p>
             </header>
             <LoginForm @authenticated="enterWorkspace" />
           </div>

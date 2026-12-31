@@ -1,29 +1,27 @@
 import { computed, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { refreshAccessToken, submitLogin } from '@/api/auth'
+import { isAuthContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
 import { isRecord } from '@/api/client'
-import type { LoginCredentials } from '@/types/login'
+import type { AuthContext, AuthTenant, LoginCredentials } from '@/types/login'
 import { isTenantId } from '@/types/login'
 
 export const AUTH_SESSION_KEY = 'jade-scaffold:auth:v1'
 interface AuthSession {
-  username: string
-  tenantId?: string
+  authContext: AuthContext
   accessToken: string
   refreshToken: string
   accessExpiresAt: number
   refreshExpiresAt: number
 }
 
+const EMPTY_TENANTS: AuthTenant[] = []
+
 const readSession = (): AuthSession | null => {
   try {
     const value: unknown = JSON.parse(window.sessionStorage.getItem(AUTH_SESSION_KEY) ?? 'null')
     if (
       isRecord(value) &&
-      typeof value.username === 'string' &&
-      value.username.trim() &&
-      (value.tenantId === undefined ||
-        (typeof value.tenantId === 'string' && isTenantId(value.tenantId))) &&
+      isAuthContext(value.authContext) &&
       typeof value.accessToken === 'string' &&
       value.accessToken &&
       typeof value.refreshToken === 'string' &&
@@ -35,8 +33,7 @@ const readSession = (): AuthSession | null => {
       value.refreshExpiresAt > Date.now()
     ) {
       return {
-        username: value.username,
-        tenantId: value.tenantId,
+        authContext: value.authContext,
         accessToken: value.accessToken,
         refreshToken: value.refreshToken,
         accessExpiresAt: value.accessExpiresAt,
@@ -56,7 +53,14 @@ const readSession = (): AuthSession | null => {
 
 export const useAuthStore = defineStore('auth', () => {
   const session = shallowRef<AuthSession | null>(readSession())
-  const username = computed(() => session.value?.username ?? '')
+  const authContext = computed(() => session.value?.authContext ?? null)
+  const username = computed(() => session.value?.authContext.username ?? '')
+  const isPlatformAdmin = computed(() => session.value?.authContext.is_platform_admin ?? false)
+  const tenants = computed(() => session.value?.authContext.tenants ?? EMPTY_TENANTS)
+  const currentTenantId = computed(() => session.value?.authContext.current_tenant_id ?? null)
+  const currentTenant = computed(
+    () => tenants.value.find((tenant) => tenant.id === currentTenantId.value) ?? null,
+  )
   const hasSession = computed(() => session.value !== null)
   let revision = 0
   let refreshing: Promise<string | null> | undefined
@@ -84,15 +88,32 @@ export const useAuthStore = defineStore('auth', () => {
     const current = ++revision
     refreshing = undefined
     const startedAt = Date.now()
-    const tokens = await submitLogin(credentials, signal)
+    const result = await submitLogin(credentials, signal)
     if (signal.aborted || current !== revision) return false
     saveSession({
-      username: credentials.username.trim(),
-      tenantId: credentials.tenant.trim() || undefined,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      accessExpiresAt: startedAt + tokens.expires_in * 1000,
-      refreshExpiresAt: startedAt + tokens.refresh_expires_in * 1000,
+      authContext: result.auth_context,
+      accessToken: result.access_token,
+      refreshToken: result.refresh_token,
+      accessExpiresAt: startedAt + result.expires_in * 1000,
+      refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
+    })
+    return true
+  }
+  const changeTenant = async (tenantId: string): Promise<boolean> => {
+    const snapshot = session.value
+    if (!snapshot || !isTenantId(tenantId)) return false
+    const current = revision
+    const startedAt = Date.now()
+    const result = await switchTenant(tenantId)
+    if (current !== revision) return false
+    revision += 1
+    refreshing = undefined
+    saveSession({
+      authContext: result.auth_context,
+      accessToken: result.access_token,
+      refreshToken: result.refresh_token,
+      accessExpiresAt: startedAt + result.expires_in * 1000,
+      refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
     })
     return true
   }
@@ -148,5 +169,19 @@ export const useAuthStore = defineStore('auth', () => {
     return refreshSession()
   }
 
-  return { username, hasSession, login, logout, getSessionVersion, getAccessToken, refreshSession }
+  return {
+    authContext,
+    username,
+    isPlatformAdmin,
+    tenants,
+    currentTenantId,
+    currentTenant,
+    hasSession,
+    login,
+    logout,
+    switchTenant: changeTenant,
+    getSessionVersion,
+    getAccessToken,
+    refreshSession,
+  }
 })

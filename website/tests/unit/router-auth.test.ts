@@ -10,7 +10,14 @@ const session = (
   accessExpiresAt = Date.now() + 3600000,
   refreshExpiresAt = Date.now() + 1296000000,
 ) => ({
-  username: 'jade',
+  authContext: {
+    user_id: '9007199254740993',
+    username: 'jade',
+    display_name: null,
+    is_platform_admin: false,
+    current_tenant_id: null,
+    tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
+  },
   accessToken: 'test-access',
   refreshToken: 'test-refresh',
   accessExpiresAt,
@@ -124,13 +131,11 @@ describe('路由登录守卫', () => {
       expires_in: 86400,
       refresh_token: 'test-refresh',
       refresh_expires_in: 1296000,
+      auth_context: session().authContext,
     })
     const { auth, router } = setup()
     await router.push('/tenants?tab=theme#palette')
-    await auth.login(
-      { tenant: '', username: 'jade', password: 'test-only' },
-      new AbortController().signal,
-    )
+    await auth.login({ username: 'jade', password: 'test-only' }, new AbortController().signal)
     await router.replace(resolveLoginRedirect(router.currentRoute.value.query.redirect, router))
     expect(router.currentRoute.value.fullPath).toBe('/tenants?tab=theme#palette')
   })
@@ -157,14 +162,12 @@ describe('路由登录守卫', () => {
       expires_in: 86400,
       refresh_token: 'other-refresh',
       refresh_expires_in: 1296000,
+      auth_context: { ...session().authContext, username: 'other' },
     })
     const { auth, router } = setup(session(Date.now() - 1000))
     const navigation = router.push('/tenants')
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce())
-    await auth.login(
-      { tenant: '', username: 'other', password: 'test-only' },
-      new AbortController().signal,
-    )
+    await auth.login({ username: 'other', password: 'test-only' }, new AbortController().signal)
     completion.resolve({ token_type: 'Bearer', access_token: 'stale-access', expires_in: 86400 })
     await navigation
     expect(router.currentRoute.value.path).toBe('/tenants')

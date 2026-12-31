@@ -3,12 +3,24 @@ import type { Page } from '@playwright/test'
 import { installAuthenticatedSession, installTenantListMock } from './fixtures'
 
 const authSessionKey = 'jade-scaffold:auth:v1'
+const authContext = {
+  user_id: '9007199254740993',
+  username: 'jade',
+  display_name: null,
+  is_platform_admin: true,
+  current_tenant_id: null,
+  tenants: [
+    { id: '1001', code: 'test-tenant', name: '测试租户' },
+    { id: '2001', code: 'team', name: '团队租户' },
+  ],
+}
 const loginTokens = {
   token_type: 'Bearer',
   access_token: 'e2e-access',
   expires_in: 86400,
   refresh_token: 'e2e-refresh',
   refresh_expires_in: 1296000,
+  auth_context: authContext,
 }
 const loginSuccess = {
   code: 200,
@@ -31,7 +43,6 @@ test.beforeEach(async ({ page }) => {
 })
 
 const fillLogin = async (page: Page) => {
-  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
   await page.getByLabel('用户名', { exact: true }).fill('jade')
   await page.getByLabel('密码', { exact: true }).fill('local-demo')
 }
@@ -51,7 +62,7 @@ test('独立登录可直达、刷新且无工作台外壳', async ({ page }) => 
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await expect(page.locator('.sidebar, .topbar')).toHaveCount(0)
   expect(await page.locator('html').getAttribute('data-saw-workspace')).toBe(null)
-  await expect(page.locator('input')).toHaveCount(3)
+  await expect(page.locator('input')).toHaveCount(2)
   await expect(page.getByLabel('密码', { exact: true })).toHaveAttribute('type', 'password')
   await expect(page.getByLabel('密码', { exact: true })).toHaveAttribute(
     'autocomplete',
@@ -120,9 +131,9 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入，失败�
   await page.goto('/login')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  const form = page.getByRole('form', { name: '租户账号登录' })
+  const form = page.getByRole('form', { name: '统一账号登录' })
   await expect(form).toHaveAttribute('aria-busy', 'true')
-  for (const label of ['租户', '用户名', '密码']) {
+  for (const label of ['用户名', '密码']) {
     await expect(page.getByLabel(label, { exact: true })).toBeDisabled()
   }
   await expect(page.getByRole('button', { name: '登录中' })).toBeDisabled()
@@ -137,8 +148,8 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入，失败�
   })
   await expect.poll(() => count).toBe(1)
   release()
-  await expect(page.getByRole('status')).toContainText('用户名、密码或租户信息不正确')
-  for (const label of ['租户', '用户名', '密码']) {
+  await expect(page.getByRole('status')).toContainText('用户名或密码不正确')
+  for (const label of ['用户名', '密码']) {
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled()
   }
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('local-demo')
@@ -150,52 +161,91 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入，失败�
   expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
 })
 
-for (const scoped of [false, true]) {
-  test(`登录成功进入工作台、刷新恢复会话并可退出（租户作用域：${scoped}）`, async ({ page }) => {
-    let body: unknown
-    let cookieHeader: string | undefined
-    await page
-      .context()
-      .addCookies([
-        { name: 'jade-test-cookie', value: 'should-not-be-sent', url: 'http://127.0.0.1:4173' },
-      ])
-    await page.route('**/api/v1/auth/login', async (route) => {
-      body = route.request().postDataJSON()
-      cookieHeader = (await route.request().allHeaders()).cookie
-      await route.fulfill({ json: loginSuccess })
-    })
-    await page.goto('/login')
-    await fillLogin(page)
-    if (!scoped) await page.getByLabel('租户', { exact: true }).fill('')
-    await page.getByRole('button', { name: '登录', exact: true }).click()
-    await expect(page).toHaveURL('/tenants')
-    expect(body).toEqual({
-      username: 'jade',
-      password: 'local-demo',
-      ...(scoped ? { tenant_id: '9223372036854775807' } : {}),
-    })
-    expect(cookieHeader).toBeUndefined()
-    await expect(page.getByRole('button', { name: '账户：jade' })).toBeVisible()
-    const saved = await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)
-    expect(saved).toContain('e2e-access')
-    expect(saved).not.toContain('local-demo')
-    await page.reload()
-    const account = page.getByRole('button', { name: '账户：jade' })
-    if (scoped) {
-      await account.focus()
-      await account.press('Enter')
-      await expect(account).toHaveAttribute('aria-expanded', 'true')
-      await account.press('ArrowDown')
-      await account.press('Enter')
-    } else {
-      await account.click()
-      await page.getByRole('menuitem', { name: '退出登录' }).click()
-    }
-    await expect(page).toHaveURL('/login')
-    expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
-    await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+test('统一登录只提交用户名和密码，进入工作台后展示租户与平台管理员标识并可退出', async ({
+  page,
+}) => {
+  let body: unknown
+  let cookieHeader: string | undefined
+  await page
+    .context()
+    .addCookies([
+      { name: 'jade-test-cookie', value: 'should-not-be-sent', url: 'http://127.0.0.1:4173' },
+    ])
+  await page.route('**/api/v1/auth/login', async (route) => {
+    body = route.request().postDataJSON()
+    cookieHeader = (await route.request().allHeaders()).cookie
+    await route.fulfill({ json: loginSuccess })
   })
-}
+  await page.goto('/login')
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/tenants')
+  expect(body).toEqual({
+    username: 'jade',
+    password: 'local-demo',
+  })
+  expect(body).not.toHaveProperty('tenant_id')
+  expect(cookieHeader).toBeUndefined()
+  await expect(page.getByRole('button', { name: '账户：jade' })).toBeVisible()
+  await expect(page.getByText('平台管理员', { exact: true })).toBeVisible()
+  const tenantSwitch = page.getByRole('button', { name: '切换租户，当前：选择租户', exact: true })
+  await expect(tenantSwitch).toBeVisible()
+  const saved = await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)
+  expect(saved).toContain('e2e-access')
+  expect(saved).toContain('团队租户')
+  expect(saved).not.toContain('local-demo')
+  await page.reload()
+  const account = page.getByRole('button', { name: '账户：jade' })
+  await account.focus()
+  await account.press('Enter')
+  await expect(account).toHaveAttribute('aria-expanded', 'true')
+  await account.press('ArrowDown')
+  await account.press('Enter')
+  await expect(page).toHaveURL('/login')
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
+  await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+})
+
+test('切换租户提交目标 ID，并用新 Token 与认证上下文原子更新会话', async ({ page }) => {
+  let body: unknown
+  let authorization: string | undefined
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
+  await page.route('**/api/v1/auth/switch-tenant', async (route) => {
+    body = route.request().postDataJSON()
+    authorization = route.request().headers().authorization
+    await route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        request_id: 'test-request',
+        data: {
+          ...loginTokens,
+          access_token: 'tenant-access',
+          refresh_token: 'tenant-refresh',
+          auth_context: { ...authContext, current_tenant_id: '2001' },
+        },
+      },
+    })
+  })
+  await page.goto('/login')
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/tenants')
+  await page.getByRole('button', { name: '切换租户，当前：选择租户' }).click()
+  await page.getByRole('menuitem', { name: /团队租户/ }).click()
+  await expect(
+    page.getByRole('button', { name: '切换租户，当前：团队租户', exact: true }),
+  ).toBeVisible()
+  expect(body).toEqual({ tenant_id: '2001' })
+  expect(authorization).toBe('Bearer e2e-access')
+  const saved = JSON.parse(
+    (await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey))!,
+  )
+  expect(saved.accessToken).toBe('tenant-access')
+  expect(saved.refreshToken).toBe('tenant-refresh')
+  expect(saved.authContext.current_tenant_id).toBe('2001')
+  expect(saved.authContext.tenants).toHaveLength(2)
+})
 
 test('密码图标可切换显示与隐藏且不改变输入值或提交表单', async ({ page }) => {
   await page.goto('/login')
@@ -262,11 +312,6 @@ test('校验错误仅显示在对应输入框下方，提交后聚焦首个无�
     expect(geometry!.errorTop).toBeGreaterThanOrEqual(geometry!.fieldBottom)
     expect(geometry!.inFeedback).toBe(true)
   }
-  await page.getByLabel('租户', { exact: true }).fill('team')
-  await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByLabel('租户', { exact: true })).toBeFocused()
-  await expect(page.locator('#login-tenant-error')).toHaveText('请输入有效的数字租户 ID。')
-  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
   await page.getByLabel('用户名', { exact: true }).fill('jade')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByLabel('密码', { exact: true })).toBeFocused()
@@ -314,8 +359,8 @@ test('卡片无外框且悬停无变化，输入聚焦显示水波纹', async ({
   }
 
   const field = page.locator('.input-ripple-field').first()
-  const tenant = page.getByLabel('租户', { exact: true })
-  await tenant.focus()
+  const username = page.getByLabel('用户名', { exact: true })
+  await username.focus()
   await expect
     .poll(() =>
       field.evaluate(
@@ -402,7 +447,7 @@ test('输入文字与左侧图标垂直中线一致', async ({ page }) => {
   expect(empty.lineHeight).toBe('48px')
   expect(empty.fontSize).toBe('16px')
 
-  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
+  await page.getByLabel('用户名', { exact: true }).fill('jade')
   const typed = await measure()
   expect(Math.abs(typed.iconCenterY! - typed.rootCenterY!)).toBeLessThanOrEqual(0.5)
   expect(Math.abs(typed.iconCenterY! - typed.inputCenterY!)).toBeLessThanOrEqual(0.5)
