@@ -39,15 +39,16 @@ api-server --env production migrate status
 # 初始化数据版本不可逆；down 不得跨越该版本，恢复见 docs/recovery-plan.md
 api-server --env production seed --initial-admin-password "${INITIAL_ADMIN_PASSWORD:?临时提供初始密码}"
 api-server --env production seed --platform-admin-user-id 123456789
+api-server --env production seed --tenant-admin-tenant-id 123456 --tenant-admin-user-id 987654
 api-server --env production config check
 docker compose run --rm migrate
 # seed 连接已迁移数据库，幂等同步权限目录与系统角色；显式指定独立 worker。
 docker compose run --rm -e APP_SNOWFLAKE__WORKER_ID=2 api seed
 ```
 
-完整 `migrate up` 自动创建 active `default` 租户、active `platform.admin` 全局用户（非投递占位邮箱 `platform.admin@iam.invalid`）、现有 10 个资源/29 个权限和系统角色及平台分配。SQL 不创建密码凭据或租户成员；服务 ready 不代表管理员可以登录。首次部署按 `migrate → seed --initial-admin-password <PASSWORD> → serve` 执行。密码不设默认值，使用临时受控终端提供；宿主 argv 与 shell 历史可能可见，应用输出脱敏不消除此宿主边界。不要把初始化密码放进永久服务配置或提交仓库。
+完整 `migrate up` 以 `migrations/initial_data.sql` 作为可信初始化数据源，自动创建 active `default` 租户、active `platform.admin` 全局用户（非投递占位邮箱 `platform.admin@iam.invalid`）、当前 9 个资源/27 个权限、`platform_admin`（17 项平台授权）与 `tenant_admin`（10 项租户授权）系统角色及显式权限关系、`platform.admin` 的平台管理员分配，以及 `platform.admin` 在 `default` 租户的 active 成员关系和 `tenant_admin` 分配。SQL 不写密码凭据；服务 ready 不代表管理员可以登录。初始成员关系是可信初始数据显式建立，不是平台角色推导；平台 HTTP 接口仍不管理租户内部，平台管理员对其他租户没有成员资格或租户域授权。此前已应用预发布数据版本 `202612290002` 的既有卷在严格校验原迁移校验和与可信主体后原地升级，保留已有凭据和业务数据。首次部署按 `migrate → seed --initial-admin-password <PASSWORD> → serve` 执行。密码不设默认值，使用临时受控终端提供；宿主 argv 与 shell 历史可能可见，应用输出脱敏不消除此宿主边界。不要把初始化密码放进永久服务配置或提交仓库。
 
-`seed` 不需要 JWT 密钥，也不创建租户或用户；裸 seed 不写凭据。显式密码参数仅创建 active `platform.admin` 缺失凭据，已有凭据跳过且不轮换；它与 `--platform-admin-user-id` 互斥，设置密码不恢复已撤销的角色。它同步 `platform_admin` 与所有现有租户的 `tenant_admin`；`--platform-admin-user-id` 仅用于本地可信 bootstrap，会验证目标用户为 active。`serve` 不自动执行同步；新建租户后应显式重跑 seed。并发 seed 需分配不同 worker，重复执行保持幂等，详见 [Seed 边界](seeds/README.md)。
+`seed` 不需要 JWT 密钥，也不创建租户或用户；裸 seed 不写凭据。显式密码参数仅创建 active `platform.admin` 缺失凭据，已有凭据跳过且不轮换；它与 `--platform-admin-user-id` 互斥，设置密码不恢复已撤销的角色。它同步 `platform_admin` 与所有现有租户的 `tenant_admin`；`--platform-admin-user-id` 仅用于本地可信 bootstrap，会验证目标用户为 active。新租户内部完全自治：平台 HTTP 接口不管理租户成员或角色，首个 active 成员与 `tenant_admin` 只能由本地可信 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 初始化，两个参数必须成对提供，目标租户和目标用户都必须为 active，已存在 active 成员时复用，disabled/removed 成员不会被恢复。`serve` 不自动执行同步；新建租户后应显式重跑 seed。并发 seed 需分配不同 worker，重复执行保持幂等，详见 [Seed 边界](seeds/README.md)。
 
 生产环境配置需只读挂载 configs/production.toml 或通过 APP_ 注入必填字段。serve 不迁移。迁移失败阻止新服务启动，运行账号无 DDL 权限；down 前必须停止服务并准备备份；回退旧 WorkerGuard 版本须恢复其历史高水位，见 docs/recovery-plan.md。脚本不自动执行破坏性恢复。
 
@@ -68,4 +69,4 @@ make check
 
 更多约束见 docs/architecture.md、docs/configuration.md、docs/database.md、docs/http-security.md、docs/logging.md、docs/audit.md 和 docs/toolchain.md；用户/凭据接口契约见 api/openapi.yaml。验收证据见 docs/verification.md。
 
-当前最新迁移为 `202612290001_unified_authorization`。OpenAPI 文件使用 JSON 格式（合法 YAML 子集），可直接供 OpenAPI 工具读取。规范验证：在 Python 3.10+ 独立虚拟环境安装 `requirements-dev.txt`（`openapi-spec-validator` 0.9.0）后执行 `make openapi`；Rust 测试同时比对实际路径、方法、策略、权限与 schema 白名单。
+当前最新迁移版本为 `202612310001`，数据源文件为 `migrations/initial_data.sql`。OpenAPI 文件使用 JSON 格式（合法 YAML 子集），可直接供 OpenAPI 工具读取。规范验证：在 Python 3.10+ 独立虚拟环境安装 `requirements-dev.txt`（`openapi-spec-validator` 0.9.0）后执行 `make openapi`；Rust 测试同时比对实际路径、方法、策略、权限与 schema 白名单。

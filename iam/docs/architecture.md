@@ -17,10 +17,10 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 ## 授权与资源归属契约
 
 - `JwtSecurityBackend::authorize` 将具名权限委托给 `AuthorizationService`。授权服务持有自己的只读授权查询模型，在 `REPEATABLE READ READ ONLY` 事务内直接读取 active 权限目录、当前域 active 角色与 `role_permissions` 的一致快照，再使用请求局部 `casbin::Enforcer` 执行 allow-only RBAC with Domains；平台域为 `platform`，租户域为 `tenant:<tenant_id>`，缺角色、缺授权、未注册权限、scope/域不匹配或加载失败一律返回 403。
-- `AuthorizationService::ensure_ownership(principal, target_tenant_id, owner_id, rule)` 提供同步归属硬约束：`TenantWide` 仅要求可信目标租户与主体域一致；`OwnerOnly` 还要求可信数据库行的 `owner_id` 等于主体 `user_id`。平台角色不能绕过 `OwnerOnly`，非平台/租户主体一律拒绝；目标不可见时由资源模块统一映射为 404。
+- `AuthorizationService::ensure_ownership(principal, target_tenant_id, owner_id, rule)` 提供同步归属硬约束：`TenantWide` 仅允许 Tenant 主体且要求可信目标租户与主体域一致；`OwnerOnly` 还要求可信数据库行的 `owner_id` 等于主体 `user_id`。Platform、Authenticated、Internal 主体一律拒绝，平台角色不能绕过租户或 owner 约束；目标不可见时由资源模块统一映射为 404。
 - 单资源读取、更新、删除或恢复必须在同一事务中先按可信租户作用域与 ID 查询并锁定行，再将行内的 `tenant_id`/`owner_id` 交给归属约束，通过后才返回数据或写回。跨租户 ID 与不满足 owner 约束的记录都不暴露存在性。
 - 列表、搜索、统计、计数、聚合与导出共享同一个 SQL 作用域谓词：在构造 count/page/export 查询前绑定可信 `tenant_id` 与必要的 `owner_id`，过滤、搜索、排序、分页均直接使用该谓词，禁止先读取全量后在 Rust 内存中过滤。用户与租户目录是平台全局资源，只接受平台路由授权和白名单过滤字段；成员、角色及后续租户资源在 SQL 层始终绑定可信租户/域。
-- 批量更新、删除、恢复或分配在同一事务中按可信作用域与归属谓词锁定全部目标；任一目标缺失、跨租户或非 owner 时整个批次回滚，不产生部分成功。请求体、查询参数或 Header 中的 `tenant_id`/`owner_id` 不能覆盖服务端作用域；平台跨租户操作只能使用独立平台权限与显式路径目标。
+- 批量更新、删除、恢复或分配在同一事务中按可信作用域与归属谓词锁定全部目标；任一目标缺失、跨租户或非 owner 时整个批次回滚，不产生部分成功。请求体、查询参数或 Header 中的 `tenant_id`/`owner_id` 不能覆盖服务端作用域。
 - 生产 IAM 的角色、角色权限与成员按 `TenantWide` 处理；仅测试使用的 `OwnerOnly` fixture 位于 `api/tests/ownership.rs` 与 `api/tests/fixtures/owner_only.sql`，覆盖单资源、批量原子回滚、搜索、统计、导出以及现有用户/租户/成员服务的计数与排序作用域。
 
 完整 Casbin 域模型、强制门禁顺序、系统角色模板、授权管理端点与 seed 运维边界见 [统一授权体系](authorization.md)。
@@ -43,7 +43,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 - `tenant`：拥有共享 Schema 的 `tenants` 表，公开 `TenantService`（create/list/get/update）、`Tenant`、输入/过滤类型与 `TenantError`；`tenant::tx` 向 application 暴露 `lock_existing`、存在性与租户 ID 列表查询。`code` 规范化后全局唯一且创建后不可变，状态仅为 `active`/`disabled`，不提供硬删除；平台接口为 `/api/v1/tenants` 与 `/api/v1/tenants/{tenant_id}`，分别声明 `platform:tenant:read`、`platform:tenant:create` 与 `platform:tenant:update`。
 - `member`：拥有共享 Schema 的中间关系表 `tenant_members`，`MemberService` 负责 list/get 与 active 成员关系解析，`application/membership.rs` 的 `MemberUseCases` 负责新增、状态更新与 restore；`member::tx` 只暴露本表事务片段。成员状态仅为 `active`/`disabled`/`removed`，数据库以 `UNIQUE (tenant_id, user_id)` 保证唯一，移除只更新状态，恢复只能通过显式 restore 且沿用原成员 ID；不提供成员 DELETE。
 - 引用完整性：`tenant_members` 明确不使用指向 `tenants` 或 `users` 的外键。成员写入由 `MemberUseCases` 在同一事务中按固定顺序调用 `tenant::tx::lock_existing`、`user::tx::lock_existing` 与 `member::tx`，再由数据库唯一约束与 CHECK 做最终防线；用户、租户和成员均无物理删除路径，运行角色也无 DELETE/TRUNCATE/DDL 权限。这一取舍及补偿边界见 [数据库与迁移](database.md)。
-- 双入口：平台成员接口 `/api/v1/tenants/{tenant_id}/members` 及成员子资源使用路径中的目标 `tenant_id`，声明 `Platform` 策略与 `platform:member:read`/`platform:member:write`，且目标只来自路径 `tenant_id`；租户内接口 `/api/v1/tenant/members` 及成员子资源声明 `Tenant` 策略与 `iam:member:read`/`iam:member:write`，在 Access Token 与 active 全局 User 校验通过后按令牌携带的租户作用域确认 active 租户与唯一 active 成员后构造 `TenantContext`，Handler 只从该上下文读取作用域。主体限流与授权钩子位于上下文构造之后、Handler 之前，授权通过前不执行租户业务 SQL。两类入口共享 `MemberUseCases` 的写事务与审计，仅作用域来源和权限声明不同，契约见 [租户管理](tenants.md) 与 [成员管理](members.md)。
+- 租户内唯一入口：成员仅通过 `/api/v1/tenant/members` 及成员子资源管理，声明 `Tenant` 策略与 `iam:member:read`/`iam:member:write`，在 Access Token 与 active 全局 User 校验通过后按令牌携带的租户作用域确认 active 租户与唯一 active 成员后构造 `TenantContext`，Handler 只从该上下文读取作用域。主体限流与授权钩子位于上下文构造之后、Handler 之前，授权通过前不执行租户业务 SQL。平台 HTTP 路由不管理租户成员或角色（原 `/api/v1/tenants/{tenant_id}/members...` 与 `/api/v1/platform/tenants/{tenant_id}/...` 已移除并返回 404），平台只管平台域资源；租户内部完全由本租户 active 成员及其租户域角色自治。`MemberUseCases::*_trusted` 仅作为测试/本地装配夹具按显式 `tenant_id` 直入服务层，不对应 HTTP 路由，也不由平台权限授予；新租户首个 active 成员与 `tenant_admin` 由本地可信 `seed --tenant-admin-tenant-id ... --tenant-admin-user-id ...` 初始化。契约见 [租户管理](tenants.md) 与 [成员管理](members.md)。
 - 迁移边界：租户与成员表由 `202612280005_tenant_membership` 创建；未修改已发布迁移，详细约束与迁移顺序由 [数据库与迁移](database.md) 维护，OpenAPI 与 SQLx 离线元数据分别由 `api/tests/openapi.rs`、`cargo sqlx prepare --workspace --check` 验证。
 
 ## 身份认证模块

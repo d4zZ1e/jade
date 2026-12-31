@@ -1176,7 +1176,7 @@ async fn production_tenant_routes_deny_platform_only_and_unprivileged_users(pool
     state
         .services
         .member_commands
-        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
+        .add_trusted(tenant.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
     let scoped_login = request(

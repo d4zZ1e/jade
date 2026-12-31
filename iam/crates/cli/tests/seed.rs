@@ -34,7 +34,7 @@ async fn migration_conflict_cli_reports_fixed_error_without_input_or_sql(pool: P
         "migration-sensitive-sentinel",
         "platform.admin@iam.invalid",
         "INSERT INTO",
-        "initial_iam$",
+        "initial_data$",
     ] {
         assert!(!combined.contains(sensitive));
     }
@@ -57,13 +57,13 @@ async fn migration_cli_needs_no_worker_jwt_or_secret_and_repeated_up_keeps_audit
         assert!(output.status.success());
         assert_redacted(&output);
         if command == "status" {
-            assert!(String::from_utf8_lossy(&output.stdout).contains("202612290002: applied"));
+            assert!(String::from_utf8_lossy(&output.stdout).contains("202612310001: applied"));
         }
         let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(audits, 74);
+        assert_eq!(audits, 71);
     }
     let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -194,7 +194,7 @@ async fn credential_phase_failure_preserves_committed_catalog_and_records_failur
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPool) {
+async fn seed_to_login_platform_access_uses_initial_tenant_membership(pool: PgPool) {
     use axum::{
         body::{Body, to_bytes},
         http::{Method, Request, StatusCode},
@@ -286,7 +286,32 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
             StatusCode::OK
         );
     }
-    let (tenant,user,role):(String,String,String)=sqlx::query_as("SELECT t.id::text,u.id::text,r.id::text FROM tenants t JOIN roles r ON r.code='tenant_admin' AND r.tenant_id=t.id CROSS JOIN users u").fetch_one(&pool).await.unwrap();
+    let (tenant, user, membership, member_role): (String, String, String, String) =
+        sqlx::query_as(
+            "SELECT t.id::text, u.id::text, tm.status, r.code \
+             FROM tenants t CROSS JOIN users u \
+             JOIN tenant_members tm ON tm.tenant_id = t.id AND tm.user_id = u.id \
+             JOIN tenant_member_roles tmr ON tmr.tenant_id = tm.tenant_id AND tmr.member_id = tm.id \
+             JOIN roles r ON r.id = tmr.role_id AND r.domain = tmr.domain \
+             WHERE t.code = 'default' AND u.username = 'platform.admin'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (membership.as_str(), member_role.as_str()),
+        ("active", "tenant_admin")
+    );
+    let audit_baseline: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events \
+         WHERE tenant_id = $1 AND actor_type = 'system' AND actor_id IS NULL \
+           AND action IN ('member.create', 'role.assign')",
+    )
+    .bind(tenant.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_baseline, 2);
     assert_eq!(
         call(
             &router,
@@ -300,17 +325,37 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         .0,
         StatusCode::UNAUTHORIZED
     );
-    let (status, member) = call(
+    let removed_platform_route = call(
         &router,
-        Method::POST,
+        Method::GET,
         &format!("/api/v1/tenants/{tenant}/members"),
-        Some(json!({"user_id":user})),
+        None,
         Some(token),
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    let member = member["data"]["id"].as_str().unwrap();
+    assert_eq!(removed_platform_route.0, StatusCode::NOT_FOUND);
+    let output = seed_command(&database_url(&pool), "80")
+        .args([
+            "--tenant-admin-tenant-id",
+            &tenant,
+            "--tenant-admin-user-id",
+            &user,
+        ])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    assert_redacted(&output);
+    let audit_after_seed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events \
+         WHERE tenant_id = $1 AND actor_type = 'system' AND actor_id IS NULL \
+           AND action IN ('member.create', 'role.assign')",
+    )
+    .bind(tenant.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_after_seed, audit_baseline);
     assert_eq!(
         call(
             &router,
@@ -323,19 +368,6 @@ async fn seed_to_login_platform_access_and_explicit_tenant_membership(pool: PgPo
         .await
         .0,
         StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        call(
-            &router,
-            Method::PUT,
-            &format!("/api/v1/platform/tenants/{tenant}/members/{member}/roles/{role}"),
-            None,
-            Some(token),
-            None
-        )
-        .await
-        .0,
-        StatusCode::OK
     );
     let scoped_login = json!({
         "username":"platform.admin",
@@ -444,7 +476,7 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!((resources, permissions, roles, grants), (10, 29, 2, 29));
+    assert_eq!((resources, permissions, roles, grants), (9, 27, 2, 27));
     assert_eq!(assignments, 2);
     let success_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
@@ -453,7 +485,7 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(success_audits, 2);
+    assert_eq!(success_audits, 3);
 
     let rejected = seed_command(&url, "53")
         .args(["--platform-admin-user-id", "1002"])
@@ -486,6 +518,109 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
             .await
             .unwrap()
     );
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn trusted_seed_bootstraps_tenant_admin_once_and_preserves_disabled_state(pool: PgPool) {
+    let (tenant, user): (String, String) = sqlx::query_as(
+        "SELECT t.id::text, u.id::text FROM tenants t CROSS JOIN users u \
+         WHERE t.code = 'default' AND u.username = 'platform.admin'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let url = database_url(&pool);
+    let initial_events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events \
+         WHERE tenant_id = (SELECT id FROM tenants WHERE code = 'default') \
+           AND actor_type = 'system' AND actor_id IS NULL \
+           AND action IN ('member.create', 'role.assign')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(initial_events, 2);
+    for worker in ["81", "82"] {
+        let output = seed_command(&url, worker)
+            .args([
+                "--tenant-admin-tenant-id",
+                &tenant,
+                "--tenant-admin-user-id",
+                &user,
+            ])
+            .output()
+            .unwrap();
+        assert_success(&output);
+        assert_redacted(&output);
+    }
+
+    let tenant_id: i64 = tenant.parse().unwrap();
+    let user_id: i64 = user.parse().unwrap();
+    let relation: (String, String) = sqlx::query_as(
+        "SELECT tm.status, r.code FROM tenant_members tm \
+         JOIN tenant_member_roles tmr ON tmr.tenant_id = tm.tenant_id AND tmr.member_id = tm.id \
+         JOIN roles r ON r.id = tmr.role_id AND r.domain = tmr.domain \
+         WHERE tm.tenant_id = $1 AND tm.user_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(relation, ("active".into(), "tenant_admin".into()));
+    let events: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT action, actor_id, tenant_id FROM audit_events \
+         WHERE tenant_id = $1 AND actor_type = 'system' AND actor_id IS NULL \
+           AND action IN ('member.create', 'role.assign') ORDER BY action",
+    )
+    .bind(tenant_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        events,
+        vec![
+            ("member.create".into(), None, Some(tenant_id)),
+            ("role.assign".into(), None, Some(tenant_id)),
+        ]
+    );
+
+    sqlx::query(
+        "UPDATE tenant_members SET status = 'disabled' WHERE tenant_id = $1 AND user_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rejected = seed_command(&url, "83")
+        .args([
+            "--tenant-admin-tenant-id",
+            &tenant,
+            "--tenant-admin-user-id",
+            &user,
+        ])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&rejected.stdout),
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+    assert!(combined.contains("ROLE.ASSIGNMENT_TARGET_INVALID"));
+    let state: (String, i64, i64) = sqlx::query_as(
+        "SELECT tm.status, \
+         (SELECT count(*) FROM tenant_members WHERE tenant_id = $1 AND user_id = $2), \
+         (SELECT count(*) FROM tenant_member_roles WHERE tenant_id = $1 AND member_id = tm.id) \
+         FROM tenant_members tm WHERE tm.tenant_id = $1 AND tm.user_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, ("disabled".into(), 1, 1));
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
@@ -537,7 +672,7 @@ async fn concurrent_seeds_with_distinct_workers_converge(pool: PgPool) {
             roles,
             grants
         ),
-        (10, 10, 29, 29, 1, 29)
+        (9, 9, 27, 27, 1, 27)
     );
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
         .fetch_one(&pool)

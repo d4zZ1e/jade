@@ -25,7 +25,7 @@
 - **THEN** 非法排序被拒绝，不执行附加 SQL
 
 ### Requirement: 全操作租户隔离
-租户作用域业务 SQL MUST 仅在 Authentication、User 状态、Tenant/Member 门禁及授权通过后执行；`Platform` 跨租户业务 SQL MUST 仅在 Authentication、User 状态、`Platform` 策略及具名权限通过后执行。任一前置门禁失败 MUST 不调用 Handler 或执行相应业务读写。租户 Repository MUST 接收可信 `TenantContext` 并在读取、写入、删除、关联、聚合和批量操作中限定租户；缺少上下文 MUST 拒绝，请求 `tenant_id` 只可作为经校验的选择输入。平台跨租户操作 MUST 使用独立 `Platform` 授权入口，禁止以 0 或负 ID 表示特权。
+租户作用域业务 SQL MUST 仅在 Authentication、User 状态、Tenant/Member 门禁及授权通过后执行；平台域业务 SQL MUST 仅在 Authentication、User 状态、`Platform` 策略及具名权限通过后执行，且 MUST 只操作平台域表（全局用户与凭据、租户生命周期、平台角色与平台用户角色、资源/权限目录），MUST NOT 查询或写入租户内部成员、租户角色或成员角色关系。任一前置门禁失败 MUST 不调用 Handler 或执行相应业务读写。租户 Repository MUST 接收可信 `TenantContext` 并在读取、写入、删除、关联、聚合和批量操作中限定租户；缺少上下文 MUST 拒绝，请求 `tenant_id` 只可作为经校验的选择输入。平台不提供跨租户的租户内部入口，禁止以 0、负 ID、路径参数或请求体字段代表租户内部目标。
 
 #### Scenario: 跨租户操作矩阵
 - **WHEN** 租户 A 主体尝试读取、更新、删除、恢复、列出或统计租户 B 的成员或其他租户记录，或关联 B 的角色、成员
@@ -39,9 +39,9 @@
 - **WHEN** Token 无效、全局 User 非 active、租户选择非法或缺失、Tenant/Member 非 active，或授权拒绝
 - **THEN** 不构造可信租户作用域、不进入 Handler、不执行租户业务 SQL；认证与状态校验允许执行必要的控制数据读取，但不得返回或修改租户业务数据
 
-#### Scenario: 平台显式跨租户入口
-- **WHEN** 已通过 `Platform` 策略及具名权限校验的平台请求操作路径中显式指定的目标租户
-- **THEN** SQL 只能限定到该已验证目标 `tenant_id`，不构造或依赖租户主体的 `TenantContext`，且不得以 0、负 ID 或请求体字段扩大跨租户范围
+#### Scenario: 平台不提供跨租户租户内部入口
+- **WHEN** 平台请求访问 `/api/v1/tenants/{tenant_id}/members...` 或 `/api/v1/platform/tenants/{tenant_id}/...`
+- **THEN** 路由不注册并返回 404，不执行任何租户成员或角色 SQL；平台域 SQL 只作用于平台域资源，租户内部数据只能经可信 `TenantContext` 访问
 
 ### Requirement: 数据库归属约束
 租户数据 MUST 使用非空 tenant_id、租户内唯一约束及正 Snowflake 标识，时间为 UTC TIMESTAMPTZ，更新 MUST 维护 updated_at。除明确设计为无外键的 `tenant_members` 外，带复合归属的关联表 MUST 使用同时包含 tenant_id 的复合外键；`tenant_members` MUST NOT 定义到 `tenants` 或 `users` 的外键，引用完整性 MUST 由同一应用事务验证。全局与平台表 MUST NOT 强制 tenant_id，且只能经独立平台授权访问。全局 `users` 与 `user_credentials` MUST 由生产迁移创建并以数据库约束验证 ID、唯一性、归属与外键，不得以测试 fixture 替代。

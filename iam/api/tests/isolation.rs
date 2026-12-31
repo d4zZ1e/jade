@@ -518,7 +518,7 @@ async fn gate_failures_do_not_read_or_mutate_tenant_business_data(pool: PgPool) 
     let member = state
         .services
         .member_commands
-        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor())
+        .add_trusted(tenant.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
     let password = "gate-isolation-password";
@@ -817,7 +817,7 @@ async fn tenant_scope_is_bound_to_the_token_and_cannot_cross_tenants(pool: PgPoo
     state
         .services
         .member_commands
-        .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor())
+        .add_trusted(tenant_a.id, NewMember { user_id: user.id }, actor())
         .await
         .unwrap();
     let password = "{{SECRET_c2t0ec41}}";

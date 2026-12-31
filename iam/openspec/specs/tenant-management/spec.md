@@ -44,7 +44,7 @@
 - **THEN** 原有 `tenant_members` 行的 `status` 与成员 ID 保持不变，只是后续租户上下文解析拒绝该租户
 
 ### Requirement: 平台租户查询与分页
-平台 MUST 提供 `GET /api/v1/tenants`、`POST /api/v1/tenants`、`GET /api/v1/tenants/{tenant_id}` 和 `PATCH /api/v1/tenants/{tenant_id}`。列表 MUST 支持白名单分页与排序，默认按 `id` 排序并始终追加 `id` 作为稳定次序；列表响应 MUST 使用统一分页成功信封并仅包含租户白名单字段，单资源成功响应 MUST 使用 HTTP 200 统一成功信封。
+平台 MUST 提供 `GET /api/v1/tenants`、`POST /api/v1/tenants`、`GET /api/v1/tenants/{tenant_id}` 和 `PATCH /api/v1/tenants/{tenant_id}`。列表 MUST 支持白名单分页与排序，默认按 `id` 排序并始终追加 `id` 作为稳定次序；列表响应 MUST 使用统一分页成功信封并仅包含租户白名单字段，单资源成功响应 MUST 使用 HTTP 200 统一成功信封。平台租户路由 MUST 只治理租户生命周期，MUST NOT 注册 `/api/v1/tenants/{tenant_id}/members...` 或任何跨租户的租户成员、租户角色管理端点；新建租户的首个 active 成员与 `tenant_admin` 由本地可信 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 初始化。
 
 #### Scenario: 列表与过滤
 - **WHEN** 平台以合法分页、status 过滤或白名单排序查询租户
@@ -64,6 +64,10 @@
 #### Scenario: 未授权请求无副作用
 - **WHEN** 未认证主体、缺少所需权限的平台主体或仅持普通登录 Token 的用户访问租户管理端点
 - **THEN** 分别返回 401 或 403 统一错误信封，Handler 与数据库写入不执行，伪造身份或 `X-Tenant-ID` Header 不改变结果
+
+#### Scenario: 平台租户管理不包含内部成员与角色
+- **WHEN** 平台主体访问 `/api/v1/tenants/{tenant_id}/members...` 或 `/api/v1/platform/tenants/{tenant_id}/...`
+- **THEN** 返回 404，不创建、修改或读取任何租户成员与角色；平台 HTTP 权限无法替租户建立首个管理员
 
 #### Scenario: 审计失败回滚
 - **WHEN** 租户写入已执行但同事务成功审计持久化失败

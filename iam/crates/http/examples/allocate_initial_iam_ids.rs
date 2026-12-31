@@ -9,7 +9,7 @@ fn main() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis();
-    let rows: Vec<_> = (0..73)
+    let rows: Vec<_> = (0..70)
         .map(|ordinal| {
             json!({
                 "ordinal": ordinal,
@@ -22,7 +22,7 @@ fn main() {
     println!(
         "{}",
         serde_json::to_string_pretty(&json!({
-            "migration": 202612290002_i64,
+            "migration": 202612310001_i64,
             "epoch_ms": EPOCH_MS,
             "worker_id": 1023,
             "generated_at_ms": generated_at_ms,

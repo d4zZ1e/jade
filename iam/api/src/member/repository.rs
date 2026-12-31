@@ -97,6 +97,26 @@ pub(super) async fn lock_by_id(
     row.map(MemberRow::into_domain).transpose()
 }
 
+pub(super) async fn lock_by_tenant_user(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+    user_id: SnowflakeId,
+) -> Result<Option<Member>, RepositoryError> {
+    let row = sqlx::query_as::<_, MemberRow>(
+        "SELECT id, tenant_id, user_id, status, created_at, updated_at \
+         FROM tenant_members WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id.get())
+    .bind(user_id.get())
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| {
+        crate::error::sql_error("member.repository", error);
+        RepositoryError::Database
+    })?;
+    row.map(MemberRow::into_domain).transpose()
+}
+
 pub(super) async fn tenant_exists(
     connection: &mut PgConnection,
     tenant_id: SnowflakeId,

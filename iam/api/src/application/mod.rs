@@ -24,7 +24,7 @@ impl OperationActor {
         }
     }
 
-    pub fn platform_for_tenant(tenant_id: SnowflakeId, actor: AuditActor) -> Self {
+    pub fn trusted_for_tenant(tenant_id: SnowflakeId, actor: AuditActor) -> Self {
         Self {
             request_id: actor.request_id,
             actor_type: ActorType::Platform,

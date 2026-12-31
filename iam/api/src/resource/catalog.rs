@@ -73,20 +73,6 @@ pub(crate) const PERMISSION_DEFINITIONS: &[PermissionDefinition] = &[
         action: "update",
     },
     PermissionDefinition {
-        resource_code: "platform:member",
-        resource_name: "Platform Memberships",
-        scope: ResourceScope::Platform,
-        resource_description: "Platform administration of tenant memberships.",
-        action: "read",
-    },
-    PermissionDefinition {
-        resource_code: "platform:member",
-        resource_name: "Platform Memberships",
-        scope: ResourceScope::Platform,
-        resource_description: "Platform administration of tenant memberships.",
-        action: "write",
-    },
-    PermissionDefinition {
         resource_code: "platform:resource",
         resource_name: "Resource Catalog",
         scope: ResourceScope::Platform,
@@ -307,13 +293,13 @@ mod tests {
     #[test]
     fn static_catalog_is_complete_unique_valid_and_scoped() {
         validate_definitions(PERMISSION_DEFINITIONS).unwrap();
-        assert_eq!(PERMISSION_DEFINITIONS.len(), 29);
+        assert_eq!(PERMISSION_DEFINITIONS.len(), 27);
 
         let resource_codes: std::collections::BTreeSet<_> = PERMISSION_DEFINITIONS
             .iter()
             .map(|definition| definition.resource_code)
             .collect();
-        assert_eq!(resource_codes.len(), 10);
+        assert_eq!(resource_codes.len(), 9);
 
         let mut actual: Vec<(String, ResourceScope)> = PERMISSION_DEFINITIONS
             .iter()
@@ -334,8 +320,6 @@ mod tests {
             ("iam:role:update", ResourceScope::Tenant),
             ("platform:credential:read", ResourceScope::Platform),
             ("platform:credential:write", ResourceScope::Platform),
-            ("platform:member:read", ResourceScope::Platform),
-            ("platform:member:write", ResourceScope::Platform),
             ("platform:permission:grant", ResourceScope::Platform),
             ("platform:permission:read", ResourceScope::Platform),
             ("platform:permission:revoke", ResourceScope::Platform),

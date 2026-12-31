@@ -826,7 +826,7 @@ async fn login_selects_tenant_scope_and_scoped_tokens_drive_tenant_routes(pool: 
     state
         .services
         .member_commands
-        .add_for_platform(
+        .add_trusted(
             tenant.id,
             iam_api::NewMember { user_id: user.id },
             actor(&ids),

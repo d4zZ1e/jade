@@ -1,16 +1,117 @@
 //! PostgreSQL infrastructure; no IAM business rules live in this crate.
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{
-    ConnectOptions,
-    migrate::{Migrate, Migrator},
+    ConnectOptions, SqlSafeStr,
+    migrate::{Migrate, Migration, MigrationType, Migrator},
 };
 pub use sqlx::{
     PgConnection, PgPool,
     postgres::{PgPoolOptions, PgSslMode},
 };
-use std::{path::Path, str::FromStr};
+use std::{borrow::Cow, path::Path, str::FromStr, sync::LazyLock};
 
-pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+const LEGACY_INITIAL_DATA_VERSION: i64 = 202612290002;
+const LEGACY_INITIAL_DATA_CHECKSUM: &str = "31d55b14760737cceffc353bd13a11c34d658d3af040e9c72a9b44ac37ec0faa961b30950fb07e81fbc6962915111609";
+
+pub static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| Migrator {
+    migrations: Cow::Owned(vec![
+        migration(
+            202612280001,
+            "foundation",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612280001_foundation.up.sql"),
+        ),
+        migration(
+            202612280001,
+            "foundation",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612280001_foundation.down.sql"),
+        ),
+        migration(
+            202612280002,
+            "remove worker coordination",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612280002_remove_worker_coordination.up.sql"),
+        ),
+        migration(
+            202612280002,
+            "remove worker coordination",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612280002_remove_worker_coordination.down.sql"),
+        ),
+        migration(
+            202612280003,
+            "user credentials",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612280003_user_credentials.up.sql"),
+        ),
+        migration(
+            202612280003,
+            "user credentials",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612280003_user_credentials.down.sql"),
+        ),
+        migration(
+            202612280004,
+            "request id uuid",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612280004_request_id_uuid.up.sql"),
+        ),
+        migration(
+            202612280004,
+            "request id uuid",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612280004_request_id_uuid.down.sql"),
+        ),
+        migration(
+            202612280005,
+            "tenant membership",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612280005_tenant_membership.up.sql"),
+        ),
+        migration(
+            202612280005,
+            "tenant membership",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612280005_tenant_membership.down.sql"),
+        ),
+        migration(
+            202612290001,
+            "unified authorization",
+            MigrationType::ReversibleUp,
+            include_str!("../../../migrations/202612290001_unified_authorization.up.sql"),
+        ),
+        migration(
+            202612290001,
+            "unified authorization",
+            MigrationType::ReversibleDown,
+            include_str!("../../../migrations/202612290001_unified_authorization.down.sql"),
+        ),
+        migration(
+            202612310001,
+            "initial data",
+            MigrationType::Simple,
+            include_str!("../../../migrations/initial_data.sql"),
+        ),
+    ]),
+    ignore_missing: true,
+    ..Migrator::DEFAULT
+});
+
+fn migration(
+    version: i64,
+    description: &'static str,
+    migration_type: MigrationType,
+    sql: &'static str,
+) -> Migration {
+    Migration::new(
+        version,
+        Cow::Borrowed(description),
+        migration_type,
+        sql.into_sql_str(),
+        false,
+    )
+}
 #[derive(Debug, Clone, Copy, thiserror::Error, PartialEq, Eq)]
 pub enum DbError {
     #[error("resource conflict")]
@@ -92,6 +193,7 @@ pub async fn migrate_up(pool: &PgPool) -> Result<(), DbError> {
     // SQLx returns early on failed SQL/checksums; a physical dedicated connection
     // guarantees any session migration lock is released on every error path.
     let mut connection = pool.acquire().await?.detach();
+    preflight_applied_migrations(&mut connection).await?;
     let result = MIGRATOR
         .run(&mut connection)
         .await
@@ -130,24 +232,73 @@ async fn status_connection(c: &mut PgConnection) -> Result<Vec<(i64, bool)>, DbE
         .list_applied_migrations("_sqlx_migrations")
         .await
         .map_err(|_| DbError::Migration)?;
+    for applied_migration in &applied {
+        if let Some(migration) = MIGRATOR.iter().find(|migration| {
+            migration.migration_type.is_up_migration()
+                && migration.version == applied_migration.version
+        }) {
+            if applied_migration.checksum.as_ref() != migration.checksum.as_ref() {
+                return Err(DbError::Migration);
+            }
+        } else if !legacy_migration_matches(applied_migration.version, &applied_migration.checksum)
+        {
+            return Err(DbError::Migration);
+        }
+    }
     let mut result = Vec::new();
     for migration in MIGRATOR
         .iter()
         .filter(|m| m.migration_type.is_up_migration())
     {
         let a = applied.iter().find(|a| a.version == migration.version);
-        if a.is_some_and(|a| a.checksum != migration.checksum) {
-            return Err(DbError::Migration);
-        }
         result.push((migration.version, a.is_some()));
     }
-    if applied
-        .iter()
-        .any(|a| !result.iter().any(|(v, _)| *v == a.version))
-    {
+    if applied.iter().any(|a| {
+        !result.iter().any(|(v, _)| *v == a.version)
+            && !legacy_migration_matches(a.version, &a.checksum)
+    }) {
         return Err(DbError::Migration);
     }
     Ok(result)
+}
+async fn preflight_applied_migrations(c: &mut PgConnection) -> Result<(), DbError> {
+    let exists: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(&mut *c)
+        .await
+        .map_err(|_| DbError::Migration)?;
+    if !exists {
+        return Ok(());
+    }
+    let applied: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&mut *c)
+            .await
+            .map_err(|_| DbError::Migration)?;
+    for (version, checksum) in applied {
+        if let Some(migration) = MIGRATOR.iter().find(|migration| {
+            migration.migration_type.is_up_migration() && migration.version == version
+        }) {
+            if checksum.as_slice() != migration.checksum.as_ref() {
+                return Err(DbError::Migration);
+            }
+        } else if !legacy_migration_matches(version, &checksum) {
+            return Err(DbError::Migration);
+        }
+    }
+    Ok(())
+}
+fn legacy_migration_matches(version: i64, checksum: &[u8]) -> bool {
+    version == LEGACY_INITIAL_DATA_VERSION
+        && checksum.len() == LEGACY_INITIAL_DATA_CHECKSUM.len() / 2
+        && checksum.iter().enumerate().all(|(index, byte)| {
+            LEGACY_INITIAL_DATA_CHECKSUM
+                .as_bytes()
+                .get(index * 2..index * 2 + 2)
+                .is_some_and(|pair| {
+                    u8::from_str_radix(std::str::from_utf8(pair).unwrap_or_default(), 16)
+                        .is_ok_and(|expected| &expected == byte)
+                })
+        })
 }
 fn rollback_target(
     applied: &[(i64, bool)],

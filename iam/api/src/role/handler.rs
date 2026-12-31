@@ -336,62 +336,6 @@ pub(super) async fn unassign_platform_user_role(
     Ok(Json(Success::empty(context.request_id)).into_response())
 }
 
-pub(super) async fn list_platform_tenant_roles(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath(tenant_id): ApiPath<SnowflakeId>,
-    ApiQuery(query): ApiQuery<ListRolesQuery>,
-) -> Result<Response, RoleError> {
-    let filter = query.filter()?;
-    let (roles, pagination) = state
-        .services
-        .role
-        .list_for_platform_tenant(tenant_id, filter, query.page_request())
-        .await?;
-    Ok(list_response(roles, pagination, context.request_id))
-}
-
-pub(super) async fn list_platform_tenant_member_roles(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id)): ApiPath<(SnowflakeId, SnowflakeId)>,
-) -> Result<Response, RoleError> {
-    let roles = state
-        .services
-        .role
-        .list_member_roles_for_platform(tenant_id, member_id)
-        .await?;
-    Ok(role_array_response(roles, context.request_id))
-}
-
-pub(super) async fn assign_platform_tenant_member_role(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id, role_id)): ApiPath<(SnowflakeId, SnowflakeId, SnowflakeId)>,
-) -> Result<Response, RoleError> {
-    let actor = platform_actor(&context)?;
-    state
-        .services
-        .role
-        .assign_member_role_for_platform(tenant_id, member_id, role_id, actor)
-        .await?;
-    Ok(Json(Success::empty(context.request_id)).into_response())
-}
-
-pub(super) async fn unassign_platform_tenant_member_role(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id, role_id)): ApiPath<(SnowflakeId, SnowflakeId, SnowflakeId)>,
-) -> Result<Response, RoleError> {
-    let actor = platform_actor(&context)?;
-    state
-        .services
-        .role
-        .unassign_member_role_for_platform(tenant_id, member_id, role_id, actor)
-        .await?;
-    Ok(Json(Success::empty(context.request_id)).into_response())
-}
-
 fn list_response(
     roles: Vec<Role>,
     pagination: iam_http::Pagination,

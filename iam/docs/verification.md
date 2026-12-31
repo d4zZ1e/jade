@@ -255,3 +255,17 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - `openspec validate application-orchestration --strict`、`openspec validate --specs --strict` 与 `openspec validate --archived --strict`：变更、20 份主规范及 10 份归档变更全部有效。
 
 收尾：已执行 `sh scripts/test-db.sh stop` 清理隔离测试容器 `iam-phase01-test-db` 及匿名卷，未操作其他容器或生产数据。
+
+## 可信初始数据源与初始租户成员复验（2026-12-31，当前实现）
+
+`migrations/initial_data.sql` 重新设计为版本 `202612310001` 的可信初始化数据源，由 `iam_database::MIGRATOR` 显式编入；既有六条可逆结构迁移文件与校验和保持不变，`api-server migrate up/status`、`verify_schema` 与不可逆 down 守卫统一管理该版本。新库直接写入 9 个资源、27 个权限、`platform_admin` 17 项平台授权、`default` 租户 `tenant_admin` 10 项租户授权、初始平台角色分配，以及 `platform.admin` 在 `default` 的 active 成员关系与 `tenant_admin` 分配；不写 `user_credentials`。已应用预发布 `202612290002` 的旧卷只接受原迁移校验和与可信主体，原地清理 `platform:member` 目录及模板授权、补写初始租户成员关系并保留已有凭据和审计。初始成员关系是可信 SQL 显式准备，不由平台角色推导；平台 HTTP 仍无跨租户成员或租户角色管理路由。新库初始化实际新增数据连同 `iam.initialize` 共写 71 条 system 成功审计，`seeds/initial-iam-ids.json` 对应 0–69 共 70 行、141 个唯一 Snowflake ID 与 71 个唯一 UUID v7 Request ID。
+
+验证使用 `scripts/test-db.sh` 的隔离 PostgreSQL 容器 `iam-phase01-test-db`（`127.0.0.1:55439`，库 `iam_test`），未连接生产数据库：
+
+- `cargo fmt --all -- --check`：通过。
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings`：通过。
+- `SQLX_OFFLINE=true DATABASE_URL=... cargo test --workspace --locked --offline`：244 个测试通过，0 失败、0 忽略，覆盖真实 PostgreSQL 初始化、兼容旧目录、冲突拒绝、原子回滚、CLI seed 幂等、初始 `default` 成员与 `tenant_admin`、登录作用域及平台/租户边界。
+- `openspec validate --all --strict`：20 份主规范全部通过。
+- `migrations/initial_data.sql` 与 `seeds/initial-iam-ids.json` 的 70 行及 completion 标识逐项一致；初始数据与当前目录/模板一致，后续裸 seed 和 `default` 租户管理员 bootstrap 均不追加成功审计。
+
+收尾：测试结束后执行 `sh scripts/test-db.sh stop` 清理隔离测试容器及匿名卷，未操作其他容器或生产数据。

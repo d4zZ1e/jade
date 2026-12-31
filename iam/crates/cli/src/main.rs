@@ -153,6 +153,14 @@ async fn seed(
             .await
             .map_err(|error| format!("platform admin bootstrap failed: {}", error.code()))?;
     }
+    if let (Some(tenant_id), Some(user_id)) =
+        (args.tenant_admin_tenant_id, args.tenant_admin_user_id)
+    {
+        roles
+            .bootstrap_tenant_admin(tenant_id, user_id)
+            .await
+            .map_err(|error| format!("tenant admin bootstrap failed: {}", error.code()))?;
+    }
     if let Some(secret) = args.initial_admin_password {
         let credentials = iam_api::CredentialUseCases::new(pool.clone(), ids, audit);
         let (metadata, created) = credentials

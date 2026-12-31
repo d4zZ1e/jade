@@ -34,8 +34,7 @@ impl AuthorizationService {
                     return Err(SecurityError::Forbidden);
                 }
             }
-            PrincipalScope::Platform => {}
-            PrincipalScope::Authenticated | PrincipalScope::Internal => {
+            PrincipalScope::Platform | PrincipalScope::Authenticated | PrincipalScope::Internal => {
                 return Err(SecurityError::Forbidden);
             }
         }
@@ -536,7 +535,7 @@ mod tests {
                     None,
                     OwnershipRule::TenantWide,
                 )
-                .is_ok()
+                .is_err()
         );
         assert!(
             authorization
@@ -556,7 +555,7 @@ mod tests {
                     Some(role_id(30)),
                     OwnershipRule::OwnerOnly,
                 )
-                .is_ok()
+                .is_err()
         );
 
         let authenticated = principal(PrincipalScope::Authenticated, None, 10, 1).await;

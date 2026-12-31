@@ -55,6 +55,12 @@ pub struct ServeArgs {
 pub struct SeedArgs {
     #[arg(long)]
     pub platform_admin_user_id: Option<SnowflakeId>,
+    /// Existing active tenant that receives its first trusted tenant administrator.
+    #[arg(long, requires = "tenant_admin_user_id")]
+    pub tenant_admin_tenant_id: Option<SnowflakeId>,
+    /// Existing active global user to establish as the tenant's first administrator.
+    #[arg(long, requires = "tenant_admin_tenant_id")]
+    pub tenant_admin_user_id: Option<SnowflakeId>,
     /// Initialize only a missing credential for the active SQL-created administrator.
     #[arg(long, value_name = "PASSWORD", value_parser = parse_initial_admin_password,
           conflicts_with = "platform_admin_user_id")]
@@ -118,6 +124,23 @@ mod tests {
             ),
             _ => panic!("expected seed"),
         }
+        let parsed = Cli::try_parse_from([
+            "api-server",
+            "seed",
+            "--tenant-admin-tenant-id",
+            "100",
+            "--tenant-admin-user-id",
+            "200",
+        ])
+        .unwrap();
+        let Command::Seed(args) = parsed.command else {
+            panic!("expected seed")
+        };
+        assert_eq!(args.tenant_admin_tenant_id.unwrap().get(), 100);
+        assert_eq!(args.tenant_admin_user_id.unwrap().get(), 200);
+        assert!(
+            Cli::try_parse_from(["api-server", "seed", "--tenant-admin-tenant-id", "100"]).is_err()
+        );
     }
     #[test]
     fn every_help_level() {

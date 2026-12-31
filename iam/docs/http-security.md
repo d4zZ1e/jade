@@ -8,11 +8,11 @@
 
 ## 租户选择与成员解析
 
-租户作用域只来自 Access Token 的 `tenant_id` 声明，该声明在登录时由服务端按 active 租户与唯一 active 成员关系确定。`X-Tenant-ID` 请求头已被移除并被忽略：任意策略路由携带该请求头都不会改变校验结果，也不会因其格式非法返回 400。`Tenant` 策略要求令牌携带租户作用域，缺失时在成员查询之前返回 401 `AUTH.AUTHENTICATION_REQUIRED`；作用域存在但目标租户不存在或非 active、或当前用户不存在唯一 active 成员关系（`disabled`/`removed`）时返回 403 `TENANT.ACCESS_DENIED`。全局 User 不存在或 disabled 时先于租户作用域门禁拒绝：`Tenant` 策略统一返回 403 `TENANT.ACCESS_DENIED`，其他策略返回 403 `AUTH.PERMISSION_DENIED`。平台路由的目标租户只来自路径中的 `tenant_id`，不读取令牌租户作用域；租户内 Handler 只从已建立的可信 `TenantContext` 读取 `tenant_id`，不读取请求体、查询参数或 Header 来决定作用域。
+租户作用域只来自 Access Token 的 `tenant_id` 声明，该声明在登录时由服务端按 active 租户与唯一 active 成员关系确定。`X-Tenant-ID` 请求头已被移除并被忽略：任意策略路由携带该请求头都不会改变校验结果，也不会因其格式非法返回 400。`Tenant` 策略要求令牌携带租户作用域，缺失时在成员查询之前返回 401 `AUTH.AUTHENTICATION_REQUIRED`；作用域存在但目标租户不存在或非 active、或当前用户不存在唯一 active 成员关系（`disabled`/`removed`）时返回 403 `TENANT.ACCESS_DENIED`。全局 User 不存在或 disabled 时先于租户作用域门禁拒绝：`Tenant` 策略统一返回 403 `TENANT.ACCESS_DENIED`，其他策略返回 403 `AUTH.PERMISSION_DENIED`。平台策略只治理平台资源与非租户内部的生命周期操作，不接收目标租户，也不读取令牌租户作用域；租户内 Handler 只从已建立的可信 `TenantContext` 读取 `tenant_id`，不读取请求体、查询参数或 Header 来决定作用域。
 
 生产 `JwtSecurityBackend::validate_user(user_id)` 从 `UserService` 读取全局用户并确认状态为 `active`；不存在、disabled 或存储错误统一拒绝。`JwtSecurityBackend::membership(user_id, tenant_id)` 调用 `MemberService::resolve_active_membership(user_id, tenant_id)`，只确认目标租户为 `active` 且 `(tenant_id, user_id)` 存在唯一 `active` 成员，并返回成员 ID 供私有 `TenantContext` 使用；任何失败均映射为 403 `TENANT.ACCESS_DENIED`，不泄露具体拒绝原因。`MemberService::resolve_active(user_id, tenant_id)` 保留完整语义：先确认 active 全局 User，再委托 `resolve_active_membership`，供直接调用服务的路径使用，避免安全后端重复查询 User。
 
-主体限流位于可信上下文构造之后、授权钩子之前；User、Tenant 或 Member 门禁失败不会消耗主体额度，认证失败也不会触发用户查询或租户解析。`SecurityBackend::authorize(&Principal, permission)` 在可信上下文构造后、Handler 前执行，并由生产 `JwtSecurityBackend` 委托给基于真实数据库状态的 Casbin 授权服务。active 成员关系只证明可以进入租户域，不等于拥有任何具名权限；平台角色不会提升租户域权限，租户角色也不会产生平台资格。后续归属模型若需目标资源 ID，只能在授权层扩展输入，不得把归属判断下移到 Handler 后或省略 SQL 的 `tenant_id` 条件。业务 SQL 仅在隔离门禁和授权通过后执行，租户内 SQL 只绑定 `TenantContext.tenant_id`，平台跨租户 SQL 只绑定经独立 `Platform` 授权验证的路径 `tenant_id`。
+主体限流位于可信上下文构造之后、授权钩子之前；User、Tenant 或 Member 门禁失败不会消耗主体额度，认证失败也不会触发用户查询或租户解析。`SecurityBackend::authorize(&Principal, permission)` 在可信上下文构造后、Handler 前执行，并由生产 `JwtSecurityBackend` 委托给基于真实数据库状态的 Casbin 授权服务。active 成员关系只证明可以进入租户域，不等于拥有任何具名权限；平台角色不会提升租户域权限，租户角色也不会产生平台资格。后续归属模型若需目标资源 ID，只能在授权层扩展输入，不得把归属判断下移到 Handler 后或省略 SQL 的 `tenant_id` 条件。业务 SQL 仅在隔离门禁和授权通过后执行，租户内 SQL 只绑定 `TenantContext.tenant_id`；平台不提供跨租户成员或角色管理 SQL 入口。
 
 Access Token 仍是无状态 JWT，服务端不维护撤销列表。成员、租户、用户、角色或权限状态变化不会中断已经进入执行的并发请求，但后续携带未过期 Access Token 的受保护请求会在 Handler 前重新读取数据库：所有受保护策略重新校验全局 User 为 active，`Tenant` 策略还重新校验目标租户与唯一 active 成员，`Platform` 策略重新校验 active 平台角色分配，授权阶段按当前 active 角色权限快照执行 Casbin 决策，失败即拒绝。这构成无状态 Token 的后续请求边界，而非对在途请求的即时撤销承诺。登录 Token 不会自动获得 Platform、Tenant 或任何具名权限。
 
@@ -26,7 +26,7 @@ API 错误使用 application/json 与稳定 MODULE.ERROR_NAME code；Json/Query/
 
 ## 平台管理路由
 
-用户、凭据与平台租户/成员管理路由声明 `Platform` 策略，先验证当前用户存在 active 平台角色分配，再由授权中间件按路由声明的权限码在 `platform` 域执行 Casbin 决策；不接受客户端 Header 或请求体指定主体。下表保留当前代码声明的路由权限标识，授权服务只会匹配权限目录中已注册的活动权限，未注册或 scope 不匹配均拒绝：
+用户、凭据、租户生命周期与平台角色/目录路由声明 `Platform` 策略，先验证当前用户存在 active 平台角色分配，再由授权中间件按路由声明的权限码在 `platform` 域执行 Casbin 决策；不接受客户端 Header 或请求体指定主体。平台路由只治理平台域：不包含任何管理租户内部成员或租户角色/成员角色的跨租户端点。下表保留当前代码声明的路由权限标识，授权服务只会匹配权限目录中已注册的活动权限，未注册或 scope 不匹配均拒绝：
 
 | 方法 | 路径 | 权限 |
 |---|---|---|
@@ -41,11 +41,8 @@ API 错误使用 application/json 与稳定 MODULE.ERROR_NAME code；Json/Query/
 | POST | `/api/v1/tenants` | `platform:tenant:create` |
 | GET | `/api/v1/tenants/{tenant_id}` | `platform:tenant:read` |
 | PATCH | `/api/v1/tenants/{tenant_id}` | `platform:tenant:update` |
-| GET | `/api/v1/tenants/{tenant_id}/members` | `platform:member:read` |
-| POST | `/api/v1/tenants/{tenant_id}/members` | `platform:member:write` |
-| GET | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:read` |
-| PATCH | `/api/v1/tenants/{tenant_id}/members/{member_id}` | `platform:member:write` |
-| POST | `/api/v1/tenants/{tenant_id}/members/{member_id}/restore` | `platform:member:write` |
+
+平台域另有 `/api/v1/platform/resources`、`/api/v1/platform/permissions`、`/api/v1/platform/roles`（含角色权限授予/撤销）与 `/api/v1/platform/users/{user_id}/roles`（平台用户角色分配），分别使用 `platform:resource:read`、`platform:permission:read`、`platform:role:*`、`platform:permission:grant`/`revoke`、`platform:role:assign`；完整清单见 [统一授权体系](authorization.md)。原 `/api/v1/tenants/{tenant_id}/members...` 与 `/api/v1/platform/tenants/{tenant_id}/...` 路径均未注册，客户端访问返回 404，`platform:member:*` 权限已从目录与 `platform_admin` 模板移除。
 
 未认证请求返回 401，全局 User 不可用、缺少 active 平台角色分配或主体缺少对应目录权限返回 403，且 Handler 不会执行、不会产生业务 SQL 或副作用；`Platform` 路由不依赖令牌租户作用域，伪造的身份 Header 不改变结果。用户资源不提供 DELETE 方法（405）；凭据 DELETE 为显式撤销，成功返回 200 统一成功信封（data 为 null）。凭据密码字段只写，响应只包含五项元数据，错误与 统一错误信封 均不回显密码或 credential_hash。
 

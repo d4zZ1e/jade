@@ -2,8 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode, header};
 use common::{
-    PLATFORM_TOKEN, TENANT_TOKEN, TestResponse, platform_harness, request, tenant_harness,
-    tenant_member_harness,
+    PLATFORM_TOKEN, TENANT_TOKEN, TestResponse, platform_harness, request, tenant_member_harness,
 };
 use iam_api::{
     AuditActor, MemberChanges, MemberError, MemberFilter, MemberStatus, NewMember, NewTenant,
@@ -109,7 +108,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     let members = services.member_commands.clone();
 
     let alice_member = members
-        .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids))
+        .add_trusted(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids))
         .await
         .unwrap();
     assert_eq!(alice_member.tenant_id, tenant_a.id);
@@ -138,17 +137,17 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
 
     assert_eq!(
         members
-            .get_for_platform(tenant_a.id, alice_member.id)
+            .get_trusted(tenant_a.id, alice_member.id)
             .await
             .unwrap(),
         alice_member
     );
     assert!(matches!(
-        members.get_for_platform(tenant_b.id, alice_member.id).await,
+        members.get_trusted(tenant_b.id, alice_member.id).await,
         Err(MemberError::NotFound)
     ));
     let scoped_b = members
-        .list_for_platform(tenant_b.id, MemberFilter::default(), PageRequest::default())
+        .list_trusted(tenant_b.id, MemberFilter::default(), PageRequest::default())
         .await
         .unwrap();
     assert!(scoped_b.0.is_empty());
@@ -156,13 +155,13 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
 
     assert!(matches!(
         members
-            .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids),)
+            .add_trusted(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids),)
             .await,
         Err(MemberError::AlreadyExists)
     ));
     assert!(matches!(
         members
-            .add_for_platform(
+            .add_trusted(
                 ids.next_id().unwrap(),
                 NewMember { user_id: alice.id },
                 actor(&ids),
@@ -173,7 +172,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     let missing_user = ids.next_id().unwrap();
     assert!(matches!(
         members
-            .add_for_platform(
+            .add_trusted(
                 tenant_a.id,
                 NewMember {
                     user_id: missing_user
@@ -237,7 +236,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     ] {
         assert!(matches!(
             members
-                .list_for_platform(tenant_a.id, MemberFilter::default(), page)
+                .list_trusted(tenant_a.id, MemberFilter::default(), page)
                 .await,
             Err(MemberError::Validation(_))
         ));
@@ -252,7 +251,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     .await
     .unwrap();
     let unchanged = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             alice_member.id,
             MemberChanges::default(),
@@ -262,7 +261,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
         .unwrap();
     assert_eq!(unchanged.updated_at, alice_member.updated_at);
     let same = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             alice_member.id,
             MemberChanges {
@@ -285,7 +284,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     assert_eq!(success_count_after, success_count_before);
 
     let disabled = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             alice_member.id,
             MemberChanges {
@@ -299,7 +298,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     assert_eq!(disabled.created_at, alice_member.created_at);
     assert_eq!(
         members
-            .list_for_platform(
+            .list_trusted(
                 tenant_a.id,
                 MemberFilter {
                     status: Some(MemberStatus::Disabled),
@@ -313,12 +312,12 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     );
     assert!(matches!(
         members
-            .restore_for_platform(tenant_a.id, disabled.id, actor(&ids))
+            .restore_trusted(tenant_a.id, disabled.id, actor(&ids))
             .await,
         Err(MemberError::InvalidTransition)
     ));
     let active_again = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             disabled.id,
             MemberChanges {
@@ -331,12 +330,12 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     assert_eq!(active_again.status, MemberStatus::Active);
     assert!(matches!(
         members
-            .restore_for_platform(tenant_a.id, active_again.id, actor(&ids))
+            .restore_trusted(tenant_a.id, active_again.id, actor(&ids))
             .await,
         Err(MemberError::InvalidTransition)
     ));
     let removed = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             active_again.id,
             MemberChanges {
@@ -348,7 +347,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
         .unwrap();
     assert_eq!(removed.status, MemberStatus::Removed);
     let same_removed = members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             removed.id,
             MemberChanges {
@@ -362,7 +361,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     for target in [MemberStatus::Active, MemberStatus::Disabled] {
         assert!(matches!(
             members
-                .update_for_platform(
+                .update_trusted(
                     tenant_a.id,
                     removed.id,
                     MemberChanges {
@@ -376,25 +375,25 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     }
     assert!(matches!(
         members
-            .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids),)
+            .add_trusted(tenant_a.id, NewMember { user_id: alice.id }, actor(&ids),)
             .await,
         Err(MemberError::AlreadyExists)
     ));
     assert_eq!(
         members
-            .get_for_platform(tenant_a.id, removed.id)
+            .get_trusted(tenant_a.id, removed.id)
             .await
             .unwrap()
             .status,
         MemberStatus::Removed
     );
     assert!(matches!(
-        members.get_for_platform(tenant_b.id, removed.id).await,
+        members.get_trusted(tenant_b.id, removed.id).await,
         Err(MemberError::NotFound)
     ));
     assert!(matches!(
         members
-            .update_for_platform(
+            .update_trusted(
                 tenant_b.id,
                 removed.id,
                 MemberChanges {
@@ -407,13 +406,13 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     ));
     assert!(matches!(
         members
-            .restore_for_platform(tenant_b.id, removed.id, actor(&ids))
+            .restore_trusted(tenant_b.id, removed.id, actor(&ids))
             .await,
         Err(MemberError::NotFound)
     ));
 
     let restored = members
-        .restore_for_platform(tenant_a.id, removed.id, actor(&ids))
+        .restore_trusted(tenant_a.id, removed.id, actor(&ids))
         .await
         .unwrap();
     assert_eq!(restored.id, removed.id);
@@ -449,19 +448,19 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     }
 
     let bob_member = members
-        .add_for_platform(tenant_a.id, NewMember { user_id: bob.id }, actor(&ids))
+        .add_trusted(tenant_a.id, NewMember { user_id: bob.id }, actor(&ids))
         .await
         .unwrap();
     let carol_member = members
-        .add_for_platform(tenant_a.id, NewMember { user_id: carol.id }, actor(&ids))
+        .add_trusted(tenant_a.id, NewMember { user_id: carol.id }, actor(&ids))
         .await
         .unwrap();
     let dave_member = members
-        .add_for_platform(tenant_a.id, NewMember { user_id: dave.id }, actor(&ids))
+        .add_trusted(tenant_a.id, NewMember { user_id: dave.id }, actor(&ids))
         .await
         .unwrap();
     members
-        .add_for_platform(tenant_b.id, NewMember { user_id: bob.id }, actor(&ids))
+        .add_trusted(tenant_b.id, NewMember { user_id: bob.id }, actor(&ids))
         .await
         .unwrap();
     sqlx::query(
@@ -473,7 +472,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     .await
     .unwrap();
     let first_page = members
-        .list_for_platform(
+        .list_trusted(
             tenant_a.id,
             MemberFilter::default(),
             PageRequest {
@@ -496,7 +495,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     assert_eq!(first_page.1.total_pages, 2);
     assert!(first_page.1.has_next);
     let second_page = members
-        .list_for_platform(
+        .list_trusted(
             tenant_a.id,
             MemberFilter::default(),
             PageRequest {
@@ -518,7 +517,7 @@ async fn member_lifecycle_uniqueness_transitions_scope_and_pagination(pool: PgPo
     assert!(!second_page.1.has_next);
     assert_eq!(
         members
-            .list_for_platform(tenant_b.id, MemberFilter::default(), PageRequest::default(),)
+            .list_trusted(tenant_b.id, MemberFilter::default(), PageRequest::default(),)
             .await
             .unwrap()
             .1
@@ -537,7 +536,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
     let blocked_user = create_user(&services, &ids, "blocked.member").await;
     let members = services.member_commands.clone();
     let baseline = members
-        .add_for_platform(
+        .add_trusted(
             tenant.id,
             NewMember {
                 user_id: baseline_user.id,
@@ -547,7 +546,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
         .await
         .unwrap();
     let removed = members
-        .add_for_platform(
+        .add_trusted(
             tenant.id,
             NewMember {
                 user_id: removed_user.id,
@@ -557,7 +556,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
         .await
         .unwrap();
     let removed = members
-        .update_for_platform(
+        .update_trusted(
             tenant.id,
             removed.id,
             MemberChanges {
@@ -588,7 +587,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
 
     assert!(matches!(
         members
-            .add_for_platform(
+            .add_trusted(
                 tenant.id,
                 NewMember {
                     user_id: blocked_user.id
@@ -608,7 +607,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
 
     assert!(matches!(
         members
-            .update_for_platform(
+            .update_trusted(
                 tenant.id,
                 baseline.id,
                 MemberChanges {
@@ -621,7 +620,7 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
     ));
     assert_eq!(
         members
-            .get_for_platform(tenant.id, baseline.id)
+            .get_trusted(tenant.id, baseline.id)
             .await
             .unwrap()
             .status,
@@ -629,13 +628,13 @@ async fn member_audit_failure_rolls_back_and_persists_failure_events(pool: PgPoo
     );
     assert!(matches!(
         members
-            .restore_for_platform(tenant.id, removed.id, actor(&ids))
+            .restore_trusted(tenant.id, removed.id, actor(&ids))
             .await,
         Err(MemberError::Internal)
     ));
     assert_eq!(
         members
-            .get_for_platform(tenant.id, removed.id)
+            .get_trusted(tenant.id, removed.id)
             .await
             .unwrap()
             .status,
@@ -686,8 +685,8 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     let first = actor(&ids);
     let second = actor(&ids);
     let (one, two) = tokio::join!(
-        members.add_for_platform(tenant.id, NewMember { user_id: user.id }, first,),
-        members.add_for_platform(tenant.id, NewMember { user_id: user.id }, second,),
+        members.add_trusted(tenant.id, NewMember { user_id: user.id }, first,),
+        members.add_trusted(tenant.id, NewMember { user_id: user.id }, second,),
     );
     let created = match (one, two) {
         (Ok(member), Err(MemberError::AlreadyExists))
@@ -704,15 +703,17 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     assert_eq!(row_count, 1);
     let create_success: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
-         WHERE action='member.create' AND result='success'",
+         WHERE tenant_id=$1 AND action='member.create' AND result='success'",
     )
+    .bind(tenant.id.get())
     .fetch_one(&pool)
     .await
     .unwrap();
     let create_failure: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
-         WHERE action='member.create' AND result='failure'",
+         WHERE tenant_id=$1 AND action='member.create' AND result='failure'",
     )
+    .bind(tenant.id.get())
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -720,7 +721,7 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     assert_eq!(create_failure, 1);
 
     members
-        .update_for_platform(
+        .update_trusted(
             tenant.id,
             created.id,
             MemberChanges {
@@ -733,8 +734,8 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     let third = actor(&ids);
     let fourth = actor(&ids);
     let (one, two) = tokio::join!(
-        members.restore_for_platform(tenant.id, created.id, third),
-        members.restore_for_platform(tenant.id, created.id, fourth),
+        members.restore_trusted(tenant.id, created.id, third),
+        members.restore_trusted(tenant.id, created.id, fourth),
     );
     match (one, two) {
         (Ok(first), Err(MemberError::InvalidTransition))
@@ -746,7 +747,7 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     }
     assert_eq!(
         members
-            .get_for_platform(tenant.id, created.id)
+            .get_trusted(tenant.id, created.id)
             .await
             .unwrap()
             .status,
@@ -754,15 +755,17 @@ async fn concurrent_member_create_and_restore_are_serialized(pool: PgPool) {
     );
     let restore_success: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
-         WHERE action='member.restore' AND result='success'",
+         WHERE tenant_id=$1 AND action='member.restore' AND result='success'",
     )
+    .bind(tenant.id.get())
     .fetch_one(&pool)
     .await
     .unwrap();
     let restore_failure: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
-         WHERE action='member.restore' AND result='failure'",
+         WHERE tenant_id=$1 AND action='member.restore' AND result='failure'",
     )
+    .bind(tenant.id.get())
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -809,7 +812,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
     let members = services.member_commands.clone();
 
     let active_member = members
-        .add_for_platform(
+        .add_trusted(
             tenant_a.id,
             NewMember {
                 user_id: active_user.id,
@@ -819,7 +822,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     let tenant_b_member = members
-        .add_for_platform(
+        .add_trusted(
             tenant_b.id,
             NewMember {
                 user_id: active_user.id,
@@ -829,7 +832,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     members
-        .add_for_platform(
+        .add_trusted(
             tenant_disabled.id,
             NewMember {
                 user_id: active_user.id,
@@ -839,7 +842,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     members
-        .add_for_platform(
+        .add_trusted(
             tenant_a.id,
             NewMember {
                 user_id: disabled_user.id,
@@ -849,7 +852,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     let removed_member = members
-        .add_for_platform(
+        .add_trusted(
             tenant_a.id,
             NewMember {
                 user_id: removed_user.id,
@@ -859,7 +862,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             removed_member.id,
             MemberChanges {
@@ -870,7 +873,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     let disabled_member = members
-        .add_for_platform(
+        .add_trusted(
             tenant_a.id,
             NewMember {
                 user_id: disabled_member_user.id,
@@ -880,7 +883,7 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
         .await
         .unwrap();
     members
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             disabled_member.id,
             MemberChanges {
@@ -931,461 +934,29 @@ async fn resolve_active_requires_active_user_tenant_and_membership(pool: PgPool)
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-async fn platform_member_http_contract_enforces_scope_permissions_and_no_delete(pool: PgPool) {
+async fn platform_member_routes_are_not_registered(pool: PgPool) {
     let ids = common::ids();
-    let harness = platform_harness(
-        pool.clone(),
-        ids.clone(),
-        &["platform:member:read", "platform:member:write"],
-    );
-    let tenant_a = create_tenant(&harness.state.services, &ids, "http-members-a").await;
-    let tenant_b = create_tenant(&harness.state.services, &ids, "http-members-b").await;
-    let user_a = create_user(&harness.state.services, &ids, "http.member.a").await;
-    let user_b = create_user(&harness.state.services, &ids, "http.member.b").await;
-    let tenant_b_member = harness
-        .state
-        .services
-        .member_commands
-        .add_for_platform(tenant_b.id, NewMember { user_id: user_b.id }, actor(&ids))
-        .await
-        .unwrap();
-    let collection = format!("/api/v1/tenants/{}/members", tenant_a.id);
-    let tenant_a_header = tenant_a.id.to_string();
-    let tenant_b_header = tenant_b.id.to_string();
-
-    let unauthenticated = request(
-        &harness.router,
-        Method::POST,
-        &collection,
-        None,
-        Some(json!({"user_id": user_a.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &unauthenticated,
-        StatusCode::UNAUTHORIZED,
-        "AUTH.AUTHENTICATION_REQUIRED",
-    );
-    let create = request(
-        &harness.router,
-        Method::POST,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"user_id": user_a.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_eq!(create.status, StatusCode::OK);
-    let created = create.json();
-    let member_id = created["data"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        create.headers.get(header::LOCATION).unwrap(),
-        format!("{collection}/{member_id}").as_str()
-    );
-    assert_eq!(created["data"]["tenant_id"], tenant_a.id.to_string());
-    assert_eq!(created["data"]["user_id"], user_a.id.to_string());
-    assert_eq!(created["data"]["status"], "active");
-    assert_eq!(created["data"].as_object().unwrap().len(), 6);
-    assert_eq!(
-        create
-            .headers
-            .get("x-request-id")
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        created["request_id"].as_str().unwrap()
-    );
-
-    let duplicate = request(
-        &harness.router,
-        Method::POST,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"user_id": user_a.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_error(&duplicate, StatusCode::CONFLICT, "MEMBER.ALREADY_EXISTS");
-    let pair_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
-            .bind(tenant_a.id.get())
-            .bind(user_a.id.get())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(pair_count, 1);
-
-    let unknown_field = request(
-        &harness.router,
-        Method::POST,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({
-            "user_id": user_b.id.to_string(),
-            "tenant_id": tenant_b.id.to_string()
-        })),
-        &[],
-    )
-    .await;
-    assert_error(
-        &unknown_field,
-        StatusCode::BAD_REQUEST,
-        "COMMON.BAD_REQUEST",
-    );
-    let missing_user = request(
-        &harness.router,
-        Method::POST,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"user_id": "9007199254740993"})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &missing_user,
-        StatusCode::NOT_FOUND,
-        "MEMBER.USER_NOT_FOUND",
-    );
-    let missing_tenant_collection = "/api/v1/tenants/9007199254740993/members";
-    let missing_tenant_create = request(
-        &harness.router,
-        Method::POST,
-        missing_tenant_collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"user_id": user_b.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &missing_tenant_create,
-        StatusCode::NOT_FOUND,
-        "TENANT.NOT_FOUND",
-    );
-    let missing_tenant_list = request(
-        &harness.router,
-        Method::GET,
-        missing_tenant_collection,
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(
-        &missing_tenant_list,
-        StatusCode::NOT_FOUND,
-        "TENANT.NOT_FOUND",
-    );
-
-    let listed = request(
-        &harness.router,
-        Method::GET,
-        &format!("{collection}?status=active&sort=-created_at&page_size=1"),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(listed.status, StatusCode::OK);
-    let listed_body = listed.json();
-    assert_eq!(listed_body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(listed_body["data"][0]["id"], member_id);
-    assert_eq!(listed_body["pagination"]["total"], 1);
-    assert_eq!(listed_body["pagination"]["total_pages"], 1);
-    assert_eq!(listed_body["pagination"]["has_next"], false);
-
-    let header_selected = request(
-        &harness.router,
-        Method::GET,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", tenant_b_header.as_str())],
-    )
-    .await;
-    assert_eq!(header_selected.status, StatusCode::OK);
-    assert_eq!(header_selected.json()["data"][0]["id"], member_id);
-    assert_eq!(
-        header_selected.json()["data"][0]["tenant_id"],
-        tenant_a_header
-    );
-
-    for (uri, status, code) in [
-        (
-            format!("{collection}?status=paused"),
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "MEMBER.VALIDATION_FAILED",
-        ),
-        (
-            format!("{collection}?sort=user_id"),
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "MEMBER.VALIDATION_FAILED",
-        ),
-        (
-            format!("{collection}?tenant_id={}", tenant_b.id),
-            StatusCode::BAD_REQUEST,
-            "COMMON.BAD_REQUEST",
-        ),
+    let harness = platform_harness(pool, ids, &["platform:role:read"]);
+    let base = "/api/v1/tenants/1/members";
+    for (method, path) in [
+        (Method::GET, base.to_owned()),
+        (Method::POST, base.to_owned()),
+        (Method::GET, format!("{base}/2")),
+        (Method::PATCH, format!("{base}/2")),
+        (Method::POST, format!("{base}/2/restore")),
     ] {
         let response = request(
             &harness.router,
-            Method::GET,
-            &uri,
+            method,
+            &path,
             Some(PLATFORM_TOKEN),
             None,
             &[],
         )
         .await;
-        assert_error(&response, status, code);
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
     }
-
-    let cross_tenant_get = request(
-        &harness.router,
-        Method::GET,
-        &format!("{collection}/{}", tenant_b_member.id),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(&cross_tenant_get, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
-    let cross_tenant_update = request(
-        &harness.router,
-        Method::PATCH,
-        &format!("{collection}/{}", tenant_b_member.id),
-        Some(PLATFORM_TOKEN),
-        Some(json!({"status": "disabled"})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &cross_tenant_update,
-        StatusCode::NOT_FOUND,
-        "MEMBER.NOT_FOUND",
-    );
-    assert_eq!(
-        harness
-            .state
-            .services
-            .member_commands
-            .get_for_platform(tenant_b.id, tenant_b_member.id)
-            .await
-            .unwrap()
-            .status,
-        MemberStatus::Active
-    );
-
-    let member_uri = format!("{collection}/{member_id}");
-    let before_same: chrono::DateTime<chrono::Utc> =
-        sqlx::query_scalar("SELECT updated_at FROM tenant_members WHERE id=$1")
-            .bind(member_id.parse::<i64>().unwrap())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    let same = request(
-        &harness.router,
-        Method::PATCH,
-        &member_uri,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"status": "active"})),
-        &[],
-    )
-    .await;
-    assert_eq!(same.status, StatusCode::OK);
-    assert_eq!(same.json()["data"]["status"], "active");
-    let after_same: chrono::DateTime<chrono::Utc> =
-        sqlx::query_scalar("SELECT updated_at FROM tenant_members WHERE id=$1")
-            .bind(member_id.parse::<i64>().unwrap())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(after_same, before_same);
-
-    for body in [json!({"status": "paused"}), json!({"status": null})] {
-        let response = request(
-            &harness.router,
-            Method::PATCH,
-            &member_uri,
-            Some(PLATFORM_TOKEN),
-            Some(body),
-            &[],
-        )
-        .await;
-        assert_error(
-            &response,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "MEMBER.VALIDATION_FAILED",
-        );
-    }
-    let immutable = request(
-        &harness.router,
-        Method::PATCH,
-        &member_uri,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"status": "disabled", "user_id": user_b.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_error(&immutable, StatusCode::BAD_REQUEST, "COMMON.BAD_REQUEST");
-
-    let removed = request(
-        &harness.router,
-        Method::PATCH,
-        &member_uri,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"status": "removed"})),
-        &[],
-    )
-    .await;
-    assert_eq!(removed.status, StatusCode::OK);
-    assert_eq!(removed.json()["data"]["status"], "removed");
-    let restore_via_patch = request(
-        &harness.router,
-        Method::PATCH,
-        &member_uri,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"status": "active"})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &restore_via_patch,
-        StatusCode::CONFLICT,
-        "MEMBER.INVALID_TRANSITION",
-    );
-    let restore = request(
-        &harness.router,
-        Method::POST,
-        &format!("{member_uri}/restore"),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(restore.status, StatusCode::OK);
-    let restored = restore.json();
-    assert_eq!(restored["data"]["id"], member_id);
-    assert_eq!(
-        restored["data"]["created_at"],
-        created["data"]["created_at"]
-    );
-    assert_eq!(restored["data"]["status"], "active");
-    let restore_again = request(
-        &harness.router,
-        Method::POST,
-        &format!("{member_uri}/restore"),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(
-        &restore_again,
-        StatusCode::CONFLICT,
-        "MEMBER.INVALID_TRANSITION",
-    );
-    let missing_member = request(
-        &harness.router,
-        Method::GET,
-        &format!("{collection}/9007199254740993"),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(&missing_member, StatusCode::NOT_FOUND, "MEMBER.NOT_FOUND");
-    let delete = request(
-        &harness.router,
-        Method::DELETE,
-        &member_uri,
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(delete.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(
-        request(
-            &harness.router,
-            Method::GET,
-            &member_uri,
-            Some(PLATFORM_TOKEN),
-            None,
-            &[]
-        )
-        .await
-        .status,
-        StatusCode::OK
-    );
-
-    let audit_before: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    let read_only = platform_harness(pool.clone(), ids.clone(), &["platform:member:read"]);
-    let denied_create = request(
-        &read_only.router,
-        Method::POST,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        Some(json!({"user_id": user_b.id.to_string()})),
-        &[],
-    )
-    .await;
-    assert_error(
-        &denied_create,
-        StatusCode::FORBIDDEN,
-        "AUTH.PERMISSION_DENIED",
-    );
-    let denied_pair_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM tenant_members WHERE tenant_id=$1 AND user_id=$2")
-            .bind(tenant_a.id.get())
-            .bind(user_b.id.get())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(denied_pair_count, 0);
-    let audit_after: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(audit_after, audit_before);
-
-    let write_only = platform_harness(pool.clone(), ids.clone(), &["platform:member:write"]);
-    let denied_read = request(
-        &write_only.router,
-        Method::GET,
-        &collection,
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(
-        &denied_read,
-        StatusCode::FORBIDDEN,
-        "AUTH.PERMISSION_DENIED",
-    );
-    let tenant_scoped = tenant_harness(
-        pool,
-        ids,
-        &["platform:member:read", "platform:member:write"],
-    );
-    let denied_scope = request(
-        &tenant_scoped.router,
-        Method::GET,
-        &collection,
-        Some(TENANT_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(
-        &denied_scope,
-        StatusCode::FORBIDDEN,
-        "AUTH.PERMISSION_DENIED",
-    );
-    assert!(tenant_scoped.authorized.lock().unwrap().is_empty());
+    assert!(harness.authorized.lock().unwrap().is_empty());
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
@@ -1400,7 +971,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let operator_member = seed
         .services
         .member_commands
-        .add_for_platform(
+        .add_trusted(
             tenant_a.id,
             NewMember {
                 user_id: operator.id,
@@ -1412,7 +983,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     let tenant_b_member = seed
         .services
         .member_commands
-        .add_for_platform(tenant_b.id, NewMember { user_id: bob.id }, actor(&ids))
+        .add_trusted(tenant_b.id, NewMember { user_id: bob.id }, actor(&ids))
         .await
         .unwrap();
     let harness = tenant_member_harness(
@@ -1607,7 +1178,7 @@ async fn tenant_member_http_contract_uses_only_trusted_tenant_context(pool: PgPo
     assert_eq!(
         seed.services
             .member_commands
-            .get_for_platform(tenant_b.id, tenant_b_member.id)
+            .get_trusted(tenant_b.id, tenant_b_member.id)
             .await
             .unwrap()
             .status,
@@ -1751,7 +1322,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     let member = state
         .services
         .member_commands
-        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor(&ids))
+        .add_trusted(tenant.id, NewMember { user_id: user.id }, actor(&ids))
         .await
         .unwrap();
     let password = "{{SECRET_4sy4ta9k}}";
@@ -1789,7 +1360,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     let member_before = state
         .services
         .member_commands
-        .get_for_platform(tenant.id, member.id)
+        .get_trusted(tenant.id, member.id)
         .await
         .unwrap();
     let audit_before: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
@@ -1881,7 +1452,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     let member_after_denied = state
         .services
         .member_commands
-        .get_for_platform(tenant.id, member.id)
+        .get_trusted(tenant.id, member.id)
         .await
         .unwrap();
     assert_eq!(member_after_denied.status, member_before.status);
@@ -1912,7 +1483,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     state
         .services
         .member_commands
-        .update_for_platform(
+        .update_trusted(
             tenant.id,
             member.id,
             MemberChanges {
@@ -1940,7 +1511,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     state
         .services
         .member_commands
-        .update_for_platform(
+        .update_trusted(
             tenant.id,
             member.id,
             MemberChanges {
@@ -1968,7 +1539,7 @@ async fn production_router_uses_live_membership_and_never_grants_named_permissio
     state
         .services
         .member_commands
-        .restore_for_platform(tenant.id, member.id, actor(&ids))
+        .restore_trusted(tenant.id, member.id, actor(&ids))
         .await
         .unwrap();
     state

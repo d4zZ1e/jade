@@ -29,15 +29,23 @@ Access Token 有效性、全局用户 active、目标租户 active、唯一 acti
 - **THEN** 授权失败并返回脱敏错误，不接受请求体、查询参数或 Header 提供的归属值作为补偿
 
 ### Requirement: 平台与租户授权域隔离
-平台管理员身份 MUST NOT 自动产生任何租户域角色、成员资格或管理权限。租户域请求 MUST 仅使用可信 `TenantContext` 对应的域；该租户标识 MUST 来自 Access Token 声明并通过租户与成员门禁。平台域请求 MUST 仅使用平台权限和显式目标，且 MUST NOT 通过普通租户路由绕过成员检查。
+平台管理员身份 MUST NOT 自动产生任何租户域角色、成员资格或管理权限。可信初始 SQL MAY 显式将初始 `platform.admin` 加入 `default` 租户并分配 `tenant_admin`；该关系是独立初始化事实，MUST NOT 由平台角色推导，也 MUST NOT 扩展为其他租户的成员资格或跨租户 HTTP 管理能力。租户域请求 MUST 仅使用可信 `TenantContext` 对应的域；该租户标识 MUST 来自 Access Token 声明并通过租户与成员门禁。平台域请求 MUST 仅访问平台域资源（全局用户与凭据、租户生命周期、平台角色与平台用户角色分配、资源/权限目录），MUST NOT 通过任何 HTTP 路由管理租户内部成员或租户角色，也不存在平台显式跨租户的 `/api/v1/platform/tenants/{tenant_id}/...` 端点。
 
 #### Scenario: 平台管理员访问租户路由
 - **WHEN** 仅有平台角色和平台权限的用户访问 `/api/v1/tenant/*`，但目标租户不存在其 active 成员关系
 - **THEN** 因租户成员门禁拒绝，不能以平台身份、令牌租户作用域或平台权限构造 `TenantContext`
 
-#### Scenario: 平台操作显式指向租户
-- **WHEN** 平台主体执行作用于某租户资源的操作
-- **THEN** 请求 MUST 同时具备独立平台权限和经校验的显式目标 `tenant_id`；目标 MUST NOT 由 Access Token 租户作用域、自由查询参数或请求属性扩大或替换
+#### Scenario: 初始租户成员关系不来自平台角色
+- **WHEN** 初始 `platform.admin` 以 `default` 租户作用域访问租户路由
+- **THEN** 授权只来自可信初始 SQL 显式建立的 active 成员关系与 `tenant_admin`；禁用或移除该成员后即被成员门禁拒绝，平台角色不会补足租户资格
+
+#### Scenario: 平台不提供租户内部管理入口
+- **WHEN** 平台主体携带平台权限访问 `/api/v1/platform/tenants/{tenant_id}/...` 或 `/api/v1/tenants/{tenant_id}/members...`
+- **THEN** 路由不存在并返回 404，不读写租户内部成员、租户角色或成员角色关系；平台权限仅能作用于平台域资源
+
+#### Scenario: 新租户管理员来自本地可信初始化
+- **WHEN** 新租户需要首个 active 成员与 `tenant_admin`
+- **THEN** 只能由本地可信 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 以 system 审计建立；授予平台角色、持有平台权限或构造平台 HTTP 请求均不能完成该初始化
 
 ### Requirement: 授权决定的时效与一致性
 授权决定 MUST 基于与当前请求一致的已提交角色、角色状态、权限授权和目录状态；角色 disabled、权限撤销或目录停用 MUST 在后续请求立即生效。实现 MUST NOT 因跨租户共享缓存、过期副本或进程间不一致而保留已撤销权限。

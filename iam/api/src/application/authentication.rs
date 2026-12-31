@@ -372,7 +372,7 @@ mod tests {
 
         async fn add_member(&self, tenant_id: SnowflakeId, user_id: SnowflakeId) -> crate::Member {
             self.member_commands
-                .add_for_platform(tenant_id, NewMember { user_id }, actor(&self.ids))
+                .add_trusted(tenant_id, NewMember { user_id }, actor(&self.ids))
                 .await
                 .unwrap()
         }

@@ -10,7 +10,7 @@ use crate::role::{
 };
 use crate::{
     ActorType, AuditEvent, AuditResult, AuditService, MemberError, MemberStatus, Permission,
-    ResourceError, ResourceScope, TenantError, UserError, UserStatus,
+    ResourceError, ResourceScope, TenantError, TenantStatus, UserError, UserStatus,
 };
 use chrono::{DateTime, Utc};
 use iam_database::{PgConnection, PgPool};
@@ -91,16 +91,6 @@ impl RoleService {
     ) -> Result<(Vec<Role>, Pagination), RoleError> {
         self.list_scoped(Some(context.tenant_id()), filter, page)
             .await
-    }
-
-    pub async fn list_for_platform_tenant(
-        &self,
-        tenant_id: SnowflakeId,
-        filter: RoleFilter,
-        page: PageRequest,
-    ) -> Result<(Vec<Role>, Pagination), RoleError> {
-        self.ensure_platform_target(tenant_id).await?;
-        self.list_scoped(Some(tenant_id), filter, page).await
     }
 
     pub async fn update_platform(
@@ -1071,19 +1061,6 @@ impl RoleService {
             .await
     }
 
-    pub async fn list_member_roles_for_platform(
-        &self,
-        tenant_id: SnowflakeId,
-        member_id: SnowflakeId,
-    ) -> Result<Vec<Role>, RoleError> {
-        self.ensure_platform_target(tenant_id).await?;
-        crate::MemberService::new(self.pool.clone())
-            .get_for_platform(tenant_id, member_id)
-            .await
-            .map_err(map_member_error)?;
-        self.list_member_roles_scoped(tenant_id, member_id).await
-    }
-
     async fn list_member_roles_scoped(
         &self,
         tenant_id: SnowflakeId,
@@ -1126,23 +1103,6 @@ impl RoleService {
             member_id,
             role_id,
             OperationActor::tenant(context, request_id),
-        )
-        .await
-    }
-
-    pub async fn assign_member_role_for_platform(
-        &self,
-        tenant_id: SnowflakeId,
-        member_id: SnowflakeId,
-        role_id: SnowflakeId,
-        actor: crate::AuditActor,
-    ) -> Result<(), RoleError> {
-        self.ensure_platform_target(tenant_id).await?;
-        self.assign_member_role_scoped(
-            tenant_id,
-            member_id,
-            role_id,
-            OperationActor::platform_for_tenant(tenant_id, actor),
         )
         .await
     }
@@ -1296,35 +1256,6 @@ impl RoleService {
             OperationActor::tenant(context, request_id),
         )
         .await
-    }
-
-    pub async fn unassign_member_role_for_platform(
-        &self,
-        tenant_id: SnowflakeId,
-        member_id: SnowflakeId,
-        role_id: SnowflakeId,
-        actor: crate::AuditActor,
-    ) -> Result<(), RoleError> {
-        self.ensure_platform_target(tenant_id).await?;
-        self.unassign_member_role_scoped(
-            tenant_id,
-            member_id,
-            role_id,
-            OperationActor::platform_for_tenant(tenant_id, actor),
-        )
-        .await
-    }
-
-    async fn ensure_platform_target(&self, tenant_id: SnowflakeId) -> Result<(), RoleError> {
-        let mut connection = self.pool.acquire().await.map_err(|error| {
-            crate::error::sql_error("role.acquire", error);
-            RoleError::Internal
-        })?;
-        match crate::tenant::tx::exists(&mut connection, tenant_id).await {
-            Ok(true) => Ok(()),
-            Ok(false) | Err(TenantError::NotFound) => Err(RoleError::TenantNotFound),
-            Err(_) => Err(RoleError::Internal),
-        }
     }
 
     async fn unassign_member_role_scoped(
@@ -1818,8 +1749,148 @@ impl RoleService {
             }),
             Err(error) => {
                 let _ = tx.rollback().await;
-                self.record_system_failure(request_id, error.failure_reason())
-                    .await;
+                self.record_system_failure(
+                    request_id,
+                    None,
+                    "role.assign",
+                    "role",
+                    None,
+                    error.failure_reason(),
+                )
+                .await;
+                Err(error)
+            }
+        }
+    }
+
+    /// Local trusted bootstrap used by `api-server seed` for a tenant's first administrator.
+    pub async fn bootstrap_tenant_admin(
+        &self,
+        tenant_id: SnowflakeId,
+        user_id: SnowflakeId,
+    ) -> Result<(), RoleError> {
+        let request_id = RequestId::now_v7();
+        let now = Utc::now();
+        let grantor = SnowflakeId::try_from(SYSTEM_GRANTOR_ID).map_err(|_| {
+            crate::error::internal("role.service");
+            RoleError::Internal
+        })?;
+        let mut tx = self.pool.begin().await.map_err(|error| {
+            crate::error::sql_error("role.begin", error);
+            RoleError::Internal
+        })?;
+        let result = async {
+            let tenant = crate::tenant::tx::lock_existing(&mut tx, tenant_id)
+                .await
+                .map_err(map_tenant_error)?;
+            if tenant.status != TenantStatus::Active {
+                return Err(RoleError::AssignmentTargetInvalid);
+            }
+            let user = crate::user::tx::lock_existing(&mut tx, user_id)
+                .await
+                .map_err(map_user_error)?;
+            if user.status != UserStatus::Active {
+                return Err(RoleError::AssignmentTargetInvalid);
+            }
+            let domain = tenant_domain(tenant_id);
+            let role = repository::find_by_code(&mut tx, &domain, system::TENANT_ADMIN.code)
+                .await?
+                .ok_or(RoleError::NotFound)?;
+            if !role.is_system
+                || role.tenant_id != Some(tenant_id)
+                || role.status != RoleStatus::Active
+            {
+                return Err(RoleError::AssignmentTargetInvalid);
+            }
+            let member = match crate::member::tx::lock_by_tenant_user(&mut tx, tenant_id, user_id)
+                .await
+                .map_err(map_member_error)?
+            {
+                Some(member) if member.status == MemberStatus::Active => member,
+                Some(_) => return Err(RoleError::AssignmentTargetInvalid),
+                None => {
+                    let member = crate::member::tx::insert_active(
+                        &mut tx,
+                        self.next_id()?,
+                        tenant_id,
+                        user_id,
+                        now,
+                    )
+                    .await
+                    .map_err(map_member_error)?;
+                    let event = AuditEvent {
+                        id: self.next_id()?,
+                        request_id,
+                        tenant_id: Some(tenant_id),
+                        actor_type: ActorType::System,
+                        actor_id: None,
+                        action: "member.create".into(),
+                        resource_type: "member".into(),
+                        resource_id: Some(member.id),
+                        before_data: None,
+                        after_data: Some(json!({"status": member.status.as_str()})),
+                        result: AuditResult::Success,
+                        failure_reason: None,
+                        created_at: now,
+                    };
+                    self.audit
+                        .record_success(&mut tx, &event)
+                        .await
+                        .map_err(|_| RoleError::Internal)?;
+                    member
+                }
+            };
+            let inserted = repository::insert_member_role(
+                &mut tx,
+                self.next_id()?,
+                tenant_id,
+                &domain,
+                member.id,
+                role.id,
+                grantor,
+                now,
+            )
+            .await?;
+            if inserted {
+                let event = AuditEvent {
+                    id: self.next_id()?,
+                    request_id,
+                    tenant_id: Some(tenant_id),
+                    actor_type: ActorType::System,
+                    actor_id: None,
+                    action: "role.assign".into(),
+                    resource_type: "role".into(),
+                    resource_id: Some(role.id),
+                    before_data: None,
+                    after_data: Some(role_audit_snapshot(&role)),
+                    result: AuditResult::Success,
+                    failure_reason: None,
+                    created_at: now,
+                };
+                self.audit
+                    .record_success(&mut tx, &event)
+                    .await
+                    .map_err(|_| RoleError::Internal)?;
+            }
+            Ok(())
+        }
+        .await;
+        match result {
+            Ok(()) => tx.commit().await.map_err(|error| {
+                crate::error::sql_error("role.commit", error);
+                RoleError::Internal
+            }),
+            Err(error) => {
+                let _ = tx.rollback().await;
+                self.record_system_failure(
+                    request_id,
+                    Some(tenant_id),
+                    "tenant.bootstrap",
+                    "tenant",
+                    Some(tenant_id),
+                    error.failure_reason(),
+                )
+                .await;
                 Err(error)
             }
         }
@@ -1988,6 +2059,10 @@ impl RoleService {
     async fn record_system_failure(
         &self,
         request_id: RequestId,
+        tenant_id: Option<SnowflakeId>,
+        action: &'static str,
+        resource_type: &'static str,
+        resource_id: Option<SnowflakeId>,
         failure_reason: crate::FailureReason,
     ) {
         let Ok(id) = self.ids.next_id() else {
@@ -1996,12 +2071,12 @@ impl RoleService {
         let event = AuditEvent {
             id,
             request_id,
-            tenant_id: None,
+            tenant_id,
             actor_type: ActorType::System,
             actor_id: None,
-            action: "role.assign".into(),
-            resource_type: "role".into(),
-            resource_id: None,
+            action: action.into(),
+            resource_type: resource_type.into(),
+            resource_id,
             before_data: None,
             after_data: None,
             result: AuditResult::Failure,
@@ -2185,10 +2260,30 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-    async fn sql_snapshot_matches_catalog_templates_and_seed_is_unchanged(pool: PgPool) {
+    async fn initial_data_matches_current_catalog_and_templates_and_seed_is_idempotent(
+        pool: PgPool,
+    ) {
         use crate::resource::PERMISSION_DEFINITIONS;
+
+        let frozen: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT \
+             (SELECT count(*) FROM resources WHERE status = 'active'), \
+             (SELECT count(*) FROM permissions WHERE status = 'active'), \
+             (SELECT count(*) FROM role_permissions WHERE domain = 'platform'), \
+             (SELECT count(*) FROM role_permissions WHERE domain LIKE 'tenant:%')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(frozen, (9, 27, 17, 10));
+
+        let (catalog, roles) = services(pool.clone());
+        catalog.sync().await.unwrap();
+        roles.sync_system_roles().await.unwrap();
+
         let resources: Vec<(String, String, String, Option<String>, String)> = sqlx::query_as(
-            "SELECT code,name,scope,description,status FROM resources ORDER BY code",
+            "SELECT code,name,scope,description,status FROM resources \
+             WHERE status = 'active' ORDER BY code",
         )
         .fetch_all(&pool)
         .await
@@ -2210,9 +2305,21 @@ mod tests {
             resources,
             expected_resources.into_values().collect::<Vec<_>>()
         );
-        let permissions: Vec<(String,String,String,String,Option<String>)> = sqlx::query_as(
-            "SELECT p.code,r.code,p.action,p.status,p.description FROM permissions p JOIN resources r ON r.id=p.resource_id ORDER BY p.code"
-        ).fetch_all(&pool).await.unwrap();
+        let disabled_resources: Vec<String> = sqlx::query_scalar(
+            "SELECT code FROM resources WHERE status = 'disabled' ORDER BY code",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(disabled_resources.is_empty());
+
+        let permissions: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT p.code,r.code,p.action,p.status,p.description FROM permissions p \
+             JOIN resources r ON r.id=p.resource_id WHERE p.status = 'active' ORDER BY p.code",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         let mut expected_permissions: Vec<_> = PERMISSION_DEFINITIONS
             .iter()
             .map(|d| {
@@ -2227,6 +2334,13 @@ mod tests {
             .collect();
         expected_permissions.sort();
         assert_eq!(permissions, expected_permissions);
+        let disabled_permissions: Vec<String> = sqlx::query_scalar(
+            "SELECT code FROM permissions WHERE status = 'disabled' ORDER BY code",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(disabled_permissions.is_empty());
         for template in [system::PLATFORM_ADMIN, system::TENANT_ADMIN] {
             let role: (String, String, bool, String, i64) = sqlx::query_as(
                 "SELECT name,description,is_system,status,version FROM roles WHERE code=$1",
@@ -2257,7 +2371,6 @@ mod tests {
                 .fetch_all(pool).await.unwrap()
         }
         let before = snapshot(&pool).await;
-        let (catalog, roles) = services(pool.clone());
         for _ in 0..2 {
             catalog.sync().await.unwrap();
             roles.sync_system_roles().await.unwrap();
@@ -3608,14 +3721,6 @@ mod tests {
             )
             .await
             .unwrap();
-        let platform_role = roles
-            .create_platform(
-                new_role("platform_assignee", "Platform Assignee", None),
-                platform_actor(30),
-            )
-            .await
-            .unwrap();
-
         roles
             .assign_member_role_for_tenant(
                 &tenant_a,
@@ -3640,11 +3745,6 @@ mod tests {
             .unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, role_a.id);
-        let platform_listed = roles
-            .list_member_roles_for_platform(tenant_a.tenant_id(), tenant_a.member_id())
-            .await
-            .unwrap();
-        assert_eq!(platform_listed[0].id, role_a.id);
         let assign_audits: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit_events \
              WHERE action = 'role.assign' AND result = 'success' \
@@ -3677,24 +3777,6 @@ mod tests {
                 .await,
             Err(RoleError::NotFound)
         ));
-        assert!(matches!(
-            roles
-                .assign_member_role_for_platform(
-                    tenant_a.tenant_id(),
-                    tenant_a.member_id(),
-                    platform_role.id,
-                    platform_actor(30),
-                )
-                .await,
-            Err(RoleError::NotFound)
-        ));
-        assert!(matches!(
-            roles
-                .list_member_roles_for_platform(tenant_a.tenant_id(), tenant_b.member_id())
-                .await,
-            Err(RoleError::NotFound)
-        ));
-
         roles
             .unassign_member_role_for_tenant(
                 &tenant_a,
@@ -3727,46 +3809,6 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
-        );
-
-        roles
-            .assign_member_role_for_platform(
-                tenant_a.tenant_id(),
-                tenant_a.member_id(),
-                role_a.id,
-                platform_actor(30),
-            )
-            .await
-            .unwrap();
-        let (actor_type, actor_id, tenant_id): (String, Option<i64>, Option<i64>) = sqlx::query_as(
-            "SELECT actor_type, actor_id, tenant_id FROM audit_events \
-                 WHERE action = 'role.assign' AND result = 'success' \
-                   AND actor_type = 'platform' \
-                 ORDER BY created_at DESC LIMIT 1",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(actor_type, "platform");
-        assert_eq!(actor_id, Some(30));
-        assert_eq!(tenant_id, Some(1));
-        roles
-            .unassign_member_role_for_platform(
-                tenant_a.tenant_id(),
-                tenant_a.member_id(),
-                role_a.id,
-                platform_actor(30),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM tenant_member_roles WHERE member_id = 100",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-            0
         );
     }
 

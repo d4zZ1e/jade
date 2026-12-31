@@ -48,6 +48,6 @@
 
 生产 `JwtSecurityBackend` 要求 active 平台角色资格，并由 `casbin-rs` 在 `platform` 域以 active 角色的显式权限并集执行 allow-only 决策；普通登录 Access Token 不会自动获得 `Platform` 资格或具名权限，缺少显式授权即拒绝。平台管理员身份也不会自动成为租户成员或在 `/api/v1/tenant/*` 获得租户域权限。实际路由契约与错误语义由 `api/tests/tenants.rs` 验证；完整 OpenAPI 见 `api/openapi.yaml`。
 
-租户角色、权限目录与成员角色管理分别位于 `/api/v1/tenant/{permissions,roles,members/{member_id}/roles}`（`Tenant` 策略）与平台显式跨租户路径 `/api/v1/platform/tenants/{tenant_id}/roles`、`/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles`（`Platform` 策略；路径 `tenant_id` 为唯一目标，令牌租户作用域不参与目标解析）。新建租户后需运行可信 `seed` 同步其 `tenant_admin` 系统角色，空窗期保持默认拒绝；权限码与错误语义见 [统一授权体系](authorization.md)。
+平台路由只治理租户生命周期（列表、创建、查询、更新/启停），不提供租户成员、租户角色或成员角色分配的跨租户管理端点。租户成员、租户角色、租户权限目录与成员角色管理只在 `/api/v1/tenant/{members,roles,permissions,members/{member_id}/roles}` 下（`Tenant` 策略），租户内部由本租户 active 成员及其租户域角色自治。新建租户后需运行可信 `seed` 同步其 `tenant_admin` 系统角色，空窗期保持默认拒绝；首个 active 成员和 `tenant_admin` 由本地 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 初始化（租户与用户均须 active，系统审计，幂等且不恢复 disabled/removed 成员），不存在通过平台 HTTP 权限替租户添加成员或分配角色的路径。权限码与错误语义见 [统一授权体系](authorization.md)。
 
 相关约束与实现边界见 [统一授权体系](authorization.md)、[数据库与迁移](database.md)、[HTTP 安全机制](http-security.md)、[审计事件](audit.md) 与 [工程边界](architecture.md)。

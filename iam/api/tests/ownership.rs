@@ -138,15 +138,16 @@ impl OwnerOnlyFixture {
 
     fn trusted_target(
         principal: &Principal,
-        explicit_tenant_id: Option<SnowflakeId>,
+        _explicit_tenant_id: Option<SnowflakeId>,
     ) -> Result<SnowflakeId, FixtureError> {
         match principal.scope() {
             PrincipalScope::Tenant => principal
                 .tenant()
                 .map(|context| context.tenant_id())
                 .ok_or(FixtureError::NotFound),
-            PrincipalScope::Platform => explicit_tenant_id.ok_or(FixtureError::NotFound),
-            PrincipalScope::Authenticated | PrincipalScope::Internal => Err(FixtureError::NotFound),
+            PrincipalScope::Platform | PrincipalScope::Authenticated | PrincipalScope::Internal => {
+                Err(FixtureError::NotFound)
+            }
         }
     }
 
@@ -925,17 +926,17 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .unwrap();
     let alice_a_member = services
         .member_commands
-        .add_for_platform(tenant_a.id, NewMember { user_id: alice.id }, actor())
+        .add_trusted(tenant_a.id, NewMember { user_id: alice.id }, actor())
         .await
         .unwrap();
     let bob_a_member = services
         .member_commands
-        .add_for_platform(tenant_a.id, NewMember { user_id: bob.id }, actor())
+        .add_trusted(tenant_a.id, NewMember { user_id: bob.id }, actor())
         .await
         .unwrap();
     let bob_b_member = services
         .member_commands
-        .add_for_platform(tenant_b.id, NewMember { user_id: bob.id }, actor())
+        .add_trusted(tenant_b.id, NewMember { user_id: bob.id }, actor())
         .await
         .unwrap();
     let alice_principal = tenant_principal(alice.id, tenant_a.id, alice_a_member.id).await;
@@ -1073,12 +1074,8 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
                     owner_id: Some(bob.id),
                 },
             )
-            .await
-            .unwrap()
-            .iter()
-            .map(|doc| doc.id)
-            .collect::<Vec<_>>(),
-        vec![platform_a_one.id]
+            .await,
+        Err(FixtureError::NotFound)
     );
     assert_eq!(
         fixture
@@ -1088,15 +1085,15 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
                 "report",
                 UntrustedFields::default(),
             )
-            .await
-            .unwrap(),
-        0
+            .await,
+        Err(FixtureError::NotFound)
     );
+    assert_ne!(platform_a_one.id, 0);
     assert_ne!(alice_b_one.id, 0);
 
     services
         .member_commands
-        .update_for_platform(
+        .update_trusted(
             tenant_a.id,
             bob_a_member.id,
             MemberChanges {
@@ -1108,7 +1105,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
         .unwrap();
     let (active_members, active_page) = services
         .member_commands
-        .list_for_platform(
+        .list_trusted(
             tenant_a.id,
             MemberFilter {
                 status: Some(MemberStatus::Active),
@@ -1131,7 +1128,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     assert_eq!(active_page.total, 1);
     let (tenant_b_members, tenant_b_page) = services
         .member_commands
-        .list_for_platform(
+        .list_trusted(
             tenant_b.id,
             MemberFilter::default(),
             PageRequest {
@@ -1153,14 +1150,14 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     assert!(matches!(
         services
             .member_commands
-            .get_for_platform(tenant_a.id, bob_b_member.id)
+            .get_trusted(tenant_a.id, bob_b_member.id)
             .await,
         Err(iam_api::MemberError::NotFound)
     ));
     assert!(matches!(
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 tenant_a.id,
                 bob_b_member.id,
                 MemberChanges {
@@ -1174,7 +1171,7 @@ async fn owner_only_queries_and_existing_services_share_scope_predicates(pool: P
     assert!(matches!(
         services
             .member_commands
-            .restore_for_platform(tenant_a.id, bob_b_member.id, actor())
+            .restore_trusted(tenant_a.id, bob_b_member.id, actor())
             .await,
         Err(iam_api::MemberError::NotFound)
     ));

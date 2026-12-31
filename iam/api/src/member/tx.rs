@@ -22,6 +22,16 @@ pub(crate) async fn lock_existing(
         .ok_or(MemberError::NotFound)
 }
 
+pub(crate) async fn lock_by_tenant_user(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+    user_id: SnowflakeId,
+) -> Result<Option<Member>, MemberError> {
+    repository::lock_by_tenant_user(connection, tenant_id, user_id)
+        .await
+        .map_err(Into::into)
+}
+
 pub(crate) async fn resolve_active_membership(
     connection: &mut PgConnection,
     tenant_id: SnowflakeId,

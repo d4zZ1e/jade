@@ -10,7 +10,7 @@ fn frozen_initialization_ids_are_valid_unique_and_have_allocation_provenance() {
     assert_eq!(manifest["worker_id"], 1023);
     let allocated_at = manifest["generated_at_ms"].as_u64().unwrap();
     let rows = manifest["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 73);
+    assert_eq!(rows.len(), 70);
     let mut identifiers = HashSet::new();
     let mut requests = HashSet::new();
     for (ordinal, row) in rows.iter().enumerate() {
@@ -44,6 +44,6 @@ fn frozen_initialization_ids_are_valid_unique_and_have_allocation_provenance() {
                 .unwrap()
         )
     );
-    assert_eq!(identifiers.len(), 147);
-    assert_eq!(requests.len(), 74);
+    assert_eq!(identifiers.len(), 141);
+    assert_eq!(requests.len(), 71);
 }

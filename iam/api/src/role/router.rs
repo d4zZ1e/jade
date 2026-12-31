@@ -246,40 +246,4 @@ pub(crate) fn routes<B: SecurityBackend>(
                 PLATFORM_ROLES_ASSIGN_PERMISSION,
             ),
         )
-        .route(
-            "/api/v1/platform/tenants/{tenant_id}/roles",
-            policy_route(
-                get(handler::list_platform_tenant_roles).with_state(state.clone()),
-                security.clone(),
-                RoutePolicy::Platform,
-                PLATFORM_ROLES_READ_PERMISSION,
-            ),
-        )
-        .route(
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles",
-            policy_route(
-                get(handler::list_platform_tenant_member_roles).with_state(state.clone()),
-                security.clone(),
-                RoutePolicy::Platform,
-                PLATFORM_ROLES_READ_PERMISSION,
-            ),
-        )
-        .route(
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
-            policy_route(
-                put(handler::assign_platform_tenant_member_role).with_state(state.clone()),
-                security.clone(),
-                RoutePolicy::Platform,
-                PLATFORM_ROLES_ASSIGN_PERMISSION,
-            ),
-        )
-        .route(
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
-            policy_route(
-                delete(handler::unassign_platform_tenant_member_role).with_state(state),
-                security,
-                RoutePolicy::Platform,
-                PLATFORM_ROLES_ASSIGN_PERMISSION,
-            ),
-        )
 }

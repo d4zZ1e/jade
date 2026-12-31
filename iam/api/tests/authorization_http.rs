@@ -83,7 +83,7 @@ async fn add_member(
 ) -> Member {
     services
         .member_commands
-        .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor(ids))
+        .add_trusted(tenant.id, NewMember { user_id: user.id }, actor(ids))
         .await
         .unwrap()
 }
@@ -816,7 +816,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
 
     seed.services
         .member_commands
-        .update_for_platform(
+        .update_trusted(
             seed.tenant_a.id,
             seed.bob_member.id,
             MemberChanges {
@@ -920,12 +920,11 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool: PgPool) {
+async fn platform_authorization_http_contract_keeps_tenant_internals_private(pool: PgPool) {
     let ids = ids();
     let seed = seed(&pool, &ids).await;
     let harness = platform_harness(pool.clone(), ids.clone(), PLATFORM_PERMISSIONS);
     let tenant_a = seed.tenant_a.id.to_string();
-    let tenant_b = seed.tenant_b.id.to_string();
 
     let resources = request(
         &harness.router,
@@ -938,7 +937,7 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
     .await;
     assert_eq!(resources.status, StatusCode::OK);
     let resources_body = resources.json();
-    assert_eq!(resources_body["pagination"]["total"], 10);
+    assert_eq!(resources_body["pagination"]["total"], 9);
     assert!(
         resources_body["data"]
             .as_array()
@@ -1005,11 +1004,16 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
             .all(|permission| permission["scope"] == "platform"
                 && permission["status"] == "active")
     );
+    assert_eq!(platform_permission_body["pagination"]["total"], 17);
     assert!(
-        platform_permission_body["pagination"]["total"]
-            .as_u64()
+        platform_permission_body["data"]
+            .as_array()
             .unwrap()
-            >= 18
+            .iter()
+            .all(|permission| !permission["code"]
+                .as_str()
+                .unwrap()
+                .starts_with("platform:member"))
     );
 
     let forbidden_role = request(
@@ -1293,125 +1297,44 @@ async fn platform_authorization_http_contract_uses_explicit_tenant_targets(pool:
     .await;
     assert_error(&cross_domain_user, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
 
-    let cross_tenant_roles = request(
-        &harness.router,
-        Method::GET,
-        &format!("/api/v1/platform/tenants/{tenant_a}/roles?page_size=100"),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_eq!(cross_tenant_roles.status, StatusCode::OK);
-    assert!(
-        cross_tenant_roles.json()["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|role| role["tenant_id"] == tenant_a)
-    );
-    assert!(
-        cross_tenant_roles.json()["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|role| role["id"] == tenant_role_id)
-    );
-
-    let missing_tenant = request(
-        &harness.router,
-        Method::GET,
-        "/api/v1/platform/tenants/9007199254740993/roles",
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_error(&missing_tenant, StatusCode::NOT_FOUND, "TENANT.NOT_FOUND");
-
-    let mismatch_member = request(
-        &harness.router,
-        Method::GET,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_a}/members/{}/roles",
-            seed.other_member.id
+    for (method, path) in [
+        (
+            Method::GET,
+            format!("/api/v1/platform/tenants/{tenant_a}/roles?page_size=100"),
         ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_error(&mismatch_member, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
-
-    let mismatch_role = request(
-        &harness.router,
-        Method::PUT,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_b}/members/{}/roles/{tenant_role_id}",
-            seed.other_member.id
+        (
+            Method::GET,
+            format!(
+                "/api/v1/platform/tenants/{tenant_a}/members/{}/roles",
+                seed.bob_member.id
+            ),
         ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_error(&mismatch_role, StatusCode::NOT_FOUND, "ROLE.NOT_FOUND");
-
-    let assigned_cross = request(
-        &harness.router,
-        Method::PUT,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_a}/members/{}/roles/{tenant_role_id}",
-            seed.bob_member.id
+        (
+            Method::PUT,
+            format!(
+                "/api/v1/platform/tenants/{tenant_a}/members/{}/roles/{tenant_role_id}",
+                seed.bob_member.id
+            ),
         ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_no_content(&assigned_cross);
-    let listed_cross = request(
-        &harness.router,
-        Method::GET,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_a}/members/{}/roles",
-            seed.bob_member.id
+        (
+            Method::DELETE,
+            format!(
+                "/api/v1/platform/tenants/{tenant_a}/members/{}/roles/{tenant_role_id}",
+                seed.bob_member.id
+            ),
         ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_eq!(listed_cross.status, StatusCode::OK);
-    assert_eq!(listed_cross.json()["data"][0]["id"], tenant_role_id);
-    let other_tenant_roles = request(
-        &harness.router,
-        Method::GET,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_b}/members/{}/roles",
-            seed.other_member.id
-        ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(other_tenant_roles.status, StatusCode::OK);
-    assert_eq!(other_tenant_roles.json()["data"], json!([]));
-
-    let unassigned_cross = request(
-        &harness.router,
-        Method::DELETE,
-        &format!(
-            "/api/v1/platform/tenants/{tenant_a}/members/{}/roles/{tenant_role_id}",
-            seed.bob_member.id
-        ),
-        Some(PLATFORM_TOKEN),
-        None,
-        &[("x-tenant-id", "not-an-id")],
-    )
-    .await;
-    assert_no_content(&unassigned_cross);
+    ] {
+        let removed = request(
+            &harness.router,
+            method,
+            &path,
+            Some(PLATFORM_TOKEN),
+            None,
+            &[("x-tenant-id", "not-an-id")],
+        )
+        .await;
+        assert_eq!(removed.status, StatusCode::NOT_FOUND, "{path}");
+    }
 
     let system = request(
         &harness.router,

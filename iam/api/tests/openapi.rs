@@ -103,36 +103,6 @@ fn openapi_matches_registered_routes_and_policies() {
             Some("platform:tenant:update"),
         ),
         (
-            "/api/v1/tenants/{tenant_id}/members",
-            "get",
-            "Platform",
-            Some("platform:member:read"),
-        ),
-        (
-            "/api/v1/tenants/{tenant_id}/members",
-            "post",
-            "Platform",
-            Some("platform:member:write"),
-        ),
-        (
-            "/api/v1/tenants/{tenant_id}/members/{member_id}",
-            "get",
-            "Platform",
-            Some("platform:member:read"),
-        ),
-        (
-            "/api/v1/tenants/{tenant_id}/members/{member_id}",
-            "patch",
-            "Platform",
-            Some("platform:member:write"),
-        ),
-        (
-            "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
-            "post",
-            "Platform",
-            Some("platform:member:write"),
-        ),
-        (
             "/api/v1/tenant/members",
             "get",
             "Tenant",
@@ -312,36 +282,12 @@ fn openapi_matches_registered_routes_and_policies() {
             "Platform",
             Some("platform:role:assign"),
         ),
-        (
-            "/api/v1/platform/tenants/{tenant_id}/roles",
-            "get",
-            "Platform",
-            Some("platform:role:read"),
-        ),
-        (
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles",
-            "get",
-            "Platform",
-            Some("platform:role:read"),
-        ),
-        (
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
-            "put",
-            "Platform",
-            Some("platform:role:assign"),
-        ),
-        (
-            "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
-            "delete",
-            "Platform",
-            Some("platform:role:assign"),
-        ),
     ];
     let operation_count: usize = paths
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 33);
+    assert_eq!(paths.len(), 27);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
@@ -787,18 +733,22 @@ fn openapi_tenant_and_member_contracts_are_whitelisted_and_explicit() {
             "unexpected delete: {path}"
         );
     }
+    let restore = &doc["paths"]["/api/v1/tenant/members/{member_id}/restore"]["post"];
+    assert!(restore.get("requestBody").is_none());
+    assert!(restore["responses"].get("200").is_some());
+    assert!(restore["responses"].get("409").is_some());
+    let create_tenant = &doc["paths"]["/api/v1/tenants"]["post"];
+    assert!(create_tenant["responses"].get("200").is_some());
+    assert!(create_tenant["responses"]["200"].get("headers").is_some());
     for path in [
+        "/api/v1/tenants/{tenant_id}/members",
+        "/api/v1/tenants/{tenant_id}/members/{member_id}",
         "/api/v1/tenants/{tenant_id}/members/{member_id}/restore",
-        "/api/v1/tenant/members/{member_id}/restore",
     ] {
-        assert!(doc["paths"][path]["post"].get("requestBody").is_none());
-        assert!(doc["paths"][path]["post"]["responses"].get("200").is_some());
-        assert!(doc["paths"][path]["post"]["responses"].get("409").is_some());
-    }
-    for path in ["/api/v1/tenants", "/api/v1/tenants/{tenant_id}/members"] {
-        let create = &doc["paths"][path]["post"];
-        assert!(create["responses"].get("200").is_some());
-        assert!(create["responses"]["200"].get("headers").is_some());
+        assert!(
+            doc["paths"].get(path).is_none(),
+            "platform member route must not exist: {path}"
+        );
     }
     for path in [
         "/api/v1/tenant/members",
@@ -1063,17 +1013,10 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
         "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
     ];
     for path in platform_cross_tenant_paths {
-        for (method, operation) in doc["paths"][path].as_object().unwrap() {
-            assert_eq!(operation["x-route-policy"], "Platform", "{method} {path}");
-            assert!(
-                references(operation, "TenantId"),
-                "{method} {path} must carry explicit path tenant_id"
-            );
-            assert!(
-                !references(operation, "TenantSelectionHeader"),
-                "{method} {path} must not depend on the token tenant scope"
-            );
-        }
+        assert!(
+            doc["paths"].get(path).is_none(),
+            "platform cross-tenant route must not exist: {path}"
+        );
     }
 
     for path in ["/api/v1/tenant/roles", "/api/v1/platform/roles"] {
@@ -1106,7 +1049,6 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
         "/api/v1/platform/roles/{role_id}",
         "/api/v1/platform/roles/{role_id}/permissions/{permission_id}",
         "/api/v1/platform/users/{user_id}/roles/{role_id}",
-        "/api/v1/platform/tenants/{tenant_id}/members/{member_id}/roles/{role_id}",
     ] {
         let item = doc["paths"][path].as_object().unwrap();
         for operation in item.values() {

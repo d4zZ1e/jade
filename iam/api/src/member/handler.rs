@@ -3,7 +3,7 @@ use super::{
     dto::{CreateMemberRequest, ListMembersQuery, MemberResponse, UpdateMemberRequest},
     error::MemberError,
 };
-use crate::{AppState, AuditActor};
+use crate::AppState;
 use axum::{
     Extension, Json,
     extract::State,
@@ -12,80 +12,6 @@ use axum::{
 };
 use iam_http::{ApiJson, ApiPath, ApiQuery, Success};
 use iam_http::{PrincipalScope, RequestContext, RequestId, SnowflakeId, TenantContext};
-
-pub(super) async fn list_platform(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath(tenant_id): ApiPath<SnowflakeId>,
-    ApiQuery(query): ApiQuery<ListMembersQuery>,
-) -> Result<Response, MemberError> {
-    let filter = query.filter()?;
-    let (members, pagination) = state
-        .services
-        .member
-        .list_for_platform(tenant_id, filter, query.page_request())
-        .await?;
-    Ok(list_response(members, pagination, context.request_id))
-}
-
-pub(super) async fn get_platform(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id)): ApiPath<(SnowflakeId, SnowflakeId)>,
-) -> Result<Response, MemberError> {
-    let member = state
-        .services
-        .member
-        .get_for_platform(tenant_id, member_id)
-        .await?;
-    Ok(single_response(member, context.request_id))
-}
-
-pub(super) async fn add_platform(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath(tenant_id): ApiPath<SnowflakeId>,
-    ApiJson(request): ApiJson<CreateMemberRequest>,
-) -> Result<Response, MemberError> {
-    let actor = platform_actor(&context)?;
-    let member = state
-        .services
-        .member_commands
-        .add_for_platform(tenant_id, request.into(), actor)
-        .await?;
-    let location = format!("/api/v1/tenants/{}/members/{}", member.tenant_id, member.id);
-    created_response(member, context.request_id, &location)
-}
-
-pub(super) async fn update_platform(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id)): ApiPath<(SnowflakeId, SnowflakeId)>,
-    ApiJson(request): ApiJson<UpdateMemberRequest>,
-) -> Result<Response, MemberError> {
-    let actor = platform_actor(&context)?;
-    let changes = request.into_changes()?;
-    let member = state
-        .services
-        .member_commands
-        .update_for_platform(tenant_id, member_id, changes, actor)
-        .await?;
-    Ok(single_response(member, context.request_id))
-}
-
-pub(super) async fn restore_platform(
-    State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    ApiPath((tenant_id, member_id)): ApiPath<(SnowflakeId, SnowflakeId)>,
-) -> Result<Response, MemberError> {
-    let actor = platform_actor(&context)?;
-    let member = state
-        .services
-        .member_commands
-        .restore_for_platform(tenant_id, member_id, actor)
-        .await?;
-    Ok(single_response(member, context.request_id))
-}
 
 pub(super) async fn list_tenant(
     State(state): State<AppState>,
@@ -191,10 +117,6 @@ fn created_response(
         .into_response();
     response.headers_mut().insert(header::LOCATION, location);
     Ok(response)
-}
-
-fn platform_actor(context: &RequestContext) -> Result<AuditActor, MemberError> {
-    AuditActor::platform_from(context).ok_or(MemberError::Unauthenticated)
 }
 
 fn tenant_context(context: &RequestContext) -> Result<&TenantContext, MemberError> {

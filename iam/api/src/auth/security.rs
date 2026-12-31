@@ -338,7 +338,7 @@ mod tests {
             .unwrap();
         let member = services
             .member_commands
-            .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
+            .add_trusted(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
         let backend = backend_for(&services);
@@ -415,7 +415,7 @@ mod tests {
 
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 tenant.id,
                 member.id,
                 MemberChanges {
@@ -432,7 +432,7 @@ mod tests {
 
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 tenant.id,
                 member.id,
                 MemberChanges {
@@ -444,7 +444,7 @@ mod tests {
             .unwrap();
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 tenant.id,
                 member.id,
                 MemberChanges {
@@ -460,7 +460,7 @@ mod tests {
         ));
         services
             .member_commands
-            .restore_for_platform(tenant.id, member.id, actor)
+            .restore_trusted(tenant.id, member.id, actor)
             .await
             .unwrap();
         services
@@ -783,7 +783,7 @@ mod tests {
 
         let member = services
             .member_commands
-            .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
+            .add_trusted(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
         let principal = security
@@ -1052,7 +1052,7 @@ mod tests {
 
         let member = services
             .member_commands
-            .add_for_platform(tenant.id, NewMember { user_id: user.id }, actor)
+            .add_trusted(tenant.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
         let context = security
@@ -1307,7 +1307,7 @@ mod tests {
             .unwrap();
         let member = services
             .member_commands
-            .add_for_platform(tenant_a.id, NewMember { user_id: user.id }, actor)
+            .add_trusted(tenant_a.id, NewMember { user_id: user.id }, actor)
             .await
             .unwrap();
 

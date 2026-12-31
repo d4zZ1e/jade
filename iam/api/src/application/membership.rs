@@ -30,15 +30,15 @@ impl MemberUseCases {
         }
     }
 
-    pub async fn list_for_platform(
+    /// Trusted tenant-scoped read for tests and local bootstrap fixtures.
+    /// No HTTP route reaches this helper and no platform permission implies it.
+    pub async fn list_trusted(
         &self,
         tenant_id: SnowflakeId,
         filter: crate::MemberFilter,
         page: PageRequest,
     ) -> Result<(Vec<Member>, Pagination), MemberError> {
-        self.members
-            .list_for_platform(tenant_id, filter, page)
-            .await
+        self.members.list_trusted(tenant_id, filter, page).await
     }
 
     pub async fn list_for_tenant(
@@ -50,12 +50,12 @@ impl MemberUseCases {
         self.members.list_for_tenant(context, filter, page).await
     }
 
-    pub async fn get_for_platform(
+    pub async fn get_trusted(
         &self,
         tenant_id: SnowflakeId,
         member_id: SnowflakeId,
     ) -> Result<Member, MemberError> {
-        self.members.get_for_platform(tenant_id, member_id).await
+        self.members.get_trusted(tenant_id, member_id).await
     }
 
     pub async fn get_for_tenant(
@@ -74,7 +74,9 @@ impl MemberUseCases {
         self.members.resolve_active(user_id, tenant_id).await
     }
 
-    pub async fn add_for_platform(
+    /// Trusted fixture write path; tenant membership is otherwise managed only
+    /// through the tenant domain entry or the local `seed` bootstrap.
+    pub async fn add_trusted(
         &self,
         tenant_id: SnowflakeId,
         input: NewMember,
@@ -83,7 +85,7 @@ impl MemberUseCases {
         self.add_scoped(
             tenant_id,
             input,
-            OperationActor::platform_for_tenant(tenant_id, actor),
+            OperationActor::trusted_for_tenant(tenant_id, actor),
         )
         .await
     }
@@ -102,14 +104,16 @@ impl MemberUseCases {
         .await
     }
 
-    pub async fn update_for_platform(
+    /// Trusted fixture write path; tenant membership is otherwise managed only
+    /// through the tenant domain entry or the local `seed` bootstrap.
+    pub async fn update_trusted(
         &self,
         tenant_id: SnowflakeId,
         member_id: SnowflakeId,
         changes: MemberChanges,
         actor: AuditActor,
     ) -> Result<Member, MemberError> {
-        let actor = OperationActor::platform_for_tenant(tenant_id, actor);
+        let actor = OperationActor::trusted_for_tenant(tenant_id, actor);
         if let Err(error) = self.ensure_tenant_exists(tenant_id).await {
             self.record_failure(
                 actor,
@@ -142,13 +146,15 @@ impl MemberUseCases {
         .await
     }
 
-    pub async fn restore_for_platform(
+    /// Trusted fixture write path; tenant membership is otherwise managed only
+    /// through the tenant domain entry or the local `seed` bootstrap.
+    pub async fn restore_trusted(
         &self,
         tenant_id: SnowflakeId,
         member_id: SnowflakeId,
         actor: AuditActor,
     ) -> Result<Member, MemberError> {
-        let actor = OperationActor::platform_for_tenant(tenant_id, actor);
+        let actor = OperationActor::trusted_for_tenant(tenant_id, actor);
         if let Err(error) = self.ensure_tenant_exists(tenant_id).await {
             self.record_failure(
                 actor,
@@ -658,7 +664,7 @@ mod tests {
 
         let active_member = services
             .member_commands
-            .add_for_platform(
+            .add_trusted(
                 active_tenant.id,
                 NewMember {
                     user_id: active_user.id,
@@ -669,7 +675,7 @@ mod tests {
             .unwrap();
         services
             .member_commands
-            .add_for_platform(
+            .add_trusted(
                 disabled_tenant.id,
                 NewMember {
                     user_id: active_user.id,
@@ -680,7 +686,7 @@ mod tests {
             .unwrap();
         let disabled_member = services
             .member_commands
-            .add_for_platform(
+            .add_trusted(
                 active_tenant.id,
                 NewMember {
                     user_id: disabled_member_user.id,
@@ -691,7 +697,7 @@ mod tests {
             .unwrap();
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 active_tenant.id,
                 disabled_member.id,
                 MemberChanges {
@@ -703,7 +709,7 @@ mod tests {
             .unwrap();
         let removed_member = services
             .member_commands
-            .add_for_platform(
+            .add_trusted(
                 active_tenant.id,
                 NewMember {
                     user_id: removed_member_user.id,
@@ -714,7 +720,7 @@ mod tests {
             .unwrap();
         services
             .member_commands
-            .update_for_platform(
+            .update_trusted(
                 active_tenant.id,
                 removed_member.id,
                 MemberChanges {

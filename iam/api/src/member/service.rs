@@ -19,7 +19,9 @@ impl MemberService {
         Self { pool }
     }
 
-    pub async fn list_for_platform(
+    /// Trusted tenant-scoped read for tests and local bootstrap fixtures.
+    /// No HTTP route reaches this helper and no platform permission implies it.
+    pub async fn list_trusted(
         &self,
         tenant_id: SnowflakeId,
         filter: MemberFilter,
@@ -38,7 +40,9 @@ impl MemberService {
         self.list_scoped(context.tenant_id(), filter, page).await
     }
 
-    pub async fn get_for_platform(
+    /// Trusted tenant-scoped read for tests and local bootstrap fixtures.
+    /// No HTTP route reaches this helper and no platform permission implies it.
+    pub async fn get_trusted(
         &self,
         tenant_id: SnowflakeId,
         member_id: SnowflakeId,

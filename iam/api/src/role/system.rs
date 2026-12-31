@@ -19,8 +19,6 @@ pub(crate) const PLATFORM_ADMIN: SystemRoleTemplate = SystemRoleTemplate {
         "platform:tenant:read",
         "platform:tenant:create",
         "platform:tenant:update",
-        "platform:member:read",
-        "platform:member:write",
         "platform:resource:read",
         "platform:permission:read",
         "platform:permission:grant",
@@ -100,7 +98,7 @@ mod tests {
     fn system_role_templates_are_explicit_valid_and_scoped() {
         validate_template(&PLATFORM_ADMIN).unwrap();
         validate_template(&TENANT_ADMIN).unwrap();
-        assert_eq!(PLATFORM_ADMIN.permissions.len(), 19);
+        assert_eq!(PLATFORM_ADMIN.permissions.len(), 17);
         assert_eq!(TENANT_ADMIN.permissions.len(), 10);
         for template in [PLATFORM_ADMIN, TENANT_ADMIN] {
             let unique: BTreeSet<_> = template.permissions.iter().copied().collect();
