@@ -4,14 +4,35 @@ import {
   createRole,
   deleteRole,
   getRole,
+  grantRolePermissions,
+  listPlatformPermissions,
+  listRolePermissions,
   listRoles,
+  revokeRolePermission,
   roleErrorMessage,
   updateRole,
 } from '@/api/roles'
 import type { ApiError } from '@/api/client'
-import type { Pagination, Role, RoleInput, RoleQuery, RoleStatus } from '@/types/role'
+import type {
+  Pagination,
+  Permission,
+  PermissionBindingProgress,
+  Role,
+  RoleInput,
+  RoleQuery,
+  RoleStatus,
+} from '@/types/role'
 
 type MutationKind = 'editor' | 'status' | 'delete'
+interface PendingPermissionBinding {
+  roleId: string
+  codes: string[]
+}
+interface PendingPermissionSync {
+  roleId: string
+  grantCodes: string[]
+  revokePermissions: Permission[]
+}
 
 export const useRoles = () => {
   const query = reactive<RoleQuery>({ page: 1, page_size: 20, sort: '-created_at' })
@@ -28,11 +49,22 @@ export const useRoles = () => {
   const editingRole = ref<Role | null>(null)
   const detailLoading = ref(false)
   const detailError = ref('')
+  const permissions = ref<Permission[]>([])
+  const permissionsLoading = ref(false)
+  const permissionsError = ref('')
+  const boundPermissions = ref<Permission[]>([])
+  const boundPermissionsLoading = ref(false)
+  const boundPermissionsError = ref('')
+  const permissionProgress = ref<PermissionBindingProgress | null>(null)
   const statusTarget = ref<Role | null>(null)
   const deleteTarget = ref<Role | null>(null)
   let listController: AbortController | undefined
   let detailController: AbortController | undefined
+  let permissionsController: AbortController | undefined
+  let boundPermissionsController: AbortController | undefined
   let mutationController: AbortController | undefined
+  let pendingPermissionBinding: PendingPermissionBinding | null = null
+  let pendingPermissionSync: PendingPermissionSync | null = null
   let disposed = false
 
   const load = async () => {
@@ -79,6 +111,16 @@ export const useRoles = () => {
     mutationError.value = ''
     codeConflict.value = false
   }
+  const pendingSyncTotal = (pending: PendingPermissionSync) =>
+    pending.grantCodes.length + pending.revokePermissions.length
+  const setPermissionProgress = (total: number) => {
+    permissionProgress.value = total > 0 ? { total } : null
+  }
+  const clearPendingPermissions = () => {
+    pendingPermissionBinding = null
+    pendingPermissionSync = null
+    permissionProgress.value = null
+  }
 
   const loadDetail = async () => {
     if (!editingId.value) return
@@ -98,21 +140,102 @@ export const useRoles = () => {
       if (!disposed && detailController === controller) detailLoading.value = false
     }
   }
+  const loadPermissions = async () => {
+    permissionsController?.abort()
+    const controller = new AbortController()
+    permissionsController = controller
+    permissionsLoading.value = true
+    permissionsError.value = ''
+    permissions.value = []
+    try {
+      const result = await listPlatformPermissions(controller.signal)
+      if (disposed || controller.signal.aborted) return
+      permissions.value = result
+    } catch (cause) {
+      if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
+        permissionsError.value = roleErrorMessage(cause)
+      }
+    } finally {
+      if (!disposed && permissionsController === controller) permissionsLoading.value = false
+    }
+  }
+  const loadBoundPermissions = async () => {
+    const id = editingId.value
+    if (!id) {
+      boundPermissionsController?.abort()
+      boundPermissions.value = []
+      boundPermissionsError.value = ''
+      boundPermissionsLoading.value = false
+      return
+    }
+    boundPermissionsController?.abort()
+    const controller = new AbortController()
+    boundPermissionsController = controller
+    boundPermissionsLoading.value = true
+    boundPermissionsError.value = ''
+    boundPermissions.value = []
+    try {
+      const result = await listRolePermissions(id, controller.signal)
+      if (!disposed && !controller.signal.aborted && editingId.value === id) {
+        boundPermissions.value = result
+      }
+    } catch (cause) {
+      if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
+        boundPermissionsError.value = roleErrorMessage(cause)
+      }
+    } finally {
+      if (!disposed && boundPermissionsController === controller) {
+        boundPermissionsLoading.value = false
+      }
+    }
+  }
+  const loadEditorPermissions = async () => {
+    if (editingId.value) await Promise.all([loadPermissions(), loadBoundPermissions()])
+    else await loadPermissions()
+  }
   const openEditor = (role?: Role) => {
     if (saving.value) return
     detailController?.abort()
+    permissionsController?.abort()
+    boundPermissionsController?.abort()
     clearMutationError()
+    clearPendingPermissions()
     editingId.value = role?.id ?? null
     editingRole.value = null
     detailError.value = ''
     detailLoading.value = false
+    permissions.value = []
+    permissionsError.value = ''
+    permissionsLoading.value = false
+    boundPermissions.value = []
+    boundPermissionsError.value = ''
+    boundPermissionsLoading.value = false
     editorOpen.value = true
-    if (role) void loadDetail()
+    if (role) {
+      void loadDetail()
+      void loadEditorPermissions()
+    } else {
+      void loadPermissions()
+    }
   }
   const closeEditor = () => {
     if (saving.value) return
     detailController?.abort()
+    permissionsController?.abort()
+    boundPermissionsController?.abort()
+    const incompleteBinding = pendingPermissionBinding !== null
+    const incompleteSync = pendingPermissionSync !== null
+    clearPendingPermissions()
     editorOpen.value = false
+    permissionsLoading.value = false
+    boundPermissionsLoading.value = false
+    if (incompleteBinding) {
+      success.value = '角色已创建，但权限绑定尚未完成。'
+      void load()
+    } else if (incompleteSync) {
+      success.value = '角色信息已更新，但权限同步尚未完成。'
+      void load()
+    }
   }
   const openStatus = (role: Role) => {
     if (saving.value || role.is_system) return
@@ -143,6 +266,7 @@ export const useRoles = () => {
     message: string,
     kind: MutationKind,
     creating = false,
+    describeError?: (cause: unknown) => string,
   ) => {
     if (saving.value || disposed) return false
     saving.value = true
@@ -164,8 +288,11 @@ export const useRoles = () => {
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
         const code = (cause as Partial<ApiError> | null)?.code
-        codeConflict.value = kind === 'editor' && !editingId.value && code === 'ROLE.CODE_CONFLICT'
-        if (code === 'ROLE.VERSION_CONFLICT') {
+        const pendingPermissionChange =
+          pendingPermissionBinding !== null || pendingPermissionSync !== null
+        codeConflict.value =
+          kind === 'editor' && creating && !pendingPermissionChange && code === 'ROLE.CODE_CONFLICT'
+        if (code === 'ROLE.VERSION_CONFLICT' && !pendingPermissionChange) {
           mutationError.value =
             kind === 'editor'
               ? '该角色已被其他管理员修改，请关闭弹窗后重新打开编辑以加载最新内容。'
@@ -173,7 +300,7 @@ export const useRoles = () => {
           await load()
           if (!disposed) syncTargets()
         } else {
-          mutationError.value = roleErrorMessage(cause)
+          mutationError.value = describeError?.(cause) ?? roleErrorMessage(cause)
         }
       }
       return false
@@ -181,29 +308,174 @@ export const useRoles = () => {
       if (!disposed) saving.value = false
     }
   }
-  const saveRole = (input: RoleInput) => {
-    const id = editingId.value
-    if (!editorOpen.value) return Promise.resolve(false)
-    if (!id)
-      return mutate(
-        (signal) => createRole(input, signal),
-        '角色已创建，当前为启用状态。',
-        'editor',
-        true,
-      )
-    const detail = editingRole.value
-    if (!detail) return Promise.resolve(false)
-    const description = input.description.trim()
+  const createRoleWithPermissions = (input: RoleInput) => {
+    if (saving.value || disposed) return Promise.resolve(false)
+    const existing = pendingPermissionBinding
+    let codes: string[]
+    if (existing) {
+      codes = existing.codes
+    } else {
+      if (permissionsLoading.value) {
+        mutationError.value = '权限列表仍在加载，请稍后重试。'
+        return Promise.resolve(false)
+      }
+      if (permissionsError.value) {
+        mutationError.value = permissionsError.value
+        return Promise.resolve(false)
+      }
+      if (!permissions.value.length) {
+        mutationError.value = '当前没有可绑定的权限，请刷新权限列表后重试。'
+        return Promise.resolve(false)
+      }
+      codes = [...new Set(input.permissionCodes ?? [])]
+      if (!codes.length) {
+        mutationError.value = '请至少选择一个权限。'
+        return Promise.resolve(false)
+      }
+      const available = new Set(permissions.value.map((permission) => permission.code))
+      if (codes.some((code) => !available.has(code))) {
+        mutationError.value = '所选权限已失效，请刷新权限列表后重试。'
+        return Promise.resolve(false)
+      }
+    }
+    const total = existing?.codes.length ?? codes.length
     return mutate(
-      (signal) =>
-        updateRole(
-          id,
-          { name: input.name, description: description || null, version: detail.version },
-          signal,
-        ),
-      '角色信息已更新。',
+      async (signal) => {
+        let binding = pendingPermissionBinding
+        if (!binding) {
+          const created = await createRole(
+            { code: input.code, name: input.name, description: input.description },
+            signal,
+          )
+          if (signal.aborted) return
+          binding = { roleId: created.id, codes }
+          pendingPermissionBinding = binding
+          setPermissionProgress(total)
+        }
+        const activeBinding = binding
+        await grantRolePermissions(activeBinding.roleId, activeBinding.codes, signal)
+        if (signal.aborted) return
+        clearPendingPermissions()
+      },
+      `角色已创建并绑定 ${total} 项权限。`,
       'editor',
+      true,
+      (cause) => {
+        if (!pendingPermissionBinding) return roleErrorMessage(cause)
+        const total = permissionProgress.value?.total
+        const status = total ? `（共 ${total} 项）` : ''
+        return `角色已创建，但权限绑定未完成${status}。${roleErrorMessage(cause)}`
+      },
     )
+  }
+  const synchronizePendingPermissions = async (
+    pending: PendingPermissionSync,
+    signal: AbortSignal,
+  ) => {
+    let current = pending
+    if (current.grantCodes.length) {
+      await grantRolePermissions(current.roleId, current.grantCodes, signal)
+      if (signal.aborted) return
+      current = { ...current, grantCodes: [] }
+      pendingPermissionSync = current
+      setPermissionProgress(pendingSyncTotal(current))
+    }
+    for (const permission of pending.revokePermissions) {
+      await revokeRolePermission(current.roleId, permission.id, signal)
+      if (signal.aborted) return
+      current = {
+        ...current,
+        revokePermissions: current.revokePermissions.filter((item) => item.id !== permission.id),
+      }
+      pendingPermissionSync = current
+      setPermissionProgress(pendingSyncTotal(current))
+    }
+    pendingPermissionSync = null
+    permissionProgress.value = null
+  }
+  const saveRoleEdit = (id: string, input: RoleInput) => {
+    if (saving.value || disposed) return Promise.resolve(false)
+    const existing = pendingPermissionSync
+    let nextSync: PendingPermissionSync | null = null
+    if (!existing) {
+      if (!editingRole.value) return Promise.resolve(false)
+      if (permissionsLoading.value) {
+        mutationError.value = '权限列表仍在加载，请稍后重试。'
+        return Promise.resolve(false)
+      }
+      if (permissionsError.value) {
+        mutationError.value = permissionsError.value
+        return Promise.resolve(false)
+      }
+      if (boundPermissionsLoading.value) {
+        mutationError.value = '当前已绑定权限仍在加载，请稍后重试。'
+        return Promise.resolve(false)
+      }
+      if (boundPermissionsError.value) {
+        mutationError.value = boundPermissionsError.value
+        return Promise.resolve(false)
+      }
+      if (!permissions.value.length) {
+        mutationError.value = '当前没有可绑定的权限，请刷新权限列表后重试。'
+        return Promise.resolve(false)
+      }
+      if (input.permissionCodes !== undefined) {
+        const selectedCodes = [...new Set(input.permissionCodes)]
+        const available = new Set(permissions.value.map((permission) => permission.code))
+        if (selectedCodes.some((code) => !available.has(code))) {
+          mutationError.value = '所选权限已失效，请刷新权限列表后重试。'
+          return Promise.resolve(false)
+        }
+        const boundCodes = new Set(boundPermissions.value.map((permission) => permission.code))
+        const selectedSet = new Set(selectedCodes)
+        const grantCodes = selectedCodes.filter((code) => !boundCodes.has(code))
+        const revokePermissions = boundPermissions.value.filter(
+          (permission) => !selectedSet.has(permission.code),
+        )
+        if (grantCodes.length || revokePermissions.length) {
+          nextSync = { roleId: id, grantCodes, revokePermissions }
+        }
+      }
+    }
+    const synchronize = existing ?? nextSync
+    const message = synchronize ? '角色信息已更新，权限已同步。' : '角色信息已更新。'
+    return mutate(
+      async (signal) => {
+        if (!existing) {
+          const detail = editingRole.value
+          if (!detail) return
+          await updateRole(
+            id,
+            {
+              name: input.name,
+              description: input.description.trim() || null,
+              version: detail.version,
+            },
+            signal,
+          )
+          if (signal.aborted) return
+        }
+        if (!synchronize) return
+        pendingPermissionSync = synchronize
+        setPermissionProgress(pendingSyncTotal(synchronize))
+        await synchronizePendingPermissions(synchronize, signal)
+      },
+      message,
+      'editor',
+      false,
+      (cause) => {
+        const pending = pendingPermissionSync
+        if (!pending) return roleErrorMessage(cause)
+        return `角色信息已更新，但权限同步未完成（剩余 ${pendingSyncTotal(pending)} 项）。${roleErrorMessage(cause)}`
+      },
+    )
+  }
+  const saveRole = (input: RoleInput) => {
+    if (saving.value || disposed) return Promise.resolve(false)
+    if (!editorOpen.value) return Promise.resolve(false)
+    const id = editingId.value
+    if (!id) return createRoleWithPermissions(input)
+    return saveRoleEdit(id, input)
   }
   const confirmStatus = () => {
     const role = statusTarget.value
@@ -226,6 +498,8 @@ export const useRoles = () => {
     listController?.abort()
     detailController?.abort()
     mutationController?.abort()
+    permissionsController?.abort()
+    boundPermissionsController?.abort()
   })
   return {
     query,
@@ -242,6 +516,13 @@ export const useRoles = () => {
     editingRole,
     detailLoading,
     detailError,
+    permissions,
+    permissionsLoading,
+    permissionsError,
+    boundPermissions,
+    boundPermissionsLoading,
+    boundPermissionsError,
+    permissionProgress,
     statusTarget,
     deleteTarget,
     load,
@@ -250,6 +531,9 @@ export const useRoles = () => {
     openEditor,
     closeEditor,
     loadDetail,
+    loadPermissions,
+    loadBoundPermissions,
+    loadEditorPermissions,
     openStatus,
     closeStatus,
     openDelete,

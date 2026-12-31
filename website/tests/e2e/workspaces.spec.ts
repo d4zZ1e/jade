@@ -43,6 +43,10 @@ test('多个工作空间未选择时直达工作台进入选择页，选择后�
   await page.goto('/users?page=2')
   await expect(page).toHaveURL((url) => url.pathname === '/workspaces')
   expect(new URL(page.url()).searchParams.get('redirect')).toBe('/users?page=2')
+  await expect(page.locator('.login-card')).toBeVisible()
+  await expect(page.locator('.login-intro')).toBeVisible()
+  await expect(page.locator('.login-form-panel')).toBeVisible()
+  await expect(page.locator('.login-form-panel input')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '选择工作空间', exact: true })).toBeVisible()
   await expect(
     page.getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true }),

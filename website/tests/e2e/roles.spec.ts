@@ -1,35 +1,99 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { navigateTo } from './helpers'
-import type { Role } from '../../src/types/role'
+import type { Permission, Role } from '../../src/types/role'
 
 const installRoles = async (page: Page, count = 2) => {
+  const permissions: Permission[] = [
+    {
+      id: '9101',
+      resource_id: '9001',
+      resource_code: 'platform:user',
+      scope: 'platform',
+      action: 'read',
+      code: 'platform:user:read',
+      status: 'active',
+      description: '查看平台用户',
+      created_at: '2026-12-31T00:00:00Z',
+      updated_at: '2026-12-31T00:00:00Z',
+    },
+    {
+      id: '9102',
+      resource_id: '9001',
+      resource_code: 'platform:user',
+      scope: 'platform',
+      action: 'create',
+      code: 'platform:user:create',
+      status: 'active',
+      description: '创建平台用户',
+      created_at: '2026-12-31T00:00:00Z',
+      updated_at: '2026-12-31T00:00:00Z',
+    },
+    {
+      id: '9103',
+      resource_id: '9002',
+      resource_code: 'platform:role',
+      scope: 'platform',
+      action: 'read',
+      code: 'platform:role:read',
+      status: 'active',
+      description: '查看平台角色',
+      created_at: '2026-12-31T00:00:00Z',
+      updated_at: '2026-12-31T00:00:00Z',
+    },
+    {
+      id: '9104',
+      resource_id: '9002',
+      resource_code: 'platform:role',
+      scope: 'platform',
+      action: 'create',
+      code: 'platform:role:create',
+      status: 'active',
+      description: '创建平台角色',
+      created_at: '2026-12-31T00:00:00Z',
+      updated_at: '2026-12-31T00:00:00Z',
+    },
+  ]
+  const roles = Array.from({ length: count }, (_, i): Role => {
+    const system = i === 0
+    return {
+      id: String(3001 + i),
+      tenant_id: null,
+      code: system ? 'platform_admin' : `role-${String(i + 1).padStart(2, '0')}`,
+      name: system ? '平台管理员' : `测试角色${String(i + 1).padStart(2, '0')}`,
+      description: system ? '内置平台管理员' : i % 2 === 0 ? null : `用于测试的角色${i + 1}`,
+      status: system || i % 2 ? 'active' : 'disabled',
+      is_system: system,
+      created_at: `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00Z`,
+      updated_at: '2026-12-31T00:00:00Z',
+      version: i + 1,
+    }
+  })
   const state = {
-    roles: Array.from({ length: count }, (_, i): Role => {
-      const system = i === 0
-      return {
-        id: String(3001 + i),
-        tenant_id: null,
-        code: system ? 'platform_admin' : `role-${String(i + 1).padStart(2, '0')}`,
-        name: system ? '平台管理员' : `测试角色${String(i + 1).padStart(2, '0')}`,
-        description: system ? '内置平台管理员' : i % 2 === 0 ? null : `用于测试的角色${i + 1}`,
-        status: system || i % 2 ? 'active' : 'disabled',
-        is_system: system,
-        created_at: `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00Z`,
-        updated_at: '2026-12-31T00:00:00Z',
-        version: i + 1,
-      }
-    }),
+    roles,
     writes: [] as {
       method: string
       body?: Record<string, unknown>
       id?: string
       version?: string | null
     }[],
+    permissions,
+    grants: [] as { roleId: string; codes: string[] }[],
+    revokes: [] as { roleId: string; permissionId: string }[],
+    bindings: Object.fromEntries(
+      roles.map((role, index) => [
+        role.id,
+        index === 0 ? permissions.map((permission) => permission.id) : index === 1 ? ['9101'] : [],
+      ]),
+    ) as Record<string, string[]>,
     listError: 0,
     detailError: 0,
     patchError: 0,
     deleteCode: '' as '' | 'ROLE.IN_USE',
+    permissionListError: 0,
+    boundPermissionsError: 0,
+    grantError: '' as '' | 'PERMISSION.NOT_ASSIGNABLE',
+    revokeError: '' as '' | 'PERMISSION.NOT_FOUND',
   }
   await page.route(/\/api\/v1\/platform\/roles(?:\/[0-9]+)?(?:\?.*)?$/, async (route) => {
     const request = route.request()
@@ -81,6 +145,7 @@ const installRoles = async (page: Page, count = 2) => {
       const index = state.roles.findIndex((item) => item.id === id)
       if (index < 0) return fail(404, 'ROLE.NOT_FOUND')
       state.roles.splice(index, 1)
+      if (id) delete state.bindings[id]
       return reply(null)
     }
     const body = request.postDataJSON() as Record<string, unknown>
@@ -101,6 +166,7 @@ const installRoles = async (page: Page, count = 2) => {
         version: 1,
       }
       state.roles.push(role)
+      state.bindings[role.id] = []
       return reply(role)
     }
     if (state.patchError) return fail(state.patchError, 'AUTH.PERMISSION_DENIED')
@@ -111,6 +177,103 @@ const installRoles = async (page: Page, count = 2) => {
     Object.assign(role, body)
     role.version = nextVersion
     return reply(role)
+  })
+  await page.route(/\/api\/v1\/platform\/permissions(?:\?.*)?$/, async (route) => {
+    const request = route.request()
+    if (request.method() !== 'GET') return route.fulfill({ status: 405, json: {} })
+    if (state.permissionListError)
+      return route.fulfill({
+        status: state.permissionListError,
+        json: {
+          code: 'AUTH.PERMISSION_DENIED',
+          message: 'server detail',
+          data: null,
+          request_id: 'role-test-request',
+        },
+      })
+    const url = new URL(request.url())
+    const scope = url.searchParams.get('scope')
+    const status = url.searchParams.get('status')
+    const items = state.permissions.filter(
+      (item) => (!scope || item.scope === scope) && (!status || item.status === status),
+    )
+    const current = Math.max(1, Number(url.searchParams.get('page') || 1))
+    const size = Math.max(1, Number(url.searchParams.get('page_size') || 100))
+    const total = items.length
+    return route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data: items.slice((current - 1) * size, current * size),
+        pagination: {
+          page: current,
+          page_size: size,
+          total,
+          total_pages: Math.ceil(total / size),
+          has_next: current * size < total,
+        },
+        request_id: 'role-test-request',
+      },
+    })
+  })
+  await page.route(/\/api\/v1\/platform\/roles\/[0-9]+\/permissions$/, async (route) => {
+    const request = route.request()
+    const method = request.method()
+    const roleId = new URL(request.url()).pathname.split('/')[5]!
+    const fail = (status: number, code: string) =>
+      route.fulfill({
+        status,
+        json: { code, message: 'server detail', data: null, request_id: 'role-test-request' },
+      })
+    const reply = (data: unknown) =>
+      route.fulfill({
+        json: { code: 200, message: 'success', data, request_id: 'role-test-request' },
+      })
+    if (method === 'GET') {
+      if (state.boundPermissionsError)
+        return fail(state.boundPermissionsError, 'AUTH.PERMISSION_DENIED')
+      if (!state.roles.some((role) => role.id === roleId)) return fail(404, 'ROLE.NOT_FOUND')
+      const ids = new Set(state.bindings[roleId] ?? [])
+      return reply(state.permissions.filter((permission) => ids.has(permission.id)))
+    }
+    if (method !== 'POST') return route.fulfill({ status: 405, json: {} })
+    const body = request.postDataJSON() as { permission_codes?: unknown }
+    if (state.grantError) return fail(422, state.grantError)
+    if (!state.roles.some((role) => role.id === roleId)) return fail(404, 'ROLE.NOT_FOUND')
+    const codes = Array.isArray(body.permission_codes)
+      ? body.permission_codes.map((code) => String(code))
+      : []
+    if (!codes.length) return fail(422, 'PERMISSION.NOT_FOUND')
+    const matched = codes.map((code) => state.permissions.find((item) => item.code === code))
+    if (matched.some((permission) => !permission)) return fail(422, 'PERMISSION.NOT_FOUND')
+    state.grants.push({ roleId, codes })
+    state.bindings[roleId] = [
+      ...new Set([
+        ...(state.bindings[roleId] ?? []),
+        ...matched.map((permission) => permission!.id),
+      ]),
+    ]
+    return reply(matched)
+  })
+  await page.route(/\/api\/v1\/platform\/roles\/[0-9]+\/permissions\/[0-9]+$/, async (route) => {
+    const request = route.request()
+    if (request.method() !== 'DELETE') return route.fulfill({ status: 405, json: {} })
+    const parts = new URL(request.url()).pathname.split('/')
+    const roleId = parts[5]!
+    const permissionId = parts[7]!
+    const fail = (status: number, code: string) =>
+      route.fulfill({
+        status,
+        json: { code, message: 'server detail', data: null, request_id: 'role-test-request' },
+      })
+    if (state.revokeError) return fail(404, state.revokeError)
+    if (!state.permissions.some((permission) => permission.id === permissionId))
+      return fail(404, 'PERMISSION.NOT_FOUND')
+    state.bindings[roleId] = (state.bindings[roleId] ?? []).filter((id) => id !== permissionId)
+    state.revokes.push({ roleId, permissionId })
+    return route.fulfill({
+      json: { code: 200, message: 'success', data: null, request_id: 'role-test-request' },
+    })
   })
   return state
 }
@@ -150,6 +313,9 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
   await modal.getByLabel('角色编码', { exact: true }).fill(' Ops.Auditor ')
   await modal.getByLabel('角色名称', { exact: true }).fill(' 运维审计员 ')
   await modal.getByLabel('角色描述', { exact: true }).fill(' 负责审计平台运维操作 ')
+  await modal.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }).click()
+  await modal.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }).click()
+  await expect(modal).toContainText('已选择 2 项权限')
   await modal.getByRole('button', { name: '创建角色', exact: true }).click()
   await expect(modal).toBeHidden()
   await expect(page.getByRole('status').filter({ hasText: '角色已创建' })).toBeVisible()
@@ -158,11 +324,24 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
     method: 'POST',
     body: { code: 'ops.auditor', name: '运维审计员', description: '负责审计平台运维操作' },
   })
+  expect(state.grants).toEqual([
+    {
+      roleId: '9223372036854775807',
+      codes: ['platform:user:read', 'platform:role:read'],
+    },
+  ])
   await page.getByRole('button', { name: '编辑 ops.auditor', exact: true }).click()
   const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
   await expect(edit.getByLabel('角色编码', { exact: true })).toBeDisabled()
   await expect(edit.getByLabel('角色编码', { exact: true })).toHaveValue('ops.auditor')
   await expect(edit.getByLabel('角色名称', { exact: true })).toBeFocused()
+  await expect(
+    edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }),
+  ).toHaveAttribute('aria-checked', 'true')
+  await expect(
+    edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }),
+  ).toHaveAttribute('aria-checked', 'true')
+  await expect(edit).toContainText('已选择 2 项权限')
   await edit.getByLabel('角色名称', { exact: true }).fill('运维审计（更新）')
   await edit.getByLabel('角色描述', { exact: true }).fill('')
   await edit.getByRole('button', { name: '保存修改', exact: true }).click()
@@ -173,6 +352,8 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
     id: '9223372036854775807',
     body: { version: 1, name: '运维审计（更新）', description: null },
   })
+  expect(state.grants).toHaveLength(1)
+  expect(state.revokes).toHaveLength(0)
   await page.getByRole('button', { name: '停用 ops.auditor', exact: true }).click()
   const stop = page.getByRole('dialog', { name: '停用角色', exact: true })
   await expect(stop).toContainText('运维审计（更新）')
@@ -218,6 +399,7 @@ test('字段校验、编码冲突保留输入并可修正重试', async ({ page 
   await modal.getByLabel('角色编码', { exact: true }).fill('role-02')
   await modal.getByLabel('角色名称', { exact: true }).fill('保留这个名称')
   await modal.getByLabel('角色描述', { exact: true }).fill('保留这个描述')
+  await modal.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }).click()
   await modal.getByRole('button', { name: '创建角色', exact: true }).click()
   await expect(modal.getByText('该角色编码已存在，请使用其他编码。')).toBeVisible()
   await expect(modal.getByLabel('角色编码', { exact: true })).toBeFocused()
@@ -227,6 +409,171 @@ test('字段校验、编码冲突保留输入并可修正重试', async ({ page 
   await modal.getByRole('button', { name: '创建角色', exact: true }).click()
   await expect(modal).toBeHidden()
   expect(state.writes).toHaveLength(2)
+  expect(state.grants).toEqual([{ roleId: '9223372036854775807', codes: ['platform:user:read'] }])
+})
+
+test('创建弹窗权限目录加载失败可重试并展示权限树', async ({ page }) => {
+  const state = await installRoles(page)
+  state.permissionListError = 403
+  await page.goto('/roles')
+  const modal = await openCreate(page)
+  await expect(modal.getByRole('alert')).toContainText('权限列表加载失败')
+  await expect(modal.getByRole('alert')).toContainText('没有执行此操作的权限')
+  await expect(modal.getByRole('button', { name: '创建角色', exact: true })).toBeDisabled()
+  state.permissionListError = 0
+  await modal.getByRole('button', { name: '重试加载权限', exact: true }).click()
+  await expect(modal.getByRole('tree', { name: '可分配权限' })).toBeVisible()
+  await expect(
+    modal.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }),
+  ).toBeVisible()
+})
+
+test('权限绑定失败保留弹窗，重试整批提交且不重复创建角色', async ({ page }) => {
+  const state = await installRoles(page)
+  state.grantError = 'PERMISSION.NOT_ASSIGNABLE'
+  await page.goto('/roles')
+  const modal = await openCreate(page)
+  await modal.getByLabel('角色编码', { exact: true }).fill('ops.auditor')
+  await modal.getByLabel('角色名称', { exact: true }).fill('运维审计员')
+  await modal.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }).click()
+  await modal.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }).click()
+  await modal.getByRole('button', { name: '创建角色', exact: true }).click()
+  await expect(modal.getByRole('alert')).toContainText('角色已创建，但权限绑定未完成')
+  await expect(modal.getByRole('alert')).toContainText('共 2 项')
+  await expect(modal.getByRole('alert')).toContainText('不可分配')
+  await expect(modal.getByLabel('角色名称', { exact: true })).toBeDisabled()
+  expect(state.writes.filter((write) => write.method === 'POST')).toHaveLength(1)
+  expect(state.grants).toEqual([])
+  state.grantError = ''
+  await modal.getByRole('button', { name: '重试绑定权限', exact: true }).click()
+  await expect(modal).toBeHidden()
+  expect(state.writes.filter((write) => write.method === 'POST')).toHaveLength(1)
+  expect(state.grants).toEqual([
+    {
+      roleId: '9223372036854775807',
+      codes: ['platform:user:read', 'platform:role:read'],
+    },
+  ])
+  await expect(
+    page.getByRole('status').filter({ hasText: '角色已创建并绑定 2 项权限' }),
+  ).toBeVisible()
+})
+
+test('编辑弹窗加载已绑定权限并支持增删差异同步', async ({ page }) => {
+  const state = await installRoles(page)
+  await page.goto('/roles')
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
+  await expect(edit.getByRole('tree', { name: '可分配权限' })).toBeVisible()
+  const userRead = edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true })
+  const roleRead = edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true })
+  await expect(userRead).toHaveAttribute('aria-checked', 'true')
+  await expect(roleRead).toHaveAttribute('aria-checked', 'false')
+  await expect(edit).toContainText('已选择 1 项权限')
+  await userRead.click()
+  await roleRead.click()
+  await expect(userRead).toHaveAttribute('aria-checked', 'false')
+  await expect(roleRead).toHaveAttribute('aria-checked', 'true')
+  await expect(edit).toContainText('已选择 1 项权限')
+  await edit.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(edit).toBeHidden()
+  expect(state.writes).toEqual([
+    {
+      method: 'PATCH',
+      id: '3002',
+      body: { version: 2, name: '测试角色02', description: '用于测试的角色2' },
+    },
+  ])
+  expect(state.grants).toEqual([{ roleId: '3002', codes: ['platform:role:read'] }])
+  expect(state.revokes).toEqual([{ roleId: '3002', permissionId: '9101' }])
+  await expect(
+    page.getByRole('status').filter({ hasText: '角色信息已更新，权限已同步' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  await expect(
+    edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }),
+  ).toHaveAttribute('aria-checked', 'true')
+  await expect(
+    edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }),
+  ).toHaveAttribute('aria-checked', 'false')
+  await edit.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(edit).toBeHidden()
+})
+
+test('编辑允许清空全部权限并撤销绑定', async ({ page }) => {
+  const state = await installRoles(page)
+  await page.goto('/roles')
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
+  const userRead = edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true })
+  await expect(userRead).toHaveAttribute('aria-checked', 'true')
+  await userRead.click()
+  await expect(edit).toContainText('已选择 0 项权限')
+  await edit.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(edit).toBeHidden()
+  expect(state.grants).toEqual([])
+  expect(state.revokes).toEqual([{ roleId: '3002', permissionId: '9101' }])
+})
+
+test('编辑已绑定权限加载失败可重试，加载完成前禁用保存', async ({ page }) => {
+  const state = await installRoles(page)
+  state.boundPermissionsError = 403
+  await page.goto('/roles')
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
+  await expect(edit.getByRole('alert')).toContainText('已绑定权限加载失败')
+  await expect(edit.getByRole('alert')).toContainText('没有执行此操作的权限')
+  await expect(edit.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled()
+  state.boundPermissionsError = 0
+  await edit.getByRole('button', { name: '重试加载权限', exact: true }).click()
+  await expect(edit.getByRole('tree', { name: '可分配权限' })).toBeVisible()
+  await expect(
+    edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }),
+  ).toHaveAttribute('aria-checked', 'true')
+  await expect(edit.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled()
+})
+
+test('编辑权限同步部分失败后重试只继续剩余步骤且不重复更新资料', async ({ page }) => {
+  const state = await installRoles(page)
+  state.revokeError = 'PERMISSION.NOT_FOUND'
+  await page.goto('/roles')
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
+  await edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }).click()
+  await edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }).click()
+  await edit.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(edit.getByRole('alert')).toContainText('角色信息已更新，但权限同步未完成')
+  await expect(edit.getByRole('alert')).toContainText('剩余 1 项')
+  await expect(edit.getByLabel('角色名称', { exact: true })).toBeDisabled()
+  expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(1)
+  expect(state.grants).toEqual([{ roleId: '3002', codes: ['platform:role:read'] }])
+  expect(state.revokes).toEqual([])
+  state.revokeError = ''
+  await edit.getByRole('button', { name: '重试同步权限', exact: true }).click()
+  await expect(edit).toBeHidden()
+  expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(1)
+  expect(state.grants).toEqual([{ roleId: '3002', codes: ['platform:role:read'] }])
+  expect(state.revokes).toEqual([{ roleId: '3002', permissionId: '9101' }])
+  await expect(
+    page.getByRole('status').filter({ hasText: '角色信息已更新，权限已同步' }),
+  ).toBeVisible()
+})
+
+test('编辑权限同步中断后关闭弹窗提示未完成', async ({ page }) => {
+  const state = await installRoles(page)
+  state.revokeError = 'PERMISSION.NOT_FOUND'
+  await page.goto('/roles')
+  await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
+  await edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }).click()
+  await edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }).click()
+  await edit.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(edit.getByRole('alert')).toContainText('权限同步未完成')
+  await edit.getByRole('button', { name: '关闭弹窗', exact: true }).click()
+  await expect(edit).toBeHidden()
+  await expect(
+    page.getByRole('status').filter({ hasText: '角色信息已更新，但权限同步尚未完成' }),
+  ).toBeVisible()
 })
 
 test('服务端分页、每页数量、状态筛选与筛选内启停', async ({ page }) => {

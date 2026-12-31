@@ -214,6 +214,9 @@ test('统一登录只提交用户名和密码，多工作空间进入选择页�
   expect(body).not.toHaveProperty('tenant_id')
   expect(cookieHeader).toBeUndefined()
   await expect(page.getByRole('heading', { name: '选择工作空间', exact: true })).toBeVisible()
+  await expect(page.locator('.login-card')).toBeVisible()
+  await expect(page.locator('.login-intro')).toBeVisible()
+  await expect(page.locator('.login-form-panel input')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^进入工作空间：/ })).toHaveCount(3)
   await expect(
     page.getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true }),

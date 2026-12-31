@@ -84,11 +84,11 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览。主导航按当前工作空间范围过滤：平台工作空间显示三个平台管理入口，租户工作空间仅显示工作空间概览。根地址 `/` 以及单工作空间登录按当前工作空间进入对应首页；有效的原页面查询与锚点仍会保留。
 
-`/login` 是独立登录页，`/workspaces` 是多个工作空间时的独立选择页，两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
+`/login` 是独立登录页，`/workspaces` 是多个工作空间时的选择页，复用同一双栏卡片并在登录完成后以工作空间选择直接替换右栏登录表单；两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
 ## 登录页面
 
-独立登录页位于 `/login`；未登录访问工作台会自动进入登录页，已登录访问登录页则跳转当前工作空间首页，尚未选择且存在多个工作空间时进入 `/workspaces`。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md) 与 [工作空间选择页覆盖](design-system/jade-scaffold/pages/workspaces.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
+独立登录页位于 `/login`；未登录访问工作台会自动进入登录页，已登录访问登录页则跳转当前工作空间首页，尚未选择且存在多个工作空间时进入 `/workspaces`。桌面显示蓝白双栏卡片，小屏上下堆叠；工作空间选择页复用同一外壳，登录完成后左栏简介保持原位，右栏登录表单直接被工作空间选择替换。页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md) 与 [工作空间选择页覆盖](design-system/jade-scaffold/pages/workspaces.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
 
 表单包含用户名、密码与登录按钮，两者均必填。用户名提交时去除首尾空白，密码原样处理。密码显隐按钮不改变输入值或触发表单提交；校验和请求期间显示 loading，同步禁用两个输入、显隐按钮及登录按钮，重复提交被忽略。
 
@@ -98,7 +98,7 @@ HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）�
 
 令牌、过期时间与 Workspace 模型（`user`、`workspaces`、`defaultWorkspaceId`）以及本地 `selectedWorkspaceId` 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。旧版仅含 `auth_context` 或 `selectedWorkspaceId` 不属于列表的存储会安全清除。`isPlatformAdmin` 由是否存在 `PLATFORM` 工作空间推导，`tenantWorkspaces` 提供全部可见租户工作空间，前端不从用户名或 Token 内容推断资格。`defaultWorkspaceId` 作为服务端默认建议保留；存在多个工作空间时仍由用户在 `/workspaces` 明确选择。
 
-工作台在桌面侧栏品牌标题下方和移动导航抽屉标题下方显示 Workspace 选择器。存在多个工作空间时使用下拉菜单并按响应顺序展示名称、平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示；侧栏收起后仍保留可访问名称与 tooltip，开启“折叠后显示菜单名”时显示可见名称。选择平台工作空间只更新本地 `selectedWorkspaceId`，不请求切换接口；选择租户工作空间调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`，成功后以新 Access Token、Refresh Token、到期时间和最新 Workspace 模型原子替换会话并进入目标工作空间首页，失败时保留原会话、当前选择并显示中文提示。平台与租户工作空间显示不同主导航，实际权限始终由后端判定。`/workspaces` 选择页展示用户名称、全部工作空间、平台／租户范围及租户 ID，提供进入中状态、失败提示、空状态与退出登录。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
+工作台在桌面侧栏品牌标题下方和移动导航抽屉标题下方显示 Workspace 选择器。存在多个工作空间时使用下拉菜单并按响应顺序展示名称、平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示；侧栏收起后仍保留可访问名称与 tooltip，开启“折叠后显示菜单名”时显示可见名称。选择平台工作空间只更新本地 `selectedWorkspaceId`，不请求切换接口；选择租户工作空间调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`，成功后以新 Access Token、Refresh Token、到期时间和最新 Workspace 模型原子替换会话并进入目标工作空间首页，失败时保留原会话、当前选择并显示中文提示。平台与租户工作空间显示不同主导航，实际权限始终由后端判定。`/workspaces` 选择页复用登录双栏卡片并在右栏展示用户问候、全部工作空间、平台／租户范围及租户 ID，提供进入中状态、失败提示、空状态与退出登录。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
 
 受保护 API 直接通过 `httpClient` 发起请求，请求拦截器会自动设置 `Authorization: Bearer <Access Token>`；距到期不足 30 秒时先合并刷新。业务响应为 401 时强制刷新并以新令牌重试原请求，最多重试一次；并发 401 共用刷新，迟到的旧令牌 401 复用已经刷新的令牌。刷新只提交原 Refresh Token，不轮换或延长其有效期，并保留 Workspace 模型与当前选择。
 
@@ -250,8 +250,8 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 
 从导航进入“角色管理”或访问 `/roles`。页面沿用租户管理与用户管理的铺满双卡片布局、登录守卫、令牌刷新和分页交互，提供平台角色列表、状态筛选、创建、名称与描述编辑、启用与停用确认及删除。
 
-列表调用 `GET /api/v1/platform/roles`；编辑前通过 `GET /api/v1/platform/roles/{role_id}` 取得最新详情；创建调用 `POST /api/v1/platform/roles`，提交规范化后的角色编码、名称与可选描述；资料编辑与启停调用 `PATCH /api/v1/platform/roles/{role_id}`，删除调用 `DELETE /api/v1/platform/roles/{role_id}?version=`，所有更新与删除都携带读取到的 `version`。角色编码创建后不可修改，描述留空时编辑提交 `null` 清除。新角色默认启用；系统角色（`is_system = true`）由可信初始化维护，操作列只显示受保护说明，不提供编辑、启停或删除入口。版本冲突（412）会刷新列表并把启停与删除弹窗同步为最新状态与版本后重试；仍被分配的角色删除返回 `ROLE.IN_USE`，需先解除分配。
+列表调用 `GET /api/v1/platform/roles`；编辑前通过 `GET /api/v1/platform/roles/{role_id}` 取得最新详情；创建调用 `POST /api/v1/platform/roles`，提交规范化后的角色编码、名称与可选描述，创建成功后一次调用 `POST /api/v1/platform/roles/{role_id}/permissions`，以 `permission_codes` 列表提交全部所选权限；资料编辑与启停调用 `PATCH /api/v1/platform/roles/{role_id}`，删除调用 `DELETE /api/v1/platform/roles/{role_id}?version=`，所有更新与删除都携带读取到的 `version`。创建与编辑弹窗都会通过 `GET /api/v1/platform/permissions` 分页加载当前账号可访问的 active 平台权限目录，以按资源分组的树视图展示；创建要求至少选择一项，编辑还会并行调用 `GET /api/v1/platform/roles/{role_id}/permissions` 加载当前已绑定权限并回填勾选，允许取消全部勾选并在保存时撤销全部权限。权限目录或已绑定权限加载失败可重试，加载完成前禁止提交。编辑保存时先更新角色资料，再按差异一次批量授予新增权限，并按已绑定 `Permission.id` 逐个调用 `DELETE /api/v1/platform/roles/{role_id}/permissions/{permission_id}` 撤销移除的权限；权限同步后段失败会保留弹窗与待同步项并锁定表单，重试只继续剩余的授予或撤销步骤，不重复更新资料或授予已成功项；关闭未完成同步的弹窗会刷新列表并提示角色资料已更新但权限同步尚未完成。创建时批量权限绑定失败会保留弹窗与待绑定权限，重试整批提交且不重复创建角色。角色编码创建后不可修改，描述留空时编辑提交 `null` 清除。新角色默认启用；系统角色（`is_system = true`）由可信初始化维护，操作列只显示受保护说明，不提供编辑、启停或删除入口。版本冲突（412）会刷新列表并把启停与删除弹窗同步为最新状态与版本后重试；编辑资料更新遇版本冲突时保留输入并提示关闭后重新打开以加载最新内容；仍被分配的角色删除返回 `ROLE.IN_USE`，需先解除分配。
 
-这些接口由后端的平台权限控制：读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`。本页只管理平台域角色，不包含租户作用域角色、角色权限授予或主体角色分配。角色编码冲突关联到编码字段，其他失败保留输入并可重试；提交期间防止重复操作，页面离开取消未完成请求。
+这些接口由后端的平台权限控制：角色读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`；权限目录与角色已绑定权限读取需要 `platform:permission:read`，权限授予需要 `platform:permission:grant`，权限撤销需要 `platform:permission:revoke`。本页只管理平台域角色，支持创建时绑定平台权限以及编辑时查看、增删并同步角色权限，不包含租户作用域角色及主体角色分配。角色编码冲突关联到编码字段，权限不可分配或失效会提示刷新后重试；其他失败保留输入并可重试，提交期间防止重复操作，页面离开取消未完成请求。
 
 页面设计见 [roles.md](design-system/jade-scaffold/pages/roles.md)，实现与验证记录见 [角色管理验证](docs/role-management-verification.md)。浏览器自动测试采用隔离接口数据，不创建或修改真实角色。

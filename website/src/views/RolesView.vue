@@ -33,6 +33,13 @@ const {
   editingRole,
   detailLoading,
   detailError,
+  permissions,
+  permissionsLoading,
+  permissionsError,
+  boundPermissions,
+  boundPermissionsLoading,
+  boundPermissionsError,
+  permissionProgress,
   statusTarget,
   deleteTarget,
 } = roles
@@ -282,7 +289,7 @@ watch(editingRole, async (role) => {
     aria-modal="true"
     :aria-label="editingId ? '编辑角色' : '创建角色'"
     class="role-modal"
-    :style="{ width: 'min(520px, calc(100vw - 32px))' }"
+    :style="{ width: 'min(640px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
@@ -315,8 +322,16 @@ watch(editingRole, async (role) => {
       :pending="saving"
       :error="mutationError"
       :code-conflict="codeConflict"
+      :permissions="permissions"
+      :permissions-loading="permissionsLoading"
+      :permissions-error="permissionsError"
+      :bound-permissions="boundPermissions"
+      :bound-permissions-loading="boundPermissionsLoading"
+      :bound-permissions-error="boundPermissionsError"
+      :binding-progress="permissionProgress"
       @submit="roles.saveRole"
       @cancel="roles.closeEditor"
+      @retry-permissions="roles.loadEditorPermissions"
     />
   </NModal>
   <NModal

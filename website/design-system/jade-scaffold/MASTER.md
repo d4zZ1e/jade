@@ -19,7 +19,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 | [pages/users.md](pages/users.md)                             | 当前用户页的列、资料编辑、冲突关联、分页和弹窗差异                   |
 | [pages/roles.md](pages/roles.md)                             | 当前角色页的列、系统角色只读、版本冲突恢复、分页和弹窗差异           |
 | [pages/login.md](pages/login.md)                             | 登录页独立布局、固定浅色和表单尺寸覆盖                               |
-| [pages/workspaces.md](pages/workspaces.md)                   | 工作空间选择页独立布局、固定浅色、列表与状态覆盖                     |
+| [pages/workspaces.md](pages/workspaces.md)                   | 工作空间选择页复用登录双栏卡片、右栏替换与列表状态覆盖               |
 | `src/theme/tokens.ts`、`src/styles/global.css`               | 语义 token、Naive UI overrides 与共享样式实现                        |
 | `src/stores/settings.ts`、`src/layouts/AppLayout.vue`        | 框架默认值、合法偏好范围与响应式实现                                 |
 | [紧凑布局验收](../../docs/compact-workspace-verification.md) | 已执行检查与实际限制；不代替设计规则                                 |
@@ -68,7 +68,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 
 平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间只显示 `/workspace` 工作空间概览，用于展示当前工作空间、工作空间 ID、租户 ID 与账号信息。主导航按 `workspace.scope` 区分，不从用户名或 Token 内容推断权限。根地址与单工作空间登录按范围进入对应首页：平台 `/tenants`、租户 `/workspace`。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
 
-除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立固定蓝白浅色布局，只提供用户名与密码，不渲染工作台外壳，不改变已保存的工作台主题偏好，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 继承固定浅色视觉体系，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
+除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立固定蓝白浅色布局，只提供用户名与密码，不渲染工作台外壳，不改变已保存的工作台主题偏好，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 复用登录页固定浅色双栏卡片，在登录完成后以工作空间选择直接替换右栏登录表单，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
 
 ## 语义色彩
 

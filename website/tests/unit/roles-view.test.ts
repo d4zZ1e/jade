@@ -3,13 +3,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import RolesView from '@/views/RolesView.vue'
 import * as api from '@/api/roles'
-import type { Role } from '@/types/role'
+import type { Permission, Role } from '@/types/role'
 
 vi.mock('@/api/roles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/roles')>()),
   listRoles: vi.fn(),
+  listPlatformPermissions: vi.fn(),
+  listRolePermissions: vi.fn(),
   getRole: vi.fn(),
   createRole: vi.fn(),
+  grantRolePermissions: vi.fn(),
+  revokeRolePermission: vi.fn(),
   updateRole: vi.fn(),
   deleteRole: vi.fn(),
 }))
@@ -34,6 +38,27 @@ const systemRole: Role = {
   is_system: true,
   version: 1,
 }
+const permissionRead: Permission = {
+  id: '9223372036854775001',
+  resource_id: '9223372036854775000',
+  resource_code: 'platform:user',
+  scope: 'platform',
+  action: 'read',
+  code: 'platform:user:read',
+  status: 'active',
+  description: '查看平台用户',
+  created_at: '2026-12-31T00:00:00Z',
+  updated_at: '2026-12-31T00:00:00Z',
+}
+const permissionRoleRead: Permission = {
+  ...permissionRead,
+  id: '9223372036854775002',
+  resource_id: '9223372036854775003',
+  resource_code: 'platform:role',
+  code: 'platform:role:read',
+  description: '查看平台角色',
+}
+const permissions = [permissionRead, permissionRoleRead]
 const pagination = { page: 1, page_size: 20, total: 2, total_pages: 1, has_next: false }
 let wrapper: VueWrapper | undefined
 const buttons = () => Array.from(document.querySelectorAll('button'))
@@ -62,18 +87,33 @@ const setFieldValue = (id: string, value: string) => {
   field.value = value
   field.dispatchEvent(new Event('input'))
 }
+const selectPermission = async (code: string) => {
+  const node = Array.from(document.querySelectorAll('[role="treeitem"]')).find((item) =>
+    item.textContent?.includes(code),
+  ) as HTMLElement | undefined
+  if (!node) throw new Error(`未找到权限节点：${code}`)
+  node.click()
+  await flushPromises()
+}
 const mountView = async () => {
   wrapper = mount(RolesView, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.mocked(api.listRoles).mockResolvedValue({
     items: [systemRole, customRole],
     pagination,
   })
+  vi.mocked(api.listPlatformPermissions).mockResolvedValue(permissions)
+  vi.mocked(api.listRolePermissions).mockResolvedValue([permissionRead])
   vi.mocked(api.getRole).mockResolvedValue(customRole)
   vi.mocked(api.createRole).mockResolvedValue(customRole)
+  vi.mocked(api.grantRolePermissions).mockImplementation(async (_roleId, codes) =>
+    codes.map((code) => (code === permissionRoleRead.code ? permissionRoleRead : permissionRead)),
+  )
+  vi.mocked(api.revokeRolePermission).mockResolvedValue(undefined)
   vi.mocked(api.updateRole).mockResolvedValue(customRole)
   vi.mocked(api.deleteRole).mockResolvedValue(undefined)
 })
@@ -127,11 +167,17 @@ describe('角色管理页面', () => {
     setFieldValue('role-code', ' Ops.Auditor ')
     setFieldValue('role-name', '运维审计员')
     setFieldValue('role-description', ' 负责审计平台运维操作 ')
+    await selectPermission(permissionRead.code)
     await flushPromises()
     findDialogButton('创建角色', '创建角色').click()
     await flushPromises()
     expect(api.createRole).toHaveBeenCalledWith(
       { code: ' Ops.Auditor ', name: '运维审计员', description: ' 负责审计平台运维操作 ' },
+      expect.any(AbortSignal),
+    )
+    expect(api.grantRolePermissions).toHaveBeenCalledWith(
+      customRole.id,
+      [permissionRead.code],
       expect.any(AbortSignal),
     )
     expect(view.text()).toContain('角色已创建')
@@ -144,6 +190,7 @@ describe('角色管理页面', () => {
     await flushPromises()
     setFieldValue('role-code', 'platform.auditor')
     setFieldValue('role-name', '新审计角色')
+    await selectPermission(permissionRead.code)
     await flushPromises()
     findDialogButton('创建角色', '创建角色').click()
     await flushPromises()
@@ -156,11 +203,64 @@ describe('角色管理页面', () => {
     expect((document.getElementById('role-name') as HTMLInputElement).value).toBe('新审计角色')
   })
 
-  it('编辑先加载详情并禁用编码，保存仅提交名称、描述与详情版本', async () => {
+  it('创建权限目录加载失败支持重试，重试后可将所选权限绑定到新角色', async () => {
+    vi.mocked(api.listPlatformPermissions).mockRejectedValueOnce({ status: 403 })
+    const view = await mountView()
+    findTextButton('创建角色').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('权限列表加载失败')
+    expect(document.body.textContent).toContain('没有执行此操作的权限')
+    expect(findDialogButton('创建角色', '创建角色').disabled).toBe(true)
+    findDialogButton('创建角色', '重试加载权限').click()
+    await flushPromises()
+    setFieldValue('role-code', 'ops.auditor')
+    setFieldValue('role-name', '运维审计员')
+    await selectPermission(permissionRoleRead.code)
+    findDialogButton('创建角色', '创建角色').click()
+    await flushPromises()
+    expect(api.grantRolePermissions).toHaveBeenCalledWith(
+      customRole.id,
+      [permissionRoleRead.code],
+      expect.any(AbortSignal),
+    )
+    expect(view.text()).toContain('角色已创建并绑定 1 项权限')
+  })
+
+  it('权限绑定失败保留创建弹窗，重试时不再重复创建角色', async () => {
+    vi.mocked(api.grantRolePermissions).mockRejectedValueOnce({
+      code: 'PERMISSION.NOT_ASSIGNABLE',
+      status: 422,
+    })
+    await mountView()
+    findTextButton('创建角色').click()
+    await flushPromises()
+    setFieldValue('role-code', 'ops.auditor')
+    setFieldValue('role-name', '运维审计员')
+    await selectPermission(permissionRead.code)
+    findDialogButton('创建角色', '创建角色').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('角色已创建，但权限绑定未完成')
+    expect(document.body.textContent).toContain('不可分配')
+    expect(api.createRole).toHaveBeenCalledOnce()
+    findDialogButton('创建角色', '重试绑定权限').click()
+    await flushPromises()
+    expect(api.createRole).toHaveBeenCalledOnce()
+    expect(api.grantRolePermissions).toHaveBeenCalledTimes(2)
+    expect(
+      (document.querySelector('[role="dialog"][aria-label="创建角色"]') as HTMLElement).style
+        .display,
+    ).toBe('none')
+  })
+
+  it('编辑加载详情、权限目录与已绑定权限，保持权限时仅提交资料更新', async () => {
     await mountView()
     findLabelButton('编辑 platform.auditor').click()
     await flushPromises()
+    await flushPromises()
     expect(api.getRole).toHaveBeenCalledWith(customRole.id, expect.any(AbortSignal))
+    expect(api.listPlatformPermissions).toHaveBeenCalledWith(expect.any(AbortSignal))
+    expect(api.listRolePermissions).toHaveBeenCalledWith(customRole.id, expect.any(AbortSignal))
+    expect(document.body.textContent).toContain('已选择 1 项权限')
     const code = document.getElementById('role-code') as HTMLInputElement
     expect(code.value).toBe('platform.auditor')
     expect(code.disabled).toBe(true)
@@ -175,6 +275,83 @@ describe('角色管理页面', () => {
       { name: '平台审计', description: null, version: 3 },
       expect.any(AbortSignal),
     )
+    expect(api.grantRolePermissions).not.toHaveBeenCalled()
+    expect(api.revokeRolePermission).not.toHaveBeenCalled()
+  })
+
+  it('编辑支持调整权限树并只同步差异权限', async () => {
+    const view = await mountView()
+    findLabelButton('编辑 platform.auditor').click()
+    await flushPromises()
+    await flushPromises()
+    expect(document.body.textContent).toContain('已选择 1 项权限')
+    await selectPermission(permissionRead.code)
+    await selectPermission(permissionRoleRead.code)
+    expect(document.body.textContent).toContain('已选择 1 项权限')
+    findDialogButton('编辑角色', '保存修改').click()
+    await flushPromises()
+    expect(api.updateRole).toHaveBeenCalledWith(
+      customRole.id,
+      { name: '平台审计员', description: '只读审计平台配置', version: 3 },
+      expect.any(AbortSignal),
+    )
+    expect(api.grantRolePermissions).toHaveBeenCalledWith(
+      customRole.id,
+      [permissionRoleRead.code],
+      expect.any(AbortSignal),
+    )
+    expect(api.revokeRolePermission).toHaveBeenCalledWith(
+      customRole.id,
+      permissionRead.id,
+      expect.any(AbortSignal),
+    )
+    expect(view.text()).toContain('角色信息已更新，权限已同步')
+  })
+
+  it('编辑已绑定权限加载失败可重试，加载完成前禁用保存', async () => {
+    vi.mocked(api.listRolePermissions).mockRejectedValueOnce({ status: 403 })
+    await mountView()
+    findLabelButton('编辑 platform.auditor').click()
+    await flushPromises()
+    await flushPromises()
+    expect(document.body.textContent).toContain('已绑定权限加载失败')
+    expect(document.body.textContent).toContain('没有执行此操作的权限')
+    expect(findDialogButton('编辑角色', '保存修改').disabled).toBe(true)
+    findDialogButton('编辑角色', '重试加载权限').click()
+    await flushPromises()
+    await flushPromises()
+    expect(document.body.textContent).toContain('已选择 1 项权限')
+    expect(findDialogButton('编辑角色', '保存修改').disabled).toBe(false)
+  })
+
+  it('编辑权限同步失败锁定弹窗，重试只同步剩余权限且不重复更新资料', async () => {
+    vi.mocked(api.revokeRolePermission).mockRejectedValueOnce({
+      code: 'PERMISSION.NOT_FOUND',
+      status: 404,
+    })
+    await mountView()
+    findLabelButton('编辑 platform.auditor').click()
+    await flushPromises()
+    await flushPromises()
+    await selectPermission(permissionRead.code)
+    await selectPermission(permissionRoleRead.code)
+    findDialogButton('编辑角色', '保存修改').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('角色信息已更新，但权限同步未完成')
+    expect(document.body.textContent).toContain('权限同步未完成')
+    expect(document.body.textContent).toContain('剩余 1 项')
+    expect((document.getElementById('role-name') as HTMLInputElement).disabled).toBe(true)
+    expect(api.updateRole).toHaveBeenCalledOnce()
+    expect(api.grantRolePermissions).toHaveBeenCalledOnce()
+    findDialogButton('编辑角色', '重试同步权限').click()
+    await flushPromises()
+    expect(api.updateRole).toHaveBeenCalledOnce()
+    expect(api.grantRolePermissions).toHaveBeenCalledOnce()
+    expect(api.revokeRolePermission).toHaveBeenCalledTimes(2)
+    expect(
+      (document.querySelector('[role="dialog"][aria-label="编辑角色"]') as HTMLElement).style
+        .display,
+    ).toBe('none')
   })
 
   it('启停确认提交状态与读取版本，取消不发送请求', async () => {

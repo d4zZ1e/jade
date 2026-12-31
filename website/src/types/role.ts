@@ -43,6 +43,7 @@ export interface RoleInput {
   code: string
   name: string
   description: string
+  permissionCodes?: string[]
 }
 
 export interface RoleUpdate {
@@ -50,6 +51,26 @@ export interface RoleUpdate {
   description?: string | null
   status?: RoleStatus
   version: number
+}
+
+export type PermissionScope = 'platform' | 'tenant'
+export type PermissionStatus = 'active' | 'disabled'
+
+export interface Permission {
+  id: string
+  resource_id: string
+  resource_code: string
+  scope: PermissionScope
+  action: string
+  code: string
+  status: PermissionStatus
+  description: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PermissionBindingProgress {
+  total: number
 }
 
 export const isRoleId = (value: string): boolean =>

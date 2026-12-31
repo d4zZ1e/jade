@@ -33,3 +33,10 @@ pnpm test:e2e
 
 - 未连接真实 IAM 后端做本轮浏览器联调；浏览器用例使用隔离的接口模拟与本地会话，契约字段和异常路径由单元测试覆盖。
 - 未单独对所有断点、主题组合与手工键盘操作逐项执行人工验收；设计约束已写入基线与页面覆盖，自动化已覆盖桌面与 375px 移动视口的关键交互。实际权限、工作空间可见性与 Token 作用域仍以后端实时校验为准。
+
+## 工作空间选择页复用登录双栏卡片
+
+`/workspaces` 现抽取并复用登录页的 `LoginShell` 双栏卡片：左侧品牌简介保持原位，右栏在登录完成后直接以工作空间选择内容替换 `LoginForm`，退出登录位于右栏眉题行右侧，空状态、失败提示与列表交互保持不变。
+
+- 静态检查与单测：`vue-tsc --noEmit`、`eslint . --max-warnings 0`、`prettier --check` 通过；`vitest run` 18 个文件、368 项通过；`vite build` 通过。
+- 浏览器验证：使用本机 Chrome 渠道执行 `tests/e2e/login.spec.ts`、`tests/e2e/workspaces.spec.ts`、`tests/e2e/auth-guard.spec.ts`，桌面与 375px 移动视口共 52 项全部通过，并查看两端截图确认双栏布局与无横向溢出。
