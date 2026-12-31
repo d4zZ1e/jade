@@ -152,7 +152,7 @@ impl ListRolesQuery {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GrantPermissionRequest {
-    pub permission_code: String,
+    pub permission_codes: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -290,6 +290,30 @@ mod tests {
         let delete: DeleteRoleQuery = serde_json::from_str(r#"{"version":7}"#).unwrap();
         assert_eq!(delete.version(), 7);
         assert!(serde_json::from_str::<DeleteRoleQuery>(r#"{"tenant_id":"1"}"#).is_err());
+    }
+
+    #[test]
+    fn grant_permission_request_accepts_only_permission_code_list() {
+        let request: GrantPermissionRequest = serde_json::from_str(
+            r#"{"permission_codes":["iam:role:read","iam:permission:grant"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            request.permission_codes,
+            vec!["iam:role:read", "iam:permission:grant"]
+        );
+        assert!(
+            serde_json::from_str::<GrantPermissionRequest>(
+                r#"{"permission_code":"iam:role:read"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<GrantPermissionRequest>(
+                r#"{"permission_codes":["iam:role:read"],"extra":true}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -528,22 +528,31 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:role:read"})),
+        Some(json!({
+            "permission_codes": ["iam:role:read", "iam:role:create", "iam:role:read"]
+        })),
         &headers(),
     )
     .await;
     assert_eq!(granted.status, StatusCode::OK);
-    assert_eq!(granted.json()["data"]["code"], "iam:role:read");
     assert_eq!(
-        granted.headers.get(header::LOCATION).unwrap(),
-        format!("/api/v1/tenant/roles/{role_id}/permissions/{role_read_id}").as_str()
+        granted.json()["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|permission| permission["code"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["iam:role:read", "iam:role:create"]
     );
+    assert!(granted.headers.get(header::LOCATION).is_none());
     let repeated_grant = request(
         &harness.router,
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:role:read"})),
+        Some(json!({
+            "permission_codes": ["iam:role:read", "iam:role:create", "iam:role:read"]
+        })),
         &headers(),
     )
     .await;
@@ -559,15 +568,24 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
     )
     .await;
     assert_eq!(role_permissions.status, StatusCode::OK);
-    assert_eq!(role_permissions.json()["data"].as_array().unwrap().len(), 1);
-    assert_eq!(role_permissions.json()["data"][0]["code"], "iam:role:read");
+    let listed_codes = role_permissions.json()["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|permission| permission["code"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(listed_codes.len(), 2);
+    assert!(listed_codes.contains(&"iam:role:read".to_owned()));
+    assert!(listed_codes.contains(&"iam:role:create".to_owned()));
 
     let unknown_permission = request(
         &harness.router,
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:role:invented"})),
+        Some(json!({
+            "permission_codes": ["iam:member:write", "iam:role:invented"]
+        })),
         &headers(),
     )
     .await;
@@ -581,7 +599,9 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "platform:tenant:update"})),
+        Some(json!({
+            "permission_codes": ["iam:member:write", "platform:tenant:update"]
+        })),
         &headers(),
     )
     .await;
@@ -589,6 +609,36 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         &platform_permission,
         StatusCode::UNPROCESSABLE_ENTITY,
         "PERMISSION.NOT_ASSIGNABLE",
+    );
+    let empty_grant = request(
+        &harness.router,
+        Method::POST,
+        &format!("/api/v1/tenant/roles/{role_id}/permissions"),
+        Some(TENANT_TOKEN),
+        Some(json!({"permission_codes": []})),
+        &headers(),
+    )
+    .await;
+    assert_error(
+        &empty_grant,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "ROLE.VALIDATION_FAILED",
+    );
+    let after_rejected_batches = request(
+        &harness.router,
+        Method::GET,
+        &format!("/api/v1/tenant/roles/{role_id}/permissions"),
+        Some(TENANT_TOKEN),
+        None,
+        &headers(),
+    )
+    .await;
+    assert_eq!(
+        after_rejected_batches.json()["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
     );
 
     sqlx::query("UPDATE permissions SET status = 'disabled' WHERE code = 'iam:member:read'")
@@ -600,7 +650,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:member:read"})),
+        Some(json!({"permission_codes": ["iam:member:read"]})),
         &headers(),
     )
     .await;
@@ -619,7 +669,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
         Method::POST,
         &format!("/api/v1/tenant/roles/{system_role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:role:read"})),
+        Some(json!({"permission_codes": ["iam:role:read"]})),
         &headers(),
     )
     .await;
@@ -675,7 +725,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(grant_audits, 1);
+    assert_eq!(grant_audits, 2);
     assert_eq!(revoke_audits, 1);
 
     let member_roles = request(
@@ -1122,18 +1172,28 @@ async fn platform_authorization_http_contract_keeps_tenant_internals_private(poo
         Method::POST,
         &format!("/api/v1/platform/roles/{role_id}/permissions"),
         Some(PLATFORM_TOKEN),
-        Some(json!({"permission_code": "platform:role:read"})),
+        Some(json!({"permission_codes": ["platform:role:read", "platform:role:create"]})),
         &[],
     )
     .await;
     assert_eq!(grant.status, StatusCode::OK);
-    let permission_id = grant.json()["data"]["id"].as_str().unwrap().to_owned();
+    let granted_codes = grant.json()["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|permission| permission["code"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        granted_codes,
+        vec!["platform:role:read", "platform:role:create"]
+    );
+    let permission_id = grant.json()["data"][0]["id"].as_str().unwrap().to_owned();
     let wrong_scope = request(
         &harness.router,
         Method::POST,
         &format!("/api/v1/platform/roles/{role_id}/permissions"),
         Some(PLATFORM_TOKEN),
-        Some(json!({"permission_code": "iam:role:read"})),
+        Some(json!({"permission_codes": ["platform:role:update", "iam:role:read"]})),
         &[],
     )
     .await;
@@ -1154,7 +1214,7 @@ async fn platform_authorization_http_contract_keeps_tenant_internals_private(poo
     assert_eq!(listed_permissions.status, StatusCode::OK);
     assert_eq!(
         listed_permissions.json()["data"].as_array().unwrap().len(),
-        1
+        2
     );
     let revoke = request(
         &harness.router,
@@ -1494,7 +1554,7 @@ async fn production_tenant_roles_require_explicit_role_permission(pool: PgPool) 
         Method::POST,
         &format!("/api/v1/tenant/roles/{role_id}/permissions"),
         Some(TENANT_TOKEN),
-        Some(json!({"permission_code": "iam:role:read"})),
+        Some(json!({"permission_codes": ["iam:role:read"]})),
         &headers(),
     )
     .await;

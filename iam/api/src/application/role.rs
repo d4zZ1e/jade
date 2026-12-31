@@ -647,7 +647,19 @@ impl RoleService {
         permission_code: &str,
         actor: crate::AuditActor,
     ) -> Result<Permission, RoleError> {
-        self.grant_permission_scoped(role_id, permission_code, OperationActor::platform(actor))
+        self.grant_permissions_for_platform(role_id, &[permission_code.to_owned()], actor)
+            .await?
+            .pop()
+            .ok_or(RoleError::Internal)
+    }
+
+    pub async fn grant_permissions_for_platform(
+        &self,
+        role_id: SnowflakeId,
+        permission_codes: &[String],
+        actor: crate::AuditActor,
+    ) -> Result<Vec<Permission>, RoleError> {
+        self.grant_permissions_scoped(role_id, permission_codes, OperationActor::platform(actor))
             .await
     }
 
@@ -658,22 +670,68 @@ impl RoleService {
         permission_code: &str,
         request_id: RequestId,
     ) -> Result<Permission, RoleError> {
-        self.grant_permission_scoped(
+        self.grant_permissions_for_tenant(
+            context,
             role_id,
-            permission_code,
+            &[permission_code.to_owned()],
+            request_id,
+        )
+        .await?
+        .pop()
+        .ok_or(RoleError::Internal)
+    }
+
+    pub async fn grant_permissions_for_tenant(
+        &self,
+        context: &TenantContext,
+        role_id: SnowflakeId,
+        permission_codes: &[String],
+        request_id: RequestId,
+    ) -> Result<Vec<Permission>, RoleError> {
+        self.grant_permissions_scoped(
+            role_id,
+            permission_codes,
             OperationActor::tenant(context, request_id),
         )
         .await
     }
 
-    async fn grant_permission_scoped(
+    async fn grant_permissions_scoped(
         &self,
         role_id: SnowflakeId,
-        permission_code: &str,
+        permission_codes: &[String],
         actor: OperationActor,
-    ) -> Result<Permission, RoleError> {
-        let audit_id = self.next_id()?;
-        let relation_id = self.next_id()?;
+    ) -> Result<Vec<Permission>, RoleError> {
+        let mut unique_codes = Vec::with_capacity(permission_codes.len());
+        for code in permission_codes {
+            let code = code.as_str();
+            if !unique_codes.contains(&code) {
+                unique_codes.push(code);
+            }
+        }
+        if unique_codes.is_empty() {
+            let error = RoleError::Validation(vec![ValidationIssue::new(
+                "permission_codes",
+                "EMPTY_PERMISSION_LIST",
+                "At least one permission code is required",
+            )]);
+            self.record_failure(
+                actor,
+                "role.permission.grant",
+                Some(role_id),
+                None,
+                None,
+                &error,
+            )
+            .await;
+            return Err(error);
+        }
+        let mut relation_ids = Vec::with_capacity(unique_codes.len());
+        let mut audit_ids = Vec::with_capacity(unique_codes.len());
+        for _ in &unique_codes {
+            relation_ids.push(self.next_id()?);
+            audit_ids.push(self.next_id()?);
+        }
         let domain = role_domain(actor.tenant_id);
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(|error| {
@@ -724,23 +782,11 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        let permission =
-            match crate::resource::tx::find_active_permission(&mut tx, permission_code).await {
-                Ok(Some(permission)) => permission,
-                Ok(None) => {
-                    let _ = tx.rollback().await;
-                    let error = RoleError::PermissionNotFound;
-                    self.record_failure(
-                        actor,
-                        "role.permission.grant",
-                        Some(role.id),
-                        Some(&role),
-                        None,
-                        &error,
-                    )
-                    .await;
-                    return Err(error);
-                }
+        let found_permissions =
+            match crate::resource::tx::find_active_permissions_by_codes(&mut tx, &unique_codes)
+                .await
+            {
+                Ok(permissions) => permissions,
                 Err(error) => {
                     let _ = tx.rollback().await;
                     let error = map_catalog_error(error);
@@ -756,35 +802,29 @@ impl RoleService {
                     return Err(error);
                 }
             };
-        if !permission.scope.matches_role_tenant(actor.tenant_id) {
-            let _ = tx.rollback().await;
-            let error = RoleError::PermissionNotAssignable;
-            self.record_failure(
-                actor,
-                "role.permission.grant",
-                Some(role.id),
-                Some(&role),
-                None,
-                &error,
-            )
-            .await;
-            return Err(error);
-        }
-        let inserted = match repository::insert_role_permission(
-            &mut tx,
-            relation_id,
-            actor.tenant_id,
-            &domain,
-            role.id,
-            permission.id,
-            actor.actor_id,
-            now,
-        )
-        .await
-        {
-            Ok(inserted) => inserted,
-            Err(error) => {
+        let mut permissions_by_code = found_permissions
+            .into_iter()
+            .map(|permission| (permission.code.clone(), permission))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut permissions = Vec::with_capacity(unique_codes.len());
+        for code in &unique_codes {
+            let Some(permission) = permissions_by_code.remove(*code) else {
                 let _ = tx.rollback().await;
+                let error = RoleError::PermissionNotFound;
+                self.record_failure(
+                    actor,
+                    "role.permission.grant",
+                    Some(role.id),
+                    Some(&role),
+                    None,
+                    &error,
+                )
+                .await;
+                return Err(error);
+            };
+            if !permission.scope.matches_role_tenant(actor.tenant_id) {
+                let _ = tx.rollback().await;
+                let error = RoleError::PermissionNotAssignable;
                 self.record_failure(
                     actor,
                     "role.permission.grant",
@@ -796,37 +836,69 @@ impl RoleService {
                 .await;
                 return Err(error);
             }
-        };
-        if inserted {
-            let event = AuditEvent {
-                id: audit_id,
-                request_id: actor.request_id,
-                tenant_id: actor.tenant_id,
-                actor_type: actor.actor_type,
-                actor_id: Some(actor.actor_id),
-                action: "role.permission.grant".into(),
-                resource_type: "role".into(),
-                resource_id: Some(role.id),
-                before_data: None,
-                after_data: Some(role_permission_audit_snapshot(&role, &permission)),
-                result: AuditResult::Success,
-                failure_reason: None,
-                created_at: now,
+            permissions.push(permission);
+        }
+        for ((permission, relation_id), audit_id) in
+            permissions.iter().zip(relation_ids).zip(audit_ids)
+        {
+            let inserted = match repository::insert_role_permission(
+                &mut tx,
+                relation_id,
+                actor.tenant_id,
+                &domain,
+                role.id,
+                permission.id,
+                actor.actor_id,
+                now,
+            )
+            .await
+            {
+                Ok(inserted) => inserted,
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    self.record_failure(
+                        actor,
+                        "role.permission.grant",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
             };
-            if self.audit.record_success(&mut tx, &event).await.is_err() {
-                let _ = tx.rollback().await;
-                crate::error::internal("role.service");
-                let error = RoleError::Internal;
-                self.record_failure(
-                    actor,
-                    "role.permission.grant",
-                    Some(role.id),
-                    Some(&role),
-                    None,
-                    &error,
-                )
-                .await;
-                return Err(error);
+            if inserted {
+                let event = AuditEvent {
+                    id: audit_id,
+                    request_id: actor.request_id,
+                    tenant_id: actor.tenant_id,
+                    actor_type: actor.actor_type,
+                    actor_id: Some(actor.actor_id),
+                    action: "role.permission.grant".into(),
+                    resource_type: "role".into(),
+                    resource_id: Some(role.id),
+                    before_data: None,
+                    after_data: Some(role_permission_audit_snapshot(&role, permission)),
+                    result: AuditResult::Success,
+                    failure_reason: None,
+                    created_at: now,
+                };
+                if self.audit.record_success(&mut tx, &event).await.is_err() {
+                    let _ = tx.rollback().await;
+                    crate::error::internal("role.service");
+                    let error = RoleError::Internal;
+                    self.record_failure(
+                        actor,
+                        "role.permission.grant",
+                        Some(role.id),
+                        Some(&role),
+                        None,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
             }
         }
         if let Err(error) = tx.commit().await {
@@ -844,7 +916,7 @@ impl RoleService {
             .await;
             return Err(error);
         }
-        Ok(permission)
+        Ok(permissions)
     }
 
     pub async fn revoke_permission_for_platform(

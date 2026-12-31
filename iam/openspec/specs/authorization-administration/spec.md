@@ -40,15 +40,19 @@ Role MUST 包含 `id`、`tenant_id`、`code`、`name`、`description`、`status`
 - **THEN** 分配按普通规则成功；它只增加该成员的允许权限，不改变角色定义或跨租户生效
 
 ### Requirement: 角色权限授予与撤销
-管理员 MUST 只能向角色授予或撤销目录中已注册、active 且作用域匹配的权限。重复授予或撤销同一关系 MUST 幂等；授予 MUST 不创建新权限、不修改目录、不支持通配符。撤销 MUST 使该权限在后续请求中立即失效。
+管理员 MUST 只能向角色授予或撤销目录中已注册、active 且作用域匹配的权限。角色权限授予接口 MUST 接收权限码列表并整批原子处理：按首次出现去重，任一权限缺失、disabled、跨作用域、写入或审计失败 MUST 拒绝整批并回滚，不得部分生效。重复授予或撤销同一关系 MUST 幂等；授予 MUST 不创建新权限、不修改目录、不支持通配符。撤销 MUST 使该权限在后续请求中立即失效。
 
 #### Scenario: 授予与撤销生命周期
 - **WHEN** 已授权管理员向租户角色授予 `iam:role:read`，随后撤销，再重复撤销同一权限
 - **THEN** 首次授予后关系存在且可授权；首次撤销后关系消失、后续请求拒绝；重复撤销保持幂等且不产生第二次成功审计
 
 #### Scenario: 跨域或未知权限
-- **WHEN** 租户管理员尝试授予 `platform:tenant:update`、未注册编码、disabled 权限或属于其他资源的拼装编码
-- **THEN** 请求被拒绝，不持久化任何角色权限关系
+- **WHEN** 租户管理员提交的权限码列表中包含 `platform:tenant:update`、未注册编码、disabled 权限或属于其他资源的拼装编码
+- **THEN** 整批请求被拒绝，不持久化该批次中的任何角色权限关系
+
+#### Scenario: 批量授予、去重与幂等
+- **WHEN** 管理员一次提交包含多个有效权限码（可含重复项）的列表，随后以相同列表重试
+- **THEN** 首次请求按首次出现顺序去重并写入全部缺失关系，响应返回对应权限数组；重复项与重复请求不产生额外关系或成功审计
 
 ### Requirement: 成员与平台用户角色分配
 租户角色 MUST 仅分配给同一可信租户的成员；平台角色 MUST 仅分配给活跃全局用户且 MUST NOT 产生成员关系或 `TenantContext`。平台 HTTP 权限 MUST NOT 管理租户成员、租户角色或租户成员角色分配，`/api/v1/platform/tenants/{tenant_id}/...` 端点 MUST 不注册；新租户首个 active 成员与 `tenant_admin` 分配 MUST 只能由本地可信 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 以 system 审计建立，不构成平台权限例外。重复分配或取消 MUST 幂等；跨租户的角色或成员标识 MUST 按不可见资源返回 404。

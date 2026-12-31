@@ -105,7 +105,7 @@ pub(crate) fn routes<B: SecurityBackend>(
         .route(
             "/api/v1/tenant/roles/{role_id}/permissions",
             policy_route(
-                post(handler::grant_tenant_role_permission).with_state(state.clone()),
+                post(handler::grant_tenant_role_permissions).with_state(state.clone()),
                 security.clone(),
                 RoutePolicy::Tenant,
                 TENANT_PERMISSIONS_GRANT_PERMISSION,
@@ -204,7 +204,7 @@ pub(crate) fn routes<B: SecurityBackend>(
         .route(
             "/api/v1/platform/roles/{role_id}/permissions",
             policy_route(
-                post(handler::grant_platform_role_permission).with_state(state.clone()),
+                post(handler::grant_platform_role_permissions).with_state(state.clone()),
                 security.clone(),
                 RoutePolicy::Platform,
                 PLATFORM_PERMISSIONS_GRANT_PERMISSION,

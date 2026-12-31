@@ -1507,7 +1507,7 @@
         ],
         "x-route-policy": "Tenant",
         "x-permission": "iam:permission:grant",
-        "description": "只接受目录中 active、scope=tenant 的权限码；重复授予幂等且不重复写成功审计。",
+        "description": "接受权限码列表并整批原子授予，只接受目录中 active、scope=tenant 的权限码；任一权限无效则整批不生效。重复项去重，重复授予幂等且不重复写成功审计。",
         "parameters": [
           {
             "$ref": "#/components/parameters/RoleId"
@@ -1546,18 +1546,11 @@
             "$ref": "#/components/responses/Internal"
           },
           "200": {
-            "description": "成功",
-            "headers": {
-              "Location": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
+            "description": "成功，返回本次请求授权的全部权限",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PermissionSuccess"
+                  "$ref": "#/components/schemas/PermissionArraySuccess"
                 }
               }
             }
@@ -2221,7 +2214,7 @@
         ],
         "x-route-policy": "Platform",
         "x-permission": "platform:permission:grant",
-        "description": "只接受目录中 active、scope=platform 的权限码；租户权限返回 PERMISSION.NOT_ASSIGNABLE。",
+        "description": "接受权限码列表并整批原子授予，只接受目录中 active、scope=platform 的权限码；任一权限无效则整批不生效，租户权限返回 PERMISSION.NOT_ASSIGNABLE。重复项去重，重复授予幂等且不重复写成功审计。",
         "parameters": [
           {
             "$ref": "#/components/parameters/RoleId"
@@ -2260,18 +2253,11 @@
             "$ref": "#/components/responses/Internal"
           },
           "200": {
-            "description": "成功",
-            "headers": {
-              "Location": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
+            "description": "成功，返回本次请求授权的全部权限",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PermissionSuccess"
+                  "$ref": "#/components/schemas/PermissionArraySuccess"
                 }
               }
             }
@@ -3553,12 +3539,17 @@
       "GrantPermissionRequest": {
         "type": "object",
         "required": [
-          "permission_code"
+          "permission_codes"
         ],
         "properties": {
-          "permission_code": {
-            "type": "string",
-            "pattern": "^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$"
+          "permission_codes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$"
+            },
+            "description": "待授权的权限码列表；重复项按首次出现去重，整批原子校验与写入。"
           }
         },
         "additionalProperties": false

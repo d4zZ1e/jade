@@ -73,7 +73,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 - 角色状态仅允许 `active` 或 `disabled`；创建固定 `is_system = false`、`status = active`、`version = 1`。
 - PATCH 使用三态 `description`（缺失保持、`null` 清空、字符串替换）并必须提交当前 `version`；DELETE 通过查询参数提交当前 `version`。版本不匹配返回 412 `ROLE.VERSION_CONFLICT`，不覆盖其他管理员更新，不消耗版本或写成功审计。
 - DELETE 仅允许删除非系统且没有任何成员/平台用户分配的角色，并同事务清理角色权限关系；仍有分配返回 409 `ROLE.IN_USE`。
-- 角色权限授予/撤销由 `application/role.rs` 编排：先经 `role::tx` 锁定角色并校验系统保护，再经 `resource::tx` 只读校验 active 与 scope 匹配，写入与审计同事务提交；`INSERT ... ON CONFLICT DO NOTHING` / `DELETE` 按实际影响行数判断是否写成功审计，重复请求幂等且不重复写成功审计。
+- 角色权限授予/撤销由 `application/role.rs` 编排：授予请求以 `permission_codes` 列表提交，服务先按首次出现去重并拒绝空列表，再经 `role::tx` 锁定角色并校验系统保护，通过 `resource::tx` 整批读取并校验全部权限为 active 且 scope 匹配后，才在同一事务内逐条 `INSERT ... ON CONFLICT DO NOTHING` 并写入成功审计；任一权限无效、写入或审计失败都整批回滚。撤销仍按具体权限 ID 执行，按实际影响行数判断是否写成功审计；重复授予或撤销幂等且不重复写成功审计。
 - 租户成员角色分配先验证成员属于可信租户且为 active，再验证角色属于同一租户；平台用户角色分配验证全局用户 active 且角色为平台域。重复分配/取消幂等；成员 disabled/removed 或用户 disabled 时关系可以保留，但不会产生有效授权。
 
 ## 资源归属与 SQL 作用域
@@ -126,7 +126,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 | PUT | `/api/v1/platform/users/{user_id}/roles/{role_id}` | `platform:role:assign` |
 | DELETE | `/api/v1/platform/users/{user_id}/roles/{role_id}` | `platform:role:assign` |
 
-平台不提供跨租户的租户成员或角色管理端点：平台域端点只覆盖上表的 `/api/v1/platform/...` 以及 [租户管理](tenants.md) 中的 `/api/v1/tenants` 生命周期路由；`/api/v1/platform/tenants/{tenant_id}/...` 与 `/api/v1/tenants/{tenant_id}/members...` 均未注册并返回 404。平台域权限码为 `platform:user:*`、`platform:credential:*`、`platform:tenant:*`、`platform:resource:read`、`platform:permission:*`、`platform:role:*`，不保留点分别名或宽松回退；`platform:member:*` 不在当前目录与 `platform_admin` 模板中。所有角色/分配写接口的 DTO 使用 `deny_unknown_fields`，拒绝未知字段与客户端 `tenant_id`；创建角色与 grant 返回 200 与 `Location`，DELETE/revoke/assign/unassign 成功返回 200 统一成功信封（data 为 null）。
+平台不提供跨租户的租户成员或角色管理端点：平台域端点只覆盖上表的 `/api/v1/platform/...` 以及 [租户管理](tenants.md) 中的 `/api/v1/tenants` 生命周期路由；`/api/v1/platform/tenants/{tenant_id}/...` 与 `/api/v1/tenants/{tenant_id}/members...` 均未注册并返回 404。平台域权限码为 `platform:user:*`、`platform:credential:*`、`platform:tenant:*`、`platform:resource:read`、`platform:permission:*`、`platform:role:*`，不保留点分别名或宽松回退；`platform:member:*` 不在当前目录与 `platform_admin` 模板中。所有角色/分配写接口的 DTO 使用 `deny_unknown_fields`，拒绝未知字段与客户端 `tenant_id`；创建角色返回 200 与 `Location`，grant 接收 `{"permission_codes":["..."]}` 并返回 200 `PermissionArraySuccess`（按请求顺序去重返回全部有效权限，不返回 `Location`），DELETE/revoke/assign/unassign 成功返回 200 统一成功信封（data 为 null）。
 
 ## 错误码与事务审计
 

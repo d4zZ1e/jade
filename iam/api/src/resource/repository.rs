@@ -359,6 +359,31 @@ pub(super) async fn find_active_permission_by_code(
     row.map(PermissionRow::into_domain).transpose()
 }
 
+pub(super) async fn find_active_permissions_by_codes(
+    connection: &mut PgConnection,
+    codes: &[&str],
+) -> Result<Vec<Permission>, RepositoryError> {
+    let rows = sqlx::query_as::<_, PermissionRow>(
+        "SELECT p.id, p.resource_id, r.code AS resource_code, r.scope, p.action, p.code, \
+                p.status, p.description, p.created_at, p.updated_at \
+         FROM permissions p JOIN resources r ON r.id = p.resource_id \
+         WHERE p.code = ANY($1) AND p.status = 'active' AND r.status = 'active' \
+         ORDER BY p.code",
+    )
+    .bind(
+        codes
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|error| {
+        RepositoryError::Db(crate::error::sql_error("resource.repository", error).into())
+    })?;
+    rows.into_iter().map(PermissionRow::into_domain).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn upsert_permission(
     connection: &mut PgConnection,

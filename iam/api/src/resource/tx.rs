@@ -6,11 +6,21 @@ use super::{
 use iam_database::PgConnection;
 use iam_http::SnowflakeId;
 
+#[cfg(test)]
 pub(crate) async fn find_active_permission(
     connection: &mut PgConnection,
     code: &str,
 ) -> Result<Option<Permission>, ResourceError> {
     repository::find_active_permission_by_code(connection, code)
+        .await
+        .map_err(Into::into)
+}
+
+pub(crate) async fn find_active_permissions_by_codes(
+    connection: &mut PgConnection,
+    codes: &[&str],
+) -> Result<Vec<Permission>, ResourceError> {
+    repository::find_active_permissions_by_codes(connection, codes)
         .await
         .map_err(Into::into)
 }

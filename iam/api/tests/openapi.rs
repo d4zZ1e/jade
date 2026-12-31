@@ -999,10 +999,12 @@ fn openapi_authorization_catalog_and_role_contracts_are_whitelisted() {
     }
 
     let grant = &schemas["GrantPermissionRequest"];
-    assert_eq!(object_keys(&grant["properties"]), vec!["permission_code"]);
-    assert_eq!(grant["required"], serde_json::json!(["permission_code"]));
+    assert_eq!(object_keys(&grant["properties"]), vec!["permission_codes"]);
+    assert_eq!(grant["required"], serde_json::json!(["permission_codes"]));
+    assert_eq!(grant["properties"]["permission_codes"]["type"], "array");
+    assert_eq!(grant["properties"]["permission_codes"]["minItems"], 1);
     assert_eq!(
-        grant["properties"]["permission_code"]["pattern"],
+        grant["properties"]["permission_codes"]["items"]["pattern"],
         "^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$"
     );
     assert_eq!(grant["additionalProperties"], false);
@@ -1158,9 +1160,14 @@ fn openapi_authorization_operations_encode_version_scope_and_responses() {
         let grant = &doc["paths"][path]["post"];
         assert!(grant["responses"].get("200").is_some());
         assert!(
-            grant["responses"]["200"]["headers"]
-                .get("Location")
-                .is_some()
+            grant["responses"]["200"]
+                .get("headers")
+                .and_then(|headers| headers.get("Location"))
+                .is_none()
+        );
+        assert_eq!(
+            grant["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/PermissionArraySuccess"
         );
     }
     assert!(

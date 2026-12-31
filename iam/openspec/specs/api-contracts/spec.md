@@ -95,7 +95,7 @@ OpenAPI 与错误契约 MUST 明确：Token 无效、过期或缺少租户作用
 - **THEN** 均声明 Token 验证、作用域提取、User/Tenant/Member 校验的先后顺序、对应错误和授权通过前无业务 SQL 的边界
 
 ### Requirement: 授权管理 API 资源与权限元数据
-角色、权限目录和角色关系端点 MUST 声明精确的操作策略与 `namespace:resource:action` 权限码，响应只含白名单字段。列表 MUST 使用现有分页 envelope、稳定排序和租户作用域；角色响应 MUST 暴露正 `version`，PATCH 请求体与 DELETE 查询 MUST 携带当前 `version`，过期版本返回 412 `ROLE.VERSION_CONFLICT`。
+角色、权限目录和角色关系端点 MUST 声明精确的操作策略与 `namespace:resource:action` 权限码，响应只含白名单字段。列表 MUST 使用现有分页 envelope、稳定排序和租户作用域；角色响应 MUST 暴露正 `version`，PATCH 请求体与 DELETE 查询 MUST 携带当前 `version`，过期版本返回 412 `ROLE.VERSION_CONFLICT`。角色权限授予请求 MUST 使用必填非空 `permission_codes` 字符串数组而非单个权限字段，成功响应 MUST 返回与请求去重结果对应的权限数组。
 
 #### Scenario: 授权管理路径与权限
 - **WHEN** 检查 OpenAPI 与真实路由的 `x-route-policy`、`x-permission`

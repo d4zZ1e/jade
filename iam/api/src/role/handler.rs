@@ -100,28 +100,24 @@ pub(super) async fn list_tenant_role_permissions(
     Ok(permission_list_response(permissions, context.request_id))
 }
 
-pub(super) async fn grant_tenant_role_permission(
+pub(super) async fn grant_tenant_role_permissions(
     State(state): State<AppState>,
     Extension(context): Extension<RequestContext>,
     ApiPath(role_id): ApiPath<SnowflakeId>,
     ApiJson(request): ApiJson<GrantPermissionRequest>,
 ) -> Result<Response, RoleError> {
     let tenant = tenant_context(&context)?;
-    let permission = state
+    let permissions = state
         .services
         .role
-        .grant_permission_for_tenant(
+        .grant_permissions_for_tenant(
             tenant,
             role_id,
-            &request.permission_code,
+            &request.permission_codes,
             context.request_id,
         )
         .await?;
-    let location = format!(
-        "/api/v1/tenant/roles/{role_id}/permissions/{}",
-        permission.id
-    );
-    created_permission_response(permission, context.request_id, &location)
+    Ok(permission_list_response(permissions, context.request_id))
 }
 
 pub(super) async fn revoke_tenant_role_permission(
@@ -262,23 +258,19 @@ pub(super) async fn list_platform_role_permissions(
     Ok(permission_list_response(permissions, context.request_id))
 }
 
-pub(super) async fn grant_platform_role_permission(
+pub(super) async fn grant_platform_role_permissions(
     State(state): State<AppState>,
     Extension(context): Extension<RequestContext>,
     ApiPath(role_id): ApiPath<SnowflakeId>,
     ApiJson(request): ApiJson<GrantPermissionRequest>,
 ) -> Result<Response, RoleError> {
     let actor = platform_actor(&context)?;
-    let permission = state
+    let permissions = state
         .services
         .role
-        .grant_permission_for_platform(role_id, &request.permission_code, actor)
+        .grant_permissions_for_platform(role_id, &request.permission_codes, actor)
         .await?;
-    let location = format!(
-        "/api/v1/platform/roles/{role_id}/permissions/{}",
-        permission.id
-    );
-    created_permission_response(permission, context.request_id, &location)
+    Ok(permission_list_response(permissions, context.request_id))
 }
 
 pub(super) async fn revoke_platform_role_permission(
@@ -381,18 +373,6 @@ fn permission_list_response(permissions: Vec<Permission>, request_id: RequestId)
         request_id,
     ))
     .into_response()
-}
-
-fn created_permission_response(
-    permission: Permission,
-    request_id: RequestId,
-    location: &str,
-) -> Result<Response, RoleError> {
-    created_response(
-        RolePermissionResponse::from(permission),
-        request_id,
-        location,
-    )
 }
 
 fn created_response<T: serde::Serialize>(
