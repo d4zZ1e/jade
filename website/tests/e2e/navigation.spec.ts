@@ -21,6 +21,35 @@ test('根地址和刷新进入租户管理并保留用户管理与角色管理�
   await expect(page.getByRole('main', { name: '租户管理', exact: true })).toBeVisible()
 })
 
+test('工作空间选择器位于侧栏标题下方并可展开全部工作空间', async ({ page }) => {
+  await page.goto('/tenants')
+  const switcher = page.getByRole('button', {
+    name: '切换工作空间，当前：平台管理中心',
+    exact: true,
+  })
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    await page.getByRole('button', { name: '打开导航' }).click()
+    const header = await page.locator('.n-drawer-header').boundingBox()
+    const control = await switcher.boundingBox()
+    expect(header).not.toBe(null)
+    expect(control).not.toBe(null)
+    expect(control!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+  } else {
+    const header = await page.locator('.sidebar-header').boundingBox()
+    const control = await page.locator('.sidebar .workspace-switcher').boundingBox()
+    const navigation = await page.locator('.sidebar .app-navigation').boundingBox()
+    expect(header).not.toBe(null)
+    expect(control).not.toBe(null)
+    expect(navigation).not.toBe(null)
+    expect(control!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+    expect(control!.y + control!.height).toBeLessThanOrEqual(navigation!.y)
+  }
+  await expect(switcher).toBeVisible()
+  await switcher.click()
+  await expect(page.getByRole('menuitem', { name: /测试租户/ })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /平台管理中心/ })).toBeVisible()
+})
+
 for (const path of ['/examples', '/settings', '/unknown-page']) {
   test(`已移除或未知地址 ${path} 显示 404 并返回租户管理`, async ({ page }) => {
     await page.goto(path)
@@ -92,6 +121,9 @@ test('侧栏折叠后导航链接保留名称并记住状态', async ({ page }, 
   await page.getByRole('button', { name: '收起侧边栏' }).click()
   const tenant = sidebar.getByRole('link', { name: '租户管理', exact: true })
   await expect(sidebar.locator('.nav-label')).toHaveCount(0)
+  await expect(
+    sidebar.getByRole('button', { name: '切换工作空间，当前：平台管理中心', exact: true }),
+  ).toBeVisible()
   await tenant.hover()
   await expect(page.locator('.n-tooltip').filter({ hasText: '租户管理' })).toBeVisible()
   await page.reload()

@@ -6,6 +6,7 @@ import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import SettingsDrawer from '@/components/SettingsDrawer.vue'
+import WorkspaceSwitcher from '@/components/WorkspaceSwitcher.vue'
 import { rememberWorkspaceScroll } from '@/router/scroll-state'
 import { DEFAULT_WORKSPACE_SETTINGS, useWorkspaceSettingsStore } from '@/stores/settings'
 import { useAuthStore } from '@/stores/auth'
@@ -14,35 +15,9 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const accountMenuOpen = ref(false)
-const tenantMenuOpen = ref(false)
-const tenantSwitching = ref(false)
-const tenantSwitchError = ref('')
 const accountOptions = [{ label: '退出登录', key: 'logout' }]
 const accountNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
 const accountMenuProps = () => ({ role: 'menu', 'aria-label': '账户菜单' })
-const tenantOptions = computed(() =>
-  auth.tenants.map((tenant) => ({
-    label: `${tenant.name}（${tenant.code}）`,
-    key: tenant.id,
-    disabled: tenant.id === auth.currentTenantId || tenantSwitching.value,
-  })),
-)
-const tenantNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
-const tenantMenuProps = () => ({ role: 'menu', 'aria-label': '切换租户' })
-const currentTenantLabel = computed(() => auth.currentTenant?.name ?? '选择租户')
-const handleTenantAction = async (key: string | number) => {
-  const tenantId = String(key)
-  if (tenantId === auth.currentTenantId || tenantSwitching.value) return
-  tenantSwitchError.value = ''
-  tenantSwitching.value = true
-  try {
-    await auth.switchTenant(tenantId)
-  } catch (error) {
-    tenantSwitchError.value = error instanceof Error ? error.message : '切换租户失败，请重试。'
-  } finally {
-    tenantSwitching.value = false
-  }
-}
 const handleAccountAction = (key: string) => {
   if (key !== 'logout') return
   auth.logout()
@@ -147,6 +122,10 @@ const shellStyle = computed<Record<string, string>>(() => {
             </div>
           </div>
         </div>
+        <WorkspaceSwitcher
+          :collapsed="sidebarCollapsed"
+          :show-collapsed-label="settings.sidebar.showCollapsedLabel"
+        />
         <AppNavigation
           id="sidebar-navigation"
           :collapsed="sidebarCollapsed"
@@ -226,35 +205,6 @@ const shellStyle = computed<Record<string, string>>(() => {
           </NInput>
         </div>
         <div class="topbar-actions">
-          <NDropdown
-            v-if="auth.hasSession && auth.tenants.length > 0"
-            v-model:show="tenantMenuOpen"
-            trigger="click"
-            :options="tenantOptions"
-            :node-props="tenantNodeProps"
-            :menu-props="tenantMenuProps"
-            @select="handleTenantAction"
-          >
-            <button
-              type="button"
-              class="header-action tenant-switch control-ripple"
-              :aria-label="`切换租户，当前：${currentTenantLabel}`"
-              aria-haspopup="menu"
-              :aria-expanded="tenantMenuOpen"
-              :disabled="tenantSwitching"
-            >
-              <AppIcon name="tenant" :size="16" />
-              <span class="tenant-switch-label">
-                {{ tenantSwitching ? '切换中…' : currentTenantLabel }}
-              </span>
-            </button>
-          </NDropdown>
-          <span v-if="auth.hasSession && auth.isPlatformAdmin" class="platform-badge">
-            平台管理员
-          </span>
-          <span v-if="tenantSwitchError" class="tenant-switch-error" role="alert">
-            {{ tenantSwitchError }}
-          </span>
           <button
             ref="settingsTrigger"
             type="button"
@@ -286,12 +236,12 @@ const shellStyle = computed<Record<string, string>>(() => {
             <button
               type="button"
               class="avatar-button control-ripple"
-              :aria-label="`账户：${auth.username}`"
+              :aria-label="`账户：${auth.displayName}`"
               aria-haspopup="menu"
               :aria-expanded="accountMenuOpen"
             >
               <NAvatar round :size="28" class="header-avatar" aria-hidden="true">
-                {{ auth.username.slice(0, 1).toUpperCase() }}
+                {{ auth.displayName.slice(0, 1).toUpperCase() }}
               </NAvatar>
             </button>
           </NDropdown>
@@ -356,6 +306,7 @@ const shellStyle = computed<Record<string, string>>(() => {
             </button>
           </div>
         </template>
+        <WorkspaceSwitcher @switched="closeForNavigation" />
         <AppNavigation @navigate="closeForNavigation" />
       </NDrawerContent>
     </NDrawer>
@@ -571,34 +522,6 @@ const shellStyle = computed<Record<string, string>>(() => {
   background: color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface));
 }
 .language-label {
-  white-space: nowrap;
-}
-.tenant-switch {
-  max-width: 180px;
-}
-.tenant-switch-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.platform-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
-  color: var(--color-primary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.tenant-switch-error {
-  max-width: 180px;
-  overflow: hidden;
-  color: var(--color-danger);
-  font-size: 12px;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .avatar-button {
@@ -842,15 +765,6 @@ const shellStyle = computed<Record<string, string>>(() => {
   .language-switch {
     width: 44px;
     padding: 0;
-  }
-  .tenant-switch {
-    width: 44px;
-    padding: 0;
-  }
-  .tenant-switch-label,
-  .platform-badge,
-  .tenant-switch-error {
-    display: none;
   }
 }
 @media (max-width: 767px) {

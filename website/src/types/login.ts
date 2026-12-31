@@ -21,23 +21,38 @@ export interface LoginTokens extends AccessTokens {
   refresh_expires_in: number
 }
 
-export interface AuthTenant {
+export interface WorkspaceUser {
   id: string
-  code: string
   name: string
 }
 
-export interface AuthContext {
-  user_id: string
-  username: string
-  display_name: string | null
-  is_platform_admin: boolean
-  current_tenant_id: string | null
-  tenants: AuthTenant[]
+export type WorkspaceScope = 'PLATFORM' | 'TENANT'
+
+export interface PlatformWorkspace {
+  id: 'platform'
+  scope: 'PLATFORM'
+  name: string
 }
 
-export interface LoginResponse extends LoginTokens {
-  auth_context: AuthContext
+export interface TenantWorkspace {
+  id: string
+  scope: 'TENANT'
+  tenantId: string
+  name: string
+}
+
+export type Workspace = PlatformWorkspace | TenantWorkspace
+
+export interface WorkspaceContext {
+  user: WorkspaceUser
+  workspaces: Workspace[]
+  defaultWorkspaceId: string | null
+}
+
+export interface LoginResponse extends LoginTokens, WorkspaceContext {}
+
+export interface WorkspaceSelection {
+  workspaceId: string | null
 }
 
 export const isTenantId = (value: string): boolean =>

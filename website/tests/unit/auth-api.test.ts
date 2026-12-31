@@ -1,25 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import axios, { AxiosError, AxiosHeaders, CanceledError } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
-import { isAuthContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
+import {
+  isWorkspace,
+  isWorkspaceContext,
+  refreshAccessToken,
+  submitLogin,
+  switchTenant,
+} from '@/api/auth'
 import { httpClient } from '@/api/client'
 import { isTenantId } from '@/types/login'
 
-const authContext = {
-  user_id: '9007199254740993',
-  username: 'jade',
-  display_name: null,
-  is_platform_admin: false,
-  current_tenant_id: null,
-  tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
-}
+const workspaceUser = { id: '9007199254740993', name: 'jade' }
+const workspaces = [
+  { id: 'tenant:1001', scope: 'TENANT', tenantId: '1001', name: '默认租户' },
+] as const
 const tokens = {
   token_type: 'Bearer',
   access_token: 'test-access',
   expires_in: 86400,
   refresh_token: 'test-refresh',
   refresh_expires_in: 1296000,
-  auth_context: authContext,
+  user: workspaceUser,
+  workspaces,
+  defaultWorkspaceId: 'tenant:1001',
 }
 const originalAdapter = httpClient.defaults.adapter
 const mockAdapter = (implementation: AxiosAdapter) => {
@@ -88,19 +92,21 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     expect(response.data).not.toHaveProperty('request_id')
   })
 
-  it('切换租户提交 tenant_id 并解析新 Token 与认证上下文', async () => {
+  it('切换租户提交 tenant_id 并解析新 Token 与 Workspace 模型', async () => {
     const switched = {
       ...tokens,
       access_token: 'switched-access',
       refresh_token: 'switched-refresh',
-      auth_context: {
-        ...authContext,
-        current_tenant_id: '9223372036854775807',
-        tenants: [
-          ...authContext.tenants,
-          { id: '9223372036854775807', code: 'team', name: '团队租户' },
-        ],
-      },
+      workspaces: [
+        ...workspaces,
+        {
+          id: 'tenant:9223372036854775807',
+          scope: 'TENANT',
+          tenantId: '9223372036854775807',
+          name: '团队租户',
+        },
+      ],
+      defaultWorkspaceId: 'tenant:9223372036854775807',
     }
     const adapter = respond(success(switched))
     await expect(switchTenant('9223372036854775807')).resolves.toEqual(switched)
@@ -159,8 +165,9 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     { code: 200, message: 'success' },
     success({ ...tokens, expires_in: -1 }),
     success({ ...tokens, refresh_token: '' }),
-    success({ ...tokens, auth_context: null }),
-    success({ ...tokens, auth_context: { ...authContext, tenants: 'bad' } }),
+    success({ ...tokens, user: null }),
+    success({ ...tokens, workspaces: 'bad' }),
+    success({ ...tokens, defaultWorkspaceId: 'tenant:9999' }),
   ])('拒绝不完整成功响应 %j', async (payload) => {
     respond(payload)
     await expect(submitLogin(credentials, new AbortController().signal)).rejects.toThrow(
@@ -239,33 +246,48 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
   })
 })
 
-describe('认证上下文校验', () => {
-  it('接受包含平台管理员标识与可切换租户的上下文', () => {
-    expect(isAuthContext({ ...authContext, is_platform_admin: true })).toBe(true)
+describe('Workspace 模型校验', () => {
+  const context = {
+    user: workspaceUser,
+    workspaces,
+    defaultWorkspaceId: 'tenant:1001',
+  }
+  const platform = { id: 'platform', scope: 'PLATFORM', name: '平台管理中心' } as const
+
+  it('接受平台工作区与租户工作区，以及无工作区账号', () => {
+    expect(isWorkspace(platform)).toBe(true)
+    expect(isWorkspace(workspaces[0])).toBe(true)
     expect(
-      isAuthContext({
-        ...authContext,
-        current_tenant_id: '1001',
+      isWorkspaceContext({
+        ...context,
+        workspaces: [platform, ...workspaces],
+        defaultWorkspaceId: 'tenant:1001',
       }),
     ).toBe(true)
+    expect(isWorkspaceContext({ ...context, workspaces: [], defaultWorkspaceId: null })).toBe(true)
   })
 
   it.each([
     null,
     {},
-    { ...authContext, user_id: '0' },
-    { ...authContext, is_platform_admin: 'yes' },
-    { ...authContext, current_tenant_id: '9999' },
-    { ...authContext, tenants: [{ id: '1001', code: '', name: '默认租户' }] },
+    { ...context, user: { ...workspaceUser, id: '0' } },
+    { ...context, user: { ...workspaceUser, name: '  ' } },
+    { ...context, workspaces: 'bad' },
+    { ...context, defaultWorkspaceId: 'tenant:9999' },
+    { ...context, defaultWorkspaceId: 1001 },
     {
-      ...authContext,
-      tenants: [
-        { id: '1001', code: 'default', name: '默认租户' },
-        { id: '1001', code: 'duplicate', name: '重复租户' },
-      ],
+      ...context,
+      workspaces: [workspaces[0], { ...workspaces[0], name: '重复租户' }],
     },
-  ])('拒绝非法认证上下文 %j', (value) => {
-    expect(isAuthContext(value)).toBe(false)
+    { ...context, workspaces: [{ ...platform, id: 'platform:1001' }] },
+    { ...context, workspaces: [{ ...platform, tenantId: '1001' }] },
+    { ...context, workspaces: [{ ...workspaces[0], scope: 'UNKNOWN' }] },
+    { ...context, workspaces: [{ ...workspaces[0], tenantId: undefined }] },
+    { ...context, workspaces: [{ ...workspaces[0], tenantId: '0' }] },
+    { ...context, workspaces: [{ ...workspaces[0], id: 'tenant:1002' }] },
+    { ...context, workspaces: [{ ...workspaces[0], name: '' }] },
+  ])('拒绝非法 Workspace 上下文 %j', (value) => {
+    expect(isWorkspaceContext(value)).toBe(false)
   })
 })
 

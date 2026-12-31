@@ -2,35 +2,63 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { AUTH_SESSION_KEY, useAuthStore } from '@/stores/auth'
-import { configureAuthGuard, resolveLoginRedirect } from '@/router/auth'
+import {
+  configureAuthGuard,
+  resolveLoginRedirect,
+  resolveWorkspaceDestination,
+} from '@/router/auth'
 import * as api from '@/api/auth'
-import type { AccessTokens } from '@/types/login'
+import type { AccessTokens, LoginResponse, Workspace } from '@/types/login'
 
+const workspaceUser = { id: '9007199254740993', name: 'jade' }
+const platformWorkspace: Workspace = {
+  id: 'platform',
+  scope: 'PLATFORM',
+  name: '平台管理中心',
+}
+const tenantWorkspace: Workspace = {
+  id: 'tenant:1001',
+  scope: 'TENANT',
+  tenantId: '1001',
+  name: '默认租户',
+}
+const allWorkspaces = [platformWorkspace, tenantWorkspace]
 const session = (
   accessExpiresAt = Date.now() + 3600000,
   refreshExpiresAt = Date.now() + 1296000000,
+  overrides: Record<string, unknown> = {},
 ) => ({
-  authContext: {
-    user_id: '9007199254740993',
-    username: 'jade',
-    display_name: null,
-    is_platform_admin: false,
-    current_tenant_id: null,
-    tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
-  },
+  user: workspaceUser,
+  workspaces: allWorkspaces,
+  defaultWorkspaceId: 'tenant:1001',
+  selectedWorkspaceId: 'platform',
   accessToken: 'test-access',
   refreshToken: 'test-refresh',
   accessExpiresAt,
   refreshExpiresAt,
+  ...overrides,
 })
 const makeRouter = (base = '/') =>
   createRouter({
     history: createMemoryHistory(base),
     routes: [
       { path: '/', redirect: '/tenants' },
-      { path: '/tenants', component: {} },
+      {
+        path: '/tenants',
+        name: 'tenants',
+        component: {},
+        meta: { workspaceScope: 'PLATFORM' },
+      },
+      { path: '/users', name: 'users', component: {}, meta: { workspaceScope: 'PLATFORM' } },
+      {
+        path: '/workspace',
+        name: 'workspace-home',
+        component: {},
+        meta: { workspaceScope: 'TENANT' },
+      },
+      { path: '/workspaces', name: 'workspaces', component: {}, meta: { layout: 'auth' } },
       { path: '/login', name: 'login', component: {}, meta: { layout: 'auth' } },
-      { path: '/:pathMatch(.*)*', component: {} },
+      { path: '/:pathMatch(.*)*', name: 'not-found', component: {} },
     ],
   })
 const setup = (stored?: unknown, base = '/') => {
@@ -47,6 +75,17 @@ const defer = <T>() => {
   })
   return { resolve, promise }
 }
+const loginResponse = (workspaces: Workspace[] = allWorkspaces): LoginResponse => ({
+  token_type: 'Bearer',
+  access_token: 'new-access',
+  expires_in: 86400,
+  refresh_token: 'test-refresh',
+  refresh_expires_in: 1296000,
+  user: workspaceUser,
+  workspaces,
+  defaultWorkspaceId:
+    workspaces.find((workspace) => workspace.scope === 'TENANT')?.id ?? 'platform',
+})
 beforeEach(() => {
   sessionStorage.clear()
   setActivePinia(createPinia())
@@ -80,10 +119,16 @@ describe('路由登录守卫', () => {
     expect(router.currentRoute.value.query.redirect).toBe('/tenants')
   })
 
-  it('已登录访问登录页始终跳首页，包括大小写、尾斜杠和返回参数', async () => {
+  it('已登录访问登录页始终跳工作空间首页，包括大小写、尾斜杠和返回参数', async () => {
     const { router } = setup(session())
     await router.push('/LOGIN/?redirect=/tenants')
     expect(router.currentRoute.value.fullPath).toBe('/tenants')
+  })
+
+  it('已登录且工作空间为租户时访问登录页进入租户工作空间首页', async () => {
+    const { router } = setup(session(undefined, undefined, { selectedWorkspaceId: 'tenant:1001' }))
+    await router.push('/login')
+    expect(router.currentRoute.value.path).toBe('/workspace')
   })
 
   it('已登录直达工作台保持原查询与锚点，不额外刷新令牌', async () => {
@@ -124,20 +169,97 @@ describe('路由登录守卫', () => {
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
   })
 
+  it('多工作空间未选择时进入选择页并保留原目标', async () => {
+    const { router } = setup(session(undefined, undefined, { selectedWorkspaceId: null }))
+    await router.push('/tenants?tab=theme#palette')
+    expect(router.currentRoute.value.path).toBe('/workspaces')
+    expect(router.currentRoute.value.query.redirect).toBe('/tenants?tab=theme#palette')
+    await router.push('/workspaces?redirect=/tenants')
+    expect(router.currentRoute.value.path).toBe('/workspaces')
+  })
+
+  it('选择工作空间后选择页跳转到安全目标或对应范围首页', async () => {
+    const { auth, router } = setup(session(undefined, undefined, { selectedWorkspaceId: null }))
+    await auth.switchWorkspace('platform')
+    await router.push('/workspaces?redirect=/users')
+    expect(router.currentRoute.value.fullPath).toBe('/users')
+    setActivePinia(createPinia())
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(
+      loginResponse([platformWorkspace, tenantWorkspace]),
+    )
+    const next = setup(session(undefined, undefined, { selectedWorkspaceId: null }))
+    await next.auth.switchWorkspace('tenant:1001')
+    await next.router.push('/workspaces?redirect=/users')
+    expect(next.router.currentRoute.value.path).toBe('/workspace')
+  })
+
+  it('无工作空间账号进入选择页展示空状态', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        workspaces: [],
+        defaultWorkspaceId: null,
+        selectedWorkspaceId: null,
+      }),
+    )
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/workspaces')
+    await router.push('/workspaces')
+    expect(router.currentRoute.value.path).toBe('/workspaces')
+  })
+
+  it('单工作空间会话未记录选择时自动选择并直接进入', async () => {
+    const platform = setup(
+      session(undefined, undefined, {
+        workspaces: [platformWorkspace],
+        defaultWorkspaceId: 'platform',
+        selectedWorkspaceId: null,
+      }),
+    )
+    await platform.router.push('/tenants')
+    expect(platform.router.currentRoute.value.path).toBe('/tenants')
+    expect(platform.auth.selectedWorkspaceId).toBe('platform')
+    setActivePinia(createPinia())
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(loginResponse([tenantWorkspace]))
+    const tenant = setup(
+      session(undefined, undefined, {
+        workspaces: [tenantWorkspace],
+        defaultWorkspaceId: 'tenant:1001',
+        selectedWorkspaceId: null,
+      }),
+    )
+    await tenant.router.push('/workspace')
+    expect(api.switchTenant).toHaveBeenCalledWith('1001', undefined)
+    expect(tenant.router.currentRoute.value.path).toBe('/workspace')
+    expect(tenant.auth.selectedWorkspaceId).toBe('tenant:1001')
+  })
+
+  it('租户工作空间只允许租户范围页面，平台页面回到租户首页', async () => {
+    const { router } = setup(session(undefined, undefined, { selectedWorkspaceId: 'tenant:1001' }))
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+    await router.push('/')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+    await router.push('/workspace')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+  })
+
   it('登录成功后回到原页面，保留查询和锚点', async () => {
-    vi.spyOn(api, 'submitLogin').mockResolvedValue({
-      token_type: 'Bearer',
-      access_token: 'new-access',
-      expires_in: 86400,
-      refresh_token: 'test-refresh',
-      refresh_expires_in: 1296000,
-      auth_context: session().authContext,
-    })
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(loginResponse([platformWorkspace]))
     const { auth, router } = setup()
     await router.push('/tenants?tab=theme#palette')
     await auth.login({ username: 'jade', password: 'test-only' }, new AbortController().signal)
     await router.replace(resolveLoginRedirect(router.currentRoute.value.query.redirect, router))
     expect(router.currentRoute.value.fullPath).toBe('/tenants?tab=theme#palette')
+  })
+
+  it('多工作空间登录后回到原目标前先进入选择页', async () => {
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(loginResponse(allWorkspaces))
+    const { auth, router } = setup()
+    await router.push('/tenants?tab=theme#palette')
+    await auth.login({ username: 'jade', password: 'test-only' }, new AbortController().signal)
+    await router.replace(resolveLoginRedirect(router.currentRoute.value.query.redirect, router))
+    expect(router.currentRoute.value.path).toBe('/workspaces')
+    expect(router.currentRoute.value.query.redirect).toBe('/tenants?tab=theme#palette')
   })
 
   it('守卫等待刷新时退出，旧结果不能放行工作台', async () => {
@@ -157,12 +279,10 @@ describe('路由登录守卫', () => {
     const completion = defer<AccessTokens>()
     const refresh = vi.spyOn(api, 'refreshAccessToken').mockReturnValue(completion.promise)
     vi.spyOn(api, 'submitLogin').mockResolvedValue({
-      token_type: 'Bearer',
+      ...loginResponse([platformWorkspace]),
       access_token: 'other-access',
-      expires_in: 86400,
       refresh_token: 'other-refresh',
-      refresh_expires_in: 1296000,
-      auth_context: { ...session().authContext, username: 'other' },
+      user: { id: '9007199254740994', name: 'other' },
     })
     const { auth, router } = setup(session(Date.now() - 1000))
     const navigation = router.push('/tenants')
@@ -171,7 +291,7 @@ describe('路由登录守卫', () => {
     completion.resolve({ token_type: 'Bearer', access_token: 'stale-access', expires_in: 86400 })
     await navigation
     expect(router.currentRoute.value.path).toBe('/tenants')
-    expect(auth.username).toBe('other')
+    expect(auth.displayName).toBe('other')
   })
 
   it('子路径部署使用 Router 内部地址保存返回目标', async () => {
@@ -196,6 +316,7 @@ describe('安全的登录返回地址', () => {
     'javascript:alert(1)',
     '/login',
     '/LOGIN/?redirect=/tenants',
+    '/workspaces',
     '/tenants/../login',
     '/tenants/..//external.invalid',
     '/%2e%2e//external.invalid',
@@ -211,5 +332,23 @@ describe('安全的登录返回地址', () => {
     '/#welcome',
   ])('允许应用内地址 %s', (value) => {
     expect(resolveLoginRedirect(value, makeRouter())).toBe(value)
+  })
+})
+
+describe('工作空间范围导航目标', () => {
+  const router = makeRouter()
+  it('平台工作空间允许多个平台页面目标', () => {
+    expect(resolveWorkspaceDestination('/users?page=2#list', platformWorkspace, router)).toBe(
+      '/users?page=2#list',
+    )
+  })
+  it('租户工作空间访问平台页面或无效目标时回到租户首页', () => {
+    expect(resolveWorkspaceDestination('/users', tenantWorkspace, router)).toBe('/workspace')
+    expect(resolveWorkspaceDestination('https://external.invalid', tenantWorkspace, router)).toBe(
+      '/workspace',
+    )
+    expect(resolveWorkspaceDestination('/workspace?tab=1', tenantWorkspace, router)).toBe(
+      '/workspace?tab=1',
+    )
   })
 })

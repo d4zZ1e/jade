@@ -2,28 +2,43 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import * as api from '@/api/auth'
 import { AUTH_SESSION_KEY, useAuthStore } from '@/stores/auth'
-import type { AccessTokens, AuthContext, LoginResponse } from '@/types/login'
+import type { AccessTokens, LoginResponse, Workspace } from '@/types/login'
 
 const credentials = { username: ' jade ', password: 'test value' }
-const authContext: AuthContext = {
-  user_id: '9007199254740993',
-  username: 'jade',
-  display_name: null,
-  is_platform_admin: false,
-  current_tenant_id: null,
-  tenants: [
-    { id: '1001', code: 'default', name: '默认租户' },
-    { id: '2001', code: 'team', name: '团队租户' },
-  ],
+const workspaceUser = { id: '9007199254740993', name: 'jade' }
+const platformWorkspace: Workspace = {
+  id: 'platform',
+  scope: 'PLATFORM',
+  name: '平台管理中心',
 }
-const loginResponse: LoginResponse = {
+const firstTenant: Workspace = {
+  id: 'tenant:1001',
+  scope: 'TENANT',
+  tenantId: '1001',
+  name: '默认租户',
+}
+const secondTenant: Workspace = {
+  id: 'tenant:2001',
+  scope: 'TENANT',
+  tenantId: '2001',
+  name: '团队租户',
+}
+const multipleWorkspaces: Workspace[] = [firstTenant, secondTenant]
+const responseWith = (
+  workspaces: Workspace[],
+  overrides: Partial<LoginResponse> = {},
+): LoginResponse => ({
   token_type: 'Bearer',
   access_token: 'test-access',
   expires_in: 86400,
   refresh_token: 'test-refresh',
   refresh_expires_in: 1296000,
-  auth_context: authContext,
-}
+  user: workspaceUser,
+  workspaces,
+  defaultWorkspaceId: workspaces.find((workspace) => workspace.scope === 'TENANT')?.id ?? null,
+  ...overrides,
+})
+const loginResponse = responseWith(multipleWorkspaces)
 const defer = <T>() => {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => {
@@ -31,8 +46,8 @@ const defer = <T>() => {
   })
   return { resolve, promise }
 }
-const login = async () => {
-  vi.spyOn(api, 'submitLogin').mockResolvedValue(loginResponse)
+const login = async (response: LoginResponse = loginResponse) => {
+  vi.spyOn(api, 'submitLogin').mockResolvedValue(response)
   const auth = useAuthStore()
   await auth.login(credentials, new AbortController().signal)
   return auth
@@ -47,13 +62,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('登录会话', () => {
-  it('仅在标签页保存令牌，刷新页面可恢复，退出清除', async () => {
+  it('多个工作空间登录后仅保存会话、等待用户选择，密码不落盘', async () => {
+    const propagate = vi.spyOn(Storage.prototype, 'setItem')
     const auth = await login()
-    expect(auth.username).toBe('jade')
+    expect(auth.displayName).toBe('jade')
+    expect(auth.user).toEqual(workspaceUser)
+    expect(auth.workspaces).toEqual(multipleWorkspaces)
+    expect(auth.tenantWorkspaces).toEqual(multipleWorkspaces)
     expect(auth.isPlatformAdmin).toBe(false)
-    expect(auth.tenants).toEqual(authContext.tenants)
-    expect(auth.currentTenantId).toBe(null)
-    expect(auth.currentTenant).toBe(null)
+    expect(auth.defaultWorkspaceId).toBe('tenant:1001')
+    expect(auth.selectedWorkspaceId).toBe(null)
+    expect(auth.currentWorkspace).toBe(null)
+    expect(auth.needsWorkspaceSelection).toBe(true)
+    expect(propagate).toHaveBeenCalledTimes(1)
     expect(await auth.getAccessToken()).toBe('test-access')
     const saved = sessionStorage.getItem(AUTH_SESSION_KEY)!
     expect(saved).not.toContain(credentials.password)
@@ -62,11 +83,79 @@ describe('登录会话', () => {
     setActivePinia(createPinia())
     const restored = useAuthStore()
     expect(restored.hasSession).toBe(true)
-    expect(restored.authContext).toEqual(authContext)
-    expect(restored.tenants).toHaveLength(2)
+    expect(restored.user).toEqual(workspaceUser)
+    expect(restored.workspaces).toHaveLength(2)
+    expect(restored.selectedWorkspaceId).toBe(null)
+    expect(restored.needsWorkspaceSelection).toBe(true)
     expect(await restored.getAccessToken()).toBe('test-access')
     restored.logout()
     expect(restored.hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+
+  it('仅有一个平台工作空间时登录后直接选中，不调用租户切换接口', async () => {
+    const switched = vi.spyOn(api, 'switchTenant')
+    const auth = await login(responseWith([platformWorkspace]))
+    expect(switched).not.toHaveBeenCalled()
+    expect(auth.selectedWorkspaceId).toBe('platform')
+    expect(auth.currentWorkspace).toEqual(platformWorkspace)
+    expect(auth.isPlatformAdmin).toBe(true)
+    expect(auth.needsWorkspaceSelection).toBe(false)
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.selectedWorkspaceId).toBe('platform')
+  })
+
+  it('仅有一个租户工作空间时自动切换租户并原子替换令牌', async () => {
+    const switched = responseWith([firstTenant], {
+      access_token: 'tenant-access',
+      refresh_token: 'tenant-refresh',
+    })
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(switched)
+    const auth = await login(responseWith([firstTenant]))
+    expect(api.switchTenant).toHaveBeenCalledExactlyOnceWith('1001', expect.any(AbortSignal))
+    expect(auth.selectedWorkspaceId).toBe('tenant:1001')
+    expect(auth.currentWorkspace).toEqual(firstTenant)
+    expect(auth.needsWorkspaceSelection).toBe(false)
+    expect(await auth.getAccessToken()).toBe('tenant-access')
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.selectedWorkspaceId).toBe('tenant:1001')
+    expect(saved.refreshToken).toBe('tenant-refresh')
+  })
+
+  it('单工作空间自动切换失败时清除会话并抛出错误', async () => {
+    const error = Object.assign(new Error('租户不可用'), { status: 403 })
+    vi.spyOn(api, 'switchTenant').mockRejectedValue(error)
+    const auth = useAuthStore()
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(responseWith([firstTenant]))
+    await expect(auth.login(credentials, new AbortController().signal)).rejects.toBe(error)
+    expect(auth.hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+
+  it('单工作空间自动切换响应缺少目标工作空间时清除会话并抛出错误', async () => {
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(responseWith([secondTenant]))
+    const auth = useAuthStore()
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(responseWith([firstTenant]))
+    await expect(auth.login(credentials, new AbortController().signal)).rejects.toThrow(
+      '目标工作空间已不可用',
+    )
+    expect(auth.hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+
+  it('单工作空间自动切换期间取消登录时不保留半成品会话', async () => {
+    const switched = responseWith([firstTenant], { access_token: 'tenant-access' })
+    const pending = defer<LoginResponse>()
+    vi.spyOn(api, 'switchTenant').mockReturnValue(pending.promise)
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(responseWith([firstTenant]))
+    const auth = useAuthStore()
+    const controller = new AbortController()
+    const loginTask = auth.login(credentials, controller.signal)
+    await vi.waitFor(() => expect(api.switchTenant).toHaveBeenCalled())
+    controller.abort()
+    pending.resolve(switched)
+    await expect(loginTask).resolves.toBe(false)
+    expect(auth.hasSession).toBe(false)
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
   })
 
@@ -81,8 +170,33 @@ describe('登录会话', () => {
       accessExpiresAt: Date.now() + 3600000,
       refreshExpiresAt: Date.now() + 1296000000,
     }),
-  ])('损坏或过期存储 %s 安全回退', (raw) => {
+    JSON.stringify({
+      authContext: { user_id: '9007199254740993', tenants: [] },
+      accessToken: 'test-access',
+      refreshToken: 'test-refresh',
+      accessExpiresAt: Date.now() + 3600000,
+      refreshExpiresAt: Date.now() + 1296000000,
+    }),
+  ])('损坏、旧模型或过期存储 %s 安全回退', (raw) => {
     sessionStorage.setItem(AUTH_SESSION_KEY, raw)
+    expect(useAuthStore().hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+
+  it('存储中的选中工作空间必须属于工作空间列表', () => {
+    sessionStorage.setItem(
+      AUTH_SESSION_KEY,
+      JSON.stringify({
+        user: workspaceUser,
+        workspaces: multipleWorkspaces,
+        defaultWorkspaceId: 'tenant:1001',
+        selectedWorkspaceId: 'tenant:9999',
+        accessToken: 'test-access',
+        refreshToken: 'test-refresh',
+        accessExpiresAt: Date.now() + 3600000,
+        refreshExpiresAt: Date.now() + 1296000000,
+      }),
+    )
     expect(useAuthStore().hasSession).toBe(false)
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
   })
@@ -99,22 +213,21 @@ describe('登录会话', () => {
   })
 
   it('新登录写入失败时移除旧会话，避免刷新后恢复上一个账号', async () => {
-    const auth = await login()
+    const auth = await login(responseWith([platformWorkspace]))
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).not.toBe(null)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('quota exceeded')
     })
-    vi.spyOn(api, 'submitLogin').mockResolvedValue({
-      ...loginResponse,
-      auth_context: { ...authContext, username: 'other' },
-    })
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(
+      responseWith([platformWorkspace], { user: { id: '9007199254740994', name: 'other' } }),
+    )
     await auth.login({ ...credentials, username: 'other' }, new AbortController().signal)
-    expect(auth.username).toBe('other')
+    expect(auth.displayName).toBe('other')
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
   })
 
-  it('Access Token 将过期时合并并发刷新，保留原 Refresh Token 与到期时间', async () => {
-    const auth = await login()
+  it('Access Token 将过期时合并并发刷新，保留原 Refresh Token、到期时间与工作空间选择', async () => {
+    const auth = await login(responseWith([platformWorkspace]))
     const original = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
     vi.advanceTimersByTime(86400 * 1000)
     const completion = defer<AccessTokens>()
@@ -128,6 +241,9 @@ describe('登录会话', () => {
     expect(updated.refreshToken).toBe(original.refreshToken)
     expect(updated.refreshExpiresAt).toBe(original.refreshExpiresAt)
     expect(updated.accessExpiresAt).toBeGreaterThan(original.accessExpiresAt)
+    expect(updated.user).toEqual(workspaceUser)
+    expect(updated.workspaces).toEqual([platformWorkspace])
+    expect(updated.selectedWorkspaceId).toBe('platform')
   })
 
   it('Refresh Token 过期后清除会话', async () => {
@@ -182,70 +298,96 @@ describe('登录会话', () => {
     const completion = defer<AccessTokens>()
     vi.spyOn(api, 'refreshAccessToken').mockReturnValue(completion.promise)
     const pending = auth.getAccessToken()
-    vi.spyOn(api, 'submitLogin').mockResolvedValue({
-      ...loginResponse,
-      auth_context: { ...authContext, username: 'other' },
-    })
+    vi.spyOn(api, 'submitLogin').mockResolvedValue(
+      responseWith(multipleWorkspaces, { user: { id: '9007199254740994', name: 'other' } }),
+    )
     await auth.login({ ...credentials, username: 'other' }, new AbortController().signal)
     completion.resolve({ token_type: 'Bearer', access_token: 'stale-access', expires_in: 86400 })
     expect(await pending).toBe(null)
-    expect(auth.username).toBe('other')
+    expect(auth.displayName).toBe('other')
     expect(await auth.getAccessToken()).toBe('test-access')
   })
+})
 
-  it('切换租户后原子替换令牌与认证上下文', async () => {
-    const auth = await login()
-    const switchedContext = {
-      ...authContext,
-      is_platform_admin: true,
-      current_tenant_id: '2001',
-    }
-    vi.spyOn(api, 'switchTenant').mockResolvedValue({
-      ...loginResponse,
+describe('工作空间选择与切换', () => {
+  it('选择平台工作空间只更新本地选择，不发送租户切换请求', async () => {
+    const switched = vi.spyOn(api, 'switchTenant')
+    const auth = await login(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    expect(auth.selectedWorkspaceId).toBe(null)
+    const version = auth.getSessionVersion()
+    await expect(auth.switchWorkspace('platform')).resolves.toBe(true)
+    expect(switched).not.toHaveBeenCalled()
+    expect(auth.selectedWorkspaceId).toBe('platform')
+    expect(auth.currentWorkspace).toEqual(platformWorkspace)
+    expect(auth.needsWorkspaceSelection).toBe(false)
+    expect(auth.getSessionVersion()).toBe(version + 1)
+    expect(await auth.getAccessToken()).toBe('test-access')
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.selectedWorkspaceId).toBe('platform')
+  })
+
+  it('选择租户工作空间调用 switch-tenant 并原子替换令牌与 Workspace 模型', async () => {
+    const auth = await login(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    const switchedResponse = responseWith([platformWorkspace, ...multipleWorkspaces], {
       access_token: 'tenant-access',
       refresh_token: 'tenant-refresh',
-      auth_context: switchedContext,
+      defaultWorkspaceId: 'tenant:2001',
     })
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(switchedResponse)
     const version = auth.getSessionVersion()
-    await expect(auth.switchTenant('2001')).resolves.toBe(true)
-    expect(api.switchTenant).toHaveBeenCalledExactlyOnceWith('2001')
-    expect(auth.username).toBe('jade')
-    expect(auth.isPlatformAdmin).toBe(true)
-    expect(auth.currentTenantId).toBe('2001')
-    expect(auth.currentTenant?.name).toBe('团队租户')
+    await expect(auth.switchWorkspace('tenant:2001')).resolves.toBe(true)
+    expect(api.switchTenant).toHaveBeenCalledExactlyOnceWith('2001', undefined)
+    expect(auth.displayName).toBe('jade')
+    expect(auth.selectedWorkspaceId).toBe('tenant:2001')
+    expect(auth.currentWorkspace).toEqual(secondTenant)
+    expect(auth.defaultWorkspaceId).toBe('tenant:2001')
     expect(await auth.getAccessToken()).toBe('tenant-access')
     expect(auth.getSessionVersion()).toBe(version + 1)
     const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
     expect(saved.refreshToken).toBe('tenant-refresh')
-    expect(saved.authContext.current_tenant_id).toBe('2001')
+    expect(saved.selectedWorkspaceId).toBe('tenant:2001')
+    expect(saved.defaultWorkspaceId).toBe('tenant:2001')
+    expect(saved.workspaces).toEqual([platformWorkspace, ...multipleWorkspaces])
   })
 
-  it('切换租户失败时保留原令牌与会话', async () => {
-    const auth = await login()
+  it('切换工作空间失败时保留原令牌、模型与当前选择', async () => {
+    const auth = await login(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    await auth.switchWorkspace('platform')
     const error = Object.assign(new Error('无法切换'), { status: 403 })
     vi.spyOn(api, 'switchTenant').mockRejectedValue(error)
-    await expect(auth.switchTenant('2001')).rejects.toBe(error)
+    await expect(auth.switchWorkspace('tenant:2001')).rejects.toBe(error)
     expect(auth.hasSession).toBe(true)
-    expect(auth.currentTenantId).toBe(null)
+    expect(auth.selectedWorkspaceId).toBe('platform')
+    expect(auth.currentWorkspace).toEqual(platformWorkspace)
     expect(await auth.getAccessToken()).toBe('test-access')
   })
 
-  it('切换租户期间迟到的旧租户刷新结果被丢弃', async () => {
+  it('不存在的目标工作空间不发送请求并返回 false', async () => {
+    const switched = vi.spyOn(api, 'switchTenant')
     const auth = await login()
+    await expect(auth.switchWorkspace('tenant:9999')).resolves.toBe(false)
+    expect(switched).not.toHaveBeenCalled()
+    expect(auth.selectedWorkspaceId).toBe(null)
+  })
+
+  it('切换工作空间期间迟到的旧刷新结果被丢弃', async () => {
+    const auth = await login(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    await auth.switchWorkspace('platform')
     vi.advanceTimersByTime(86400 * 1000)
     const refresh = defer<AccessTokens>()
     vi.spyOn(api, 'refreshAccessToken').mockReturnValue(refresh.promise)
     const pending = auth.getAccessToken()
-    vi.spyOn(api, 'switchTenant').mockResolvedValue({
-      ...loginResponse,
-      access_token: 'tenant-access',
-      refresh_token: 'tenant-refresh',
-      auth_context: { ...authContext, current_tenant_id: '2001' },
-    })
-    await auth.switchTenant('2001')
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        access_token: 'tenant-access',
+        refresh_token: 'tenant-refresh',
+        defaultWorkspaceId: 'tenant:2001',
+      }),
+    )
+    await auth.switchWorkspace('tenant:2001')
     refresh.resolve({ token_type: 'Bearer', access_token: 'stale-access', expires_in: 86400 })
     expect(await pending).toBe(null)
     expect(await auth.getAccessToken()).toBe('tenant-access')
-    expect(auth.currentTenantId).toBe('2001')
+    expect(auth.selectedWorkspaceId).toBe('tenant:2001')
   })
 })

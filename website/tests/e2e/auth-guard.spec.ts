@@ -7,19 +7,29 @@ test.beforeEach(async ({ page }) => {
 
 const key = 'jade-scaffold:auth:v1'
 const access = { token_type: 'Bearer', access_token: 'new-access', expires_in: 86400 }
-const authContext = {
-  user_id: '9007199254740993',
-  username: 'jade',
-  display_name: null,
-  is_platform_admin: false,
-  current_tenant_id: null,
-  tenants: [{ id: '1001', code: 'test-tenant', name: '测试租户' }],
+const workspaceUser = { id: '9007199254740993', name: 'jade' }
+const platformWorkspace = { id: 'platform', scope: 'PLATFORM', name: '平台管理中心' }
+const tenantWorkspace = {
+  id: 'tenant:1001',
+  scope: 'TENANT',
+  tenantId: '1001',
+  name: '测试租户',
+}
+const workspaceContext = {
+  user: workspaceUser,
+  workspaces: [platformWorkspace, tenantWorkspace],
+  defaultWorkspaceId: 'tenant:1001',
+}
+const loginWorkspaceContext = {
+  user: workspaceUser,
+  workspaces: [platformWorkspace],
+  defaultWorkspaceId: 'platform',
 }
 const loginData = {
   ...access,
   refresh_token: 'test-refresh',
   refresh_expires_in: 1296000,
-  auth_context: authContext,
+  ...loginWorkspaceContext,
 }
 const envelope = (data: unknown) => ({
   code: 200,
@@ -69,14 +79,15 @@ test('导航前自动刷新 Access Token，不闪现登录页', async ({ page })
     sessionStorage.setItem(
       'jade-scaffold:auth:v1',
       JSON.stringify({
-        authContext: context,
+        ...context,
+        selectedWorkspaceId: 'platform',
         accessToken: 'expired-access',
         refreshToken: 'test-refresh',
         accessExpiresAt: Date.now() - 1000,
         refreshExpiresAt: Date.now() + 86400000,
       }),
     )
-  }, authContext)
+  }, workspaceContext)
   let refreshes = 0
   await page.route('**/api/v1/auth/refresh', (route) => {
     refreshes += 1
@@ -98,14 +109,15 @@ test('导航刷新失败时清除会话，登录页保留原页面', async ({ pa
     sessionStorage.setItem(
       'jade-scaffold:auth:v1',
       JSON.stringify({
-        authContext: context,
+        ...context,
+        selectedWorkspaceId: 'platform',
         accessToken: 'expired-access',
         refreshToken: 'test-refresh',
         accessExpiresAt: Date.now() - 1000,
         refreshExpiresAt: Date.now() + 86400000,
       }),
     )
-  }, authContext)
+  }, workspaceContext)
   await page.route('**/api/v1/auth/refresh', (route) =>
     route.fulfill({
       status: 503,

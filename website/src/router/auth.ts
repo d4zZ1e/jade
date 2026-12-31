@@ -1,9 +1,20 @@
-import { DEFAULT_WORKSPACE_PATH } from '@/router/navigation'
+import {
+  DEFAULT_WORKSPACE_PATH,
+  WORKSPACE_SELECTION_PATH,
+  workspaceHomePath,
+} from '@/router/navigation'
 import type { Router } from 'vue-router'
 import type { useAuthStore } from '@/stores/auth'
+import type { Workspace, WorkspaceScope } from '@/types/login'
 
 export const loginLocation = (redirect: string) => ({
   path: '/login',
+  query: { redirect },
+  replace: true,
+})
+
+export const workspaceSelectionLocation = (redirect: string) => ({
+  path: WORKSPACE_SELECTION_PATH,
   query: { redirect },
   replace: true,
 })
@@ -28,16 +39,27 @@ export const resolveLoginRedirect = (value: unknown, router: Pick<Router, 'resol
     if (normalizedPath.startsWith('//') || hasUnsafeCharacters(normalizedPath))
       return DEFAULT_WORKSPACE_PATH
     const resolved = router.resolve(`${target.pathname}${target.search}${target.hash}`)
-    return resolved.name === 'login' ? DEFAULT_WORKSPACE_PATH : resolved.fullPath
+    return resolved.name === 'login' || resolved.name === 'workspaces'
+      ? DEFAULT_WORKSPACE_PATH
+      : resolved.fullPath
   } catch {
     return DEFAULT_WORKSPACE_PATH
   }
 }
 
-export const configureAuthGuard = (
-  router: Router,
-  auth: Pick<ReturnType<typeof useAuthStore>, 'getAccessToken' | 'getSessionVersion'>,
-) =>
+export const resolveWorkspaceDestination = (
+  value: unknown,
+  workspace: Pick<Workspace, 'scope'>,
+  router: Pick<Router, 'resolve'>,
+): string => {
+  const target = resolveLoginRedirect(value, router)
+  const resolved = router.resolve(target)
+  const requiredScope = resolved.meta.workspaceScope as WorkspaceScope | undefined
+  if (requiredScope && requiredScope !== workspace.scope) return workspaceHomePath(workspace.scope)
+  return target
+}
+
+export const configureAuthGuard = (router: Router, auth: ReturnType<typeof useAuthStore>) =>
   router.beforeEach(async (to) => {
     let token: string | null
     // 等待期间若发生退出或新登录，使用最新会话重新判定。
@@ -50,6 +72,38 @@ export const configureAuthGuard = (
       }
       if (version === auth.getSessionVersion()) break
     }
-    if (to.name === 'login') return token ? { path: DEFAULT_WORKSPACE_PATH, replace: true } : true
-    return token ? true : loginLocation(to.fullPath)
+    if (to.name === 'login') {
+      if (!token) return true
+      const landing = auth.currentWorkspace
+        ? workspaceHomePath(auth.currentWorkspace.scope)
+        : WORKSPACE_SELECTION_PATH
+      return { path: landing, replace: true }
+    }
+    if (!token || !auth.hasSession) return loginLocation(to.fullPath)
+
+    if (auth.selectedWorkspaceId === null && auth.workspaces.length === 1) {
+      try {
+        await auth.switchWorkspace(auth.workspaces[0]!.id)
+      } catch {
+        if (auth.hasSession) auth.logout()
+        return loginLocation(to.fullPath)
+      }
+      if (!auth.hasSession) return loginLocation(to.fullPath)
+    }
+
+    const current = auth.currentWorkspace
+    if (!current) return to.name === 'workspaces' ? true : workspaceSelectionLocation(to.fullPath)
+
+    if (to.name === 'workspaces') {
+      return {
+        path: resolveWorkspaceDestination(to.query.redirect, current, router),
+        replace: true,
+      }
+    }
+
+    const requiredScope = to.meta.workspaceScope as WorkspaceScope | undefined
+    if (requiredScope && requiredScope !== current.scope) {
+      return { path: workspaceHomePath(current.scope), replace: true }
+    }
+    return true
   })

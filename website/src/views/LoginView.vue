@@ -3,11 +3,24 @@ import AppIcon from '@/components/AppIcon.vue'
 import LoginForm from '@/components/login/LoginForm.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { appTitle } from '@/config/env'
-import { resolveLoginRedirect } from '@/router/auth'
+import { resolveLoginRedirect, resolveWorkspaceDestination } from '@/router/auth'
+import { WORKSPACE_SELECTION_PATH } from '@/router/navigation'
+import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const route = useRoute()
-const enterWorkspace = () => router.replace(resolveLoginRedirect(route.query.redirect, router))
+const auth = useAuthStore()
+const enterWorkspace = () => {
+  const current = auth.currentWorkspace
+  if (current) {
+    void router.replace(resolveWorkspaceDestination(route.query.redirect, current, router))
+    return
+  }
+  void router.replace({
+    path: WORKSPACE_SELECTION_PATH,
+    query: { redirect: resolveLoginRedirect(route.query.redirect, router) },
+  })
+}
 </script>
 
 <template>

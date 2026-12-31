@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import {
+  ArrowRight,
   ArrowsHorizontal,
   BorderRadius,
+  Briefcase,
   Building,
+  Check,
+  ChevronDown,
   Code,
   DeviceDesktop,
   Diamond,
+  DoorEnter,
   Eye,
   EyeOff,
   Language,
+  LayoutGrid,
   LayoutBottombar,
   LayoutList,
   LayoutNavbar,
@@ -56,6 +62,12 @@ const icons: Record<string, Component> = {
   sidebar: LayoutSidebar,
   footer: LayoutBottombar,
   animation: ArrowsHorizontal,
+  arrow: ArrowRight,
+  chevronDown: ChevronDown,
+  check: Check,
+  platform: LayoutGrid,
+  workspace: Briefcase,
+  logout: DoorEnter,
 }
 </script>
 

@@ -1,6 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { nextTick } from 'vue'
-import { DEFAULT_WORKSPACE_PATH } from '@/router/navigation'
+import {
+  DEFAULT_WORKSPACE_PATH,
+  TENANT_WORKSPACE_PATH,
+  WORKSPACE_SELECTION_PATH,
+} from '@/router/navigation'
 import { appTitle } from '@/config/env'
 import { prepareWorkspaceScroll } from '@/router/scroll-state'
 
@@ -17,19 +21,30 @@ export const router = createRouter({
       meta: { title: '登录', layout: 'auth' },
     },
     {
+      path: WORKSPACE_SELECTION_PATH,
+      name: 'workspaces',
+      component: () => import('@/views/WorkspacesView.vue'),
+      meta: { title: '选择工作空间', layout: 'auth' },
+    },
+    {
       path: '/tenants',
       component: () => import('@/views/TenantsView.vue'),
-      meta: { title: '租户管理', fullWidth: true },
+      meta: { title: '租户管理', fullWidth: true, workspaceScope: 'PLATFORM' },
     },
     {
       path: '/users',
       component: () => import('@/views/UsersView.vue'),
-      meta: { title: '用户管理', fullWidth: true },
+      meta: { title: '用户管理', fullWidth: true, workspaceScope: 'PLATFORM' },
     },
     {
       path: '/roles',
       component: () => import('@/views/RolesView.vue'),
-      meta: { title: '角色管理', fullWidth: true },
+      meta: { title: '角色管理', fullWidth: true, workspaceScope: 'PLATFORM' },
+    },
+    {
+      path: TENANT_WORKSPACE_PATH,
+      component: () => import('@/views/WorkspaceOverviewView.vue'),
+      meta: { title: '工作空间概览', workspaceScope: 'TENANT' },
     },
     {
       path: '/:pathMatch(.*)*',

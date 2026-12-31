@@ -72,7 +72,7 @@ const handleSubmit = async () => {
       current.signal,
     )
     if (authenticated && !disposed && !current.signal.aborted) {
-      result.value = '登录成功，正在进入工作台。'
+      result.value = '登录成功，正在进入工作空间。'
       model.password = ''
       showPassword.value = false
       emit('authenticated')
@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="login-form-container">
-    <p class="required-note">请输入用户名和密码，登录后可选择要进入的租户。</p>
+    <p class="required-note">请输入用户名和密码，登录后可选择要进入的工作空间。</p>
     <NForm
       ref="form"
       :model="model"
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
       {{ statusMessage }}
     </p>
     <p class="sr-only" aria-live="polite">{{ blurAnnouncement }}</p>
-    <p class="session-note">登录成功后将展示当前账号可访问的全部租户，可在工作台内随时切换。</p>
+    <p class="session-note">登录成功后将展示当前账号可访问的全部工作空间，可在工作台内随时切换。</p>
   </div>
 </template>
 

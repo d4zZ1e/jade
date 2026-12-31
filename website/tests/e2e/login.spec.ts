@@ -3,16 +3,29 @@ import type { Page } from '@playwright/test'
 import { installAuthenticatedSession, installTenantListMock } from './fixtures'
 
 const authSessionKey = 'jade-scaffold:auth:v1'
-const authContext = {
-  user_id: '9007199254740993',
-  username: 'jade',
-  display_name: null,
-  is_platform_admin: true,
-  current_tenant_id: null,
-  tenants: [
-    { id: '1001', code: 'test-tenant', name: '测试租户' },
-    { id: '2001', code: 'team', name: '团队租户' },
-  ],
+const workspaceUser = { id: '9007199254740993', name: 'jade' }
+const platformWorkspace = { id: 'platform', scope: 'PLATFORM', name: '平台管理中心' }
+const firstTenant = {
+  id: 'tenant:1001',
+  scope: 'TENANT',
+  tenantId: '1001',
+  name: '测试租户',
+}
+const secondTenant = {
+  id: 'tenant:2001',
+  scope: 'TENANT',
+  tenantId: '2001',
+  name: '团队租户',
+}
+const singleWorkspaceContext = {
+  user: workspaceUser,
+  workspaces: [platformWorkspace],
+  defaultWorkspaceId: 'platform',
+}
+const multipleWorkspaceContext = {
+  user: workspaceUser,
+  workspaces: [platformWorkspace, firstTenant, secondTenant],
+  defaultWorkspaceId: 'tenant:1001',
 }
 const loginTokens = {
   token_type: 'Bearer',
@@ -20,13 +33,21 @@ const loginTokens = {
   expires_in: 86400,
   refresh_token: 'e2e-refresh',
   refresh_expires_in: 1296000,
-  auth_context: authContext,
+  ...singleWorkspaceContext,
+}
+const multipleLoginTokens = {
+  ...loginTokens,
+  ...multipleWorkspaceContext,
 }
 const loginSuccess = {
   code: 200,
   message: 'success',
   data: loginTokens,
   request_id: 'test-request',
+}
+const multipleLoginSuccess = {
+  ...loginSuccess,
+  data: multipleLoginTokens,
 }
 const invalidCredentials = {
   code: 'AUTH.INVALID_CREDENTIALS',
@@ -161,11 +182,12 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入，失败�
   expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
 })
 
-test('统一登录只提交用户名和密码，进入工作台后展示租户与平台管理员标识并可退出', async ({
+test('统一登录只提交用户名和密码，多工作空间进入选择页，选择平台后进入工作台并可退出', async ({
   page,
 }) => {
   let body: unknown
   let cookieHeader: string | undefined
+  let switchCount = 0
   await page
     .context()
     .addCookies([
@@ -174,27 +196,51 @@ test('统一登录只提交用户名和密码，进入工作台后展示租户�
   await page.route('**/api/v1/auth/login', async (route) => {
     body = route.request().postDataJSON()
     cookieHeader = (await route.request().allHeaders()).cookie
-    await route.fulfill({ json: loginSuccess })
+    await route.fulfill({ json: multipleLoginSuccess })
+  })
+  await page.route('**/api/v1/auth/switch-tenant', async (route) => {
+    switchCount += 1
+    await route.fulfill({ json: multipleLoginSuccess })
   })
   await page.goto('/login')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page).toHaveURL('/tenants')
+  await expect(page).toHaveURL((url) => url.pathname === '/workspaces')
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe('/tenants')
   expect(body).toEqual({
     username: 'jade',
     password: 'local-demo',
   })
   expect(body).not.toHaveProperty('tenant_id')
   expect(cookieHeader).toBeUndefined()
-  await expect(page.getByRole('button', { name: '账户：jade' })).toBeVisible()
-  await expect(page.getByText('平台管理员', { exact: true })).toBeVisible()
-  const tenantSwitch = page.getByRole('button', { name: '切换租户，当前：选择租户', exact: true })
-  await expect(tenantSwitch).toBeVisible()
+  await expect(page.getByRole('heading', { name: '选择工作空间', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^进入工作空间：/ })).toHaveCount(3)
+  await expect(
+    page.getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: '进入工作空间：团队租户（租户工作空间）', exact: true }),
+  ).toBeVisible()
   const saved = await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)
   expect(saved).toContain('e2e-access')
   expect(saved).toContain('团队租户')
+  expect(saved).toContain('"selectedWorkspaceId":null')
   expect(saved).not.toContain('local-demo')
   await page.reload()
+  await expect(page.getByRole('heading', { name: '选择工作空间', exact: true })).toBeVisible()
+  await page
+    .getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true })
+    .click()
+  await expect(page).toHaveURL('/tenants')
+  expect(switchCount).toBe(0)
+  if ((page.viewportSize()?.width ?? 1440) < 768)
+    await page.getByRole('button', { name: '打开导航' }).click()
+  await expect(
+    page.getByRole('button', { name: '切换工作空间，当前：平台管理中心', exact: true }),
+  ).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) < 768) await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '账户：jade' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(3)
   const account = page.getByRole('button', { name: '账户：jade' })
   await account.focus()
   await account.press('Enter')
@@ -206,23 +252,23 @@ test('统一登录只提交用户名和密码，进入工作台后展示租户�
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
 })
 
-test('切换租户提交目标 ID，并用新 Token 与认证上下文原子更新会话', async ({ page }) => {
+test('选择租户工作空间调用切换接口进入租户工作空间，侧栏可切回平台', async ({ page }) => {
   let body: unknown
   let authorization: string | undefined
-  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
+  let switchCount = 0
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: multipleLoginSuccess }))
   await page.route('**/api/v1/auth/switch-tenant', async (route) => {
+    switchCount += 1
     body = route.request().postDataJSON()
     authorization = route.request().headers().authorization
     await route.fulfill({
       json: {
-        code: 200,
-        message: 'success',
-        request_id: 'test-request',
+        ...multipleLoginSuccess,
         data: {
-          ...loginTokens,
+          ...multipleLoginTokens,
           access_token: 'tenant-access',
           refresh_token: 'tenant-refresh',
-          auth_context: { ...authContext, current_tenant_id: '2001' },
+          defaultWorkspaceId: 'tenant:2001',
         },
       },
     })
@@ -230,12 +276,12 @@ test('切换租户提交目标 ID，并用新 Token 与认证上下文原子更�
   await page.goto('/login')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page).toHaveURL('/tenants')
-  await page.getByRole('button', { name: '切换租户，当前：选择租户' }).click()
-  await page.getByRole('menuitem', { name: /团队租户/ }).click()
-  await expect(
-    page.getByRole('button', { name: '切换租户，当前：团队租户', exact: true }),
-  ).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname === '/workspaces')
+  await page
+    .getByRole('button', { name: '进入工作空间：团队租户（租户工作空间）', exact: true })
+    .click()
+  await expect(page).toHaveURL('/workspace')
+  await expect(page).toHaveTitle('工作空间概览 · Jade Scaffold')
   expect(body).toEqual({ tenant_id: '2001' })
   expect(authorization).toBe('Bearer e2e-access')
   const saved = JSON.parse(
@@ -243,8 +289,90 @@ test('切换租户提交目标 ID，并用新 Token 与认证上下文原子更�
   )
   expect(saved.accessToken).toBe('tenant-access')
   expect(saved.refreshToken).toBe('tenant-refresh')
-  expect(saved.authContext.current_tenant_id).toBe('2001')
-  expect(saved.authContext.tenants).toHaveLength(2)
+  expect(saved.selectedWorkspaceId).toBe('tenant:2001')
+  expect(saved.defaultWorkspaceId).toBe('tenant:2001')
+  expect(saved.workspaces).toHaveLength(3)
+  if ((page.viewportSize()?.width ?? 1440) < 768)
+    await page.getByRole('button', { name: '打开导航' }).click()
+  await expect(
+    page.getByRole('button', { name: '切换工作空间，当前：团队租户', exact: true }),
+  ).toBeVisible()
+  const navigation = page.getByRole('navigation', { name: '主导航' })
+  await expect(navigation.getByRole('link')).toHaveCount(1)
+  await expect(navigation.getByRole('link', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '切换工作空间，当前：团队租户', exact: true }).click()
+  await page.getByRole('menuitem', { name: /平台管理中心/ }).click()
+  await expect(page).toHaveURL('/tenants')
+  expect(switchCount).toBe(1)
+  const switched = JSON.parse(
+    (await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey))!,
+  )
+  expect(switched.selectedWorkspaceId).toBe('platform')
+  expect(switched.accessToken).toBe('tenant-access')
+})
+
+test('仅有一个平台工作空间时登录后直接进入，不显示选择页', async ({ page }) => {
+  let switchCount = 0
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
+  await page.route('**/api/v1/auth/switch-tenant', async (route) => {
+    switchCount += 1
+    await route.fulfill({ json: loginSuccess })
+  })
+  await page.goto('/login')
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/tenants')
+  await expect(page.getByRole('heading', { name: '选择工作空间' })).toHaveCount(0)
+  expect(switchCount).toBe(0)
+  const saved = JSON.parse(
+    (await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey))!,
+  )
+  expect(saved.selectedWorkspaceId).toBe('platform')
+})
+
+test('仅有一个租户工作空间时登录后自动切换并直接进入租户工作空间', async ({ page }) => {
+  const tenantOnlyContext = {
+    user: workspaceUser,
+    workspaces: [secondTenant],
+    defaultWorkspaceId: 'tenant:2001',
+  }
+  let body: unknown
+  let authorization: string | undefined
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({
+      json: {
+        ...loginSuccess,
+        data: { ...loginTokens, ...tenantOnlyContext },
+      },
+    }),
+  )
+  await page.route('**/api/v1/auth/switch-tenant', async (route) => {
+    body = route.request().postDataJSON()
+    authorization = route.request().headers().authorization
+    await route.fulfill({
+      json: {
+        ...loginSuccess,
+        data: {
+          ...loginTokens,
+          ...tenantOnlyContext,
+          access_token: 'tenant-access',
+          refresh_token: 'tenant-refresh',
+        },
+      },
+    })
+  })
+  await page.goto('/login')
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/workspace')
+  expect(body).toEqual({ tenant_id: '2001' })
+  expect(authorization).toBe('Bearer e2e-access')
+  const saved = JSON.parse(
+    (await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey))!,
+  )
+  expect(saved.selectedWorkspaceId).toBe('tenant:2001')
+  expect(saved.accessToken).toBe('tenant-access')
 })
 
 test('密码图标可切换显示与隐藏且不改变输入值或提交表单', async ({ page }) => {

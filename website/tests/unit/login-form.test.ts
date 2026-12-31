@@ -16,14 +16,9 @@ const tokens: LoginResponse = {
   expires_in: 86400,
   refresh_token: 'test-refresh',
   refresh_expires_in: 1296000,
-  auth_context: {
-    user_id: '9007199254740993',
-    username: 'jade',
-    display_name: null,
-    is_platform_admin: false,
-    current_tenant_id: null,
-    tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
-  },
+  user: { id: '9007199254740993', name: 'jade' },
+  workspaces: [{ id: 'platform', scope: 'PLATFORM', name: '平台管理中心' }],
+  defaultWorkspaceId: 'platform',
 }
 beforeEach(() => {
   sessionStorage.clear()
@@ -114,7 +109,7 @@ describe('登录表单', () => {
     expect((view.get('#login-password').element as HTMLInputElement).value).toBe(sampleSecret)
   })
 
-  it('规范化用户名，密码原样传递，成功后持久化令牌与认证上下文', async () => {
+  it('规范化用户名，密码原样传递，成功后持久化令牌与 Workspace 模型', async () => {
     const submit = vi.spyOn(service, 'submitLogin').mockResolvedValue(tokens)
     const persist = vi.spyOn(Storage.prototype, 'setItem')
     const view = await setup()
@@ -126,8 +121,9 @@ describe('登录表单', () => {
     )
     expect(persist).toHaveBeenCalledTimes(1)
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).not.toContain(sampleSecret)
-    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('authContext')
-    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('is_platform_admin')
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('workspaces')
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('selectedWorkspaceId')
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('platform')
     expect(view.emitted('authenticated')).toHaveLength(1)
     expect(view.get('[role="status"]').text()).toContain('登录成功')
     expectDisabled(false)

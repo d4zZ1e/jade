@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NTooltip } from 'naive-ui'
-import { navigation } from '@/router/navigation'
+import { navigationForScope } from '@/router/navigation'
 import AppIcon from '@/components/AppIcon.vue'
+import { useAuthStore } from '@/stores/auth'
 
 withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel?: boolean }>(), {
   collapsed: false,
   showCollapsedLabel: false,
 })
 const emit = defineEmits<{ navigate: [] }>()
+const auth = useAuthStore()
+const items = computed(() => navigationForScope(auth.currentWorkspace?.scope))
 </script>
 
 <template>
@@ -18,7 +22,7 @@ const emit = defineEmits<{ navigate: [] }>()
     :class="{ 'is-collapsed': collapsed, 'show-labels': collapsed && showCollapsedLabel }"
   >
     <NTooltip
-      v-for="item in navigation"
+      v-for="item in items"
       :key="item.path"
       placement="right"
       trigger="hover"

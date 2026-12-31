@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 登录、租户管理、用户管理、角色管理及全局外观配置。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览及全局外观配置。
 
 ## 环境与首次运行
 
@@ -82,29 +82,31 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 页面范围
 
-工作台提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理，主导航包含三个业务入口。根地址 `/` 与默认登录落点进入租户管理；有效的原页面查询与锚点仍会保留。
+平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览。主导航按当前工作空间范围过滤：平台工作空间显示三个平台管理入口，租户工作空间仅显示工作空间概览。根地址 `/` 以及单工作空间登录按当前工作空间进入对应首页；有效的原页面查询与锚点仍会保留。
 
-`/login` 是独立登录页，未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并提供“返回租户管理”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
+`/login` 是独立登录页，`/workspaces` 是多个工作空间时的独立选择页，两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
 ## 登录页面
 
-独立登录页位于 `/login`；未登录访问工作台会自动进入登录页，已登录访问登录页则跳转租户管理。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
+独立登录页位于 `/login`；未登录访问工作台会自动进入登录页，已登录访问登录页则跳转当前工作空间首页，尚未选择且存在多个工作空间时进入 `/workspaces`。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md) 与 [工作空间选择页覆盖](design-system/jade-scaffold/pages/workspaces.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
 
 表单包含用户名、密码与登录按钮，两者均必填。用户名提交时去除首尾空白，密码原样处理。密码显隐按钮不改变输入值或触发表单提交；校验和请求期间显示 loading，同步禁用两个输入、显隐按钮及登录按钮，重复提交被忽略。
 
 HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）。请求拦截器设置 JSON 与中文语言请求头；实例统一读取 API 地址、设置 15 秒超时，使用 Axios Fetch 适配器禁用 Cookie 和缓存。响应拦截器校验 IAM 成功信封，将业务数据放入 `AxiosResponse.data` 并保留 HTTP 状态及顶层分页 `pagination` 等元信息；错误统一转为中文提示及状态码、错误码、请求 ID、Retry-After，不携带含凭据的原始 Axios 请求配置。主动取消保留 Axios 取消语义。`postJson` 是返回业务数据的薄封装，登录和刷新均经过这两个拦截器。
 
-登录按 `../iam/api/openapi.yaml` 调用 `POST /api/v1/auth/login`，仅提交 `username` 与 `password`，不发送 `tenant_id` 或 `X-Tenant-ID`。成功响应必须同时通过 Token 字段与 `auth_context` 结构校验；缺少有效上下文时按异常响应处理。成功后清除密码并返回原页面，没有有效返回目标时进入租户管理；401 凭据错误、429 限流、服务故障、15 秒超时及网络故障均提供中文提示，保留输入供重试。离开页面会取消请求，迟到响应不能创建会话。
+登录按 `../iam/api/openapi.yaml` 调用 `POST /api/v1/auth/login`，仅提交 `username` 与 `password`，不发送 `tenant_id` 或 `X-Tenant-ID`。成功响应必须同时通过 Token 字段与 Workspace 模型校验：`user.id` 为合法 Snowflake 字符串且 `user.name` 非空；`workspaces` 的 `id` 唯一，`PLATFORM` 必须为 `id = "platform"` 且不携带 `tenantId`，`TENANT` 必须为 `id = "tenant:<tenantId>"` 且 `tenantId` 为合法 Snowflake；`defaultWorkspaceId` 必须为 `null` 或属于 `workspaces`。任一无效均按异常响应处理。成功后清除密码：多个工作空间进入 `/workspaces` 由用户明确选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动调用 `switch-tenant` 换发带租户作用域的令牌并进入租户首页；没有工作空间时进入选择页空状态。安全返回目标属于当前工作空间可用页面时恢复并保留查询与锚点，否则进入目标工作空间首页。401 凭据错误、429 限流、服务故障、15 秒超时及网络故障均提供中文提示，保留输入供重试。离开页面会取消请求，迟到响应不能创建会话。
 
-令牌、过期时间及完整 `auth_context` 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。工作台顶栏在存在可切换租户时显示租户选择菜单，在 `is_platform_admin` 为真时显示“平台管理员”标识。选择租户调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`；成功后以新 Access Token、Refresh Token、到期时间和最新上下文原子替换会话，失败时保留原会话并显示中文提示。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
+令牌、过期时间与 Workspace 模型（`user`、`workspaces`、`defaultWorkspaceId`）以及本地 `selectedWorkspaceId` 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。旧版仅含 `auth_context` 或 `selectedWorkspaceId` 不属于列表的存储会安全清除。`isPlatformAdmin` 由是否存在 `PLATFORM` 工作空间推导，`tenantWorkspaces` 提供全部可见租户工作空间，前端不从用户名或 Token 内容推断资格。`defaultWorkspaceId` 作为服务端默认建议保留；存在多个工作空间时仍由用户在 `/workspaces` 明确选择。
 
-受保护 API 直接通过 `httpClient` 发起请求，请求拦截器会自动设置 `Authorization: Bearer <Access Token>`；距到期不足 30 秒时先合并刷新。业务响应为 401 时强制刷新并以新令牌重试原请求，最多重试一次；并发 401 共用刷新，迟到的旧令牌 401 复用已经刷新的令牌。刷新只提交原 Refresh Token，不轮换或延长其有效期。
+工作台在桌面侧栏品牌标题下方和移动导航抽屉标题下方显示 Workspace 选择器。存在多个工作空间时使用下拉菜单并按响应顺序展示名称、平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示；侧栏收起后仍保留可访问名称与 tooltip，开启“折叠后显示菜单名”时显示可见名称。选择平台工作空间只更新本地 `selectedWorkspaceId`，不请求切换接口；选择租户工作空间调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`，成功后以新 Access Token、Refresh Token、到期时间和最新 Workspace 模型原子替换会话并进入目标工作空间首页，失败时保留原会话、当前选择并显示中文提示。平台与租户工作空间显示不同主导航，实际权限始终由后端判定。`/workspaces` 选择页展示用户名称、全部工作空间、平台／租户范围及租户 ID，提供进入中状态、失败提示、空状态与退出登录。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
+
+受保护 API 直接通过 `httpClient` 发起请求，请求拦截器会自动设置 `Authorization: Bearer <Access Token>`；距到期不足 30 秒时先合并刷新。业务响应为 401 时强制刷新并以新令牌重试原请求，最多重试一次；并发 401 共用刷新，迟到的旧令牌 401 复用已经刷新的令牌。刷新只提交原 Refresh Token，不轮换或延长其有效期，并保留 Workspace 模型与当前选择。
 
 登录和刷新接口不自动附带令牌、不触发 401 重试；第三方 origin 不自动携带本应用令牌。刷新失败（含网络、超时、服务故障或异常响应）、会话不可用或重试后仍为 401 时，清除会话并跳转 `/login`；403 按权限错误返回。已取消请求不重试，退出或切换账号后的旧请求不覆盖新会话。HTTP 模块通过 `src/app/configure-http-auth.ts` 在应用初始化时连接 Pinia 和 Router。
 
-除 `/login` 外的页面（包括 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数及登录页自身回退租户管理。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。HTTP 401 恢复失败也保留当前页供重新登录后返回。
+除 `/login` 外的页面（包括 `/workspaces` 与 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数、登录页自身及选择页自身回退默认首页。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。多工作空间未选择时进入 `/workspaces?redirect=<原 fullPath>`，选择后恢复原目标；若目标页面不属于当前工作空间范围，则回到该工作空间首页。单工作空间会话尚未选中时守卫负责补选。HTTP 401 恢复失败也保留当前页供重新登录后返回。
 
-守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。未增加 RBAC，实际权限始终由后端判定。统一登录与租户切换记录见 [统一登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
+守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。未增加 RBAC，实际权限始终由后端判定。Workspace 登录与切换记录见 [Workspace 登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
 
 ## 紧凑的信息管理界面
 
@@ -114,7 +116,7 @@ HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）�
 
 ## 工作台配色与侧栏
 
-工作台浅色与登录页共用同一套蓝白语义色；浅色工作台的页面与侧栏统一为白色背景，深色工作台统一为深蓝背景。`768px` 及以上视口可通过侧栏底部的通栏按钮收起左侧栏，收起后只保留图标并扩展主内容区，鼠标悬停图标显示对应页面名称。正文、顶部栏与页脚左对齐，框架尺寸和响应式规则见基线的「页面与布局」，尺寸与显示项可在设置抽屉中调整。侧栏内容与正文区均使用 Naive UI `NScrollbar` 独立滚动，滑块颜色随当前主题主色统一；侧栏内容溢出时底部折叠按钮保持可见，正文区顶部栏保持固定，主动导航回到页首，浏览器前进后退恢复对应正文滚动位置。侧栏状态保存在 `jade-scaffold:sidebar:v1`；存储不可用时仅保留当前会话状态。小屏继续使用顶部按钮打开导航抽屉。
+工作台浅色与登录页共用同一套蓝白语义色；浅色工作台的页面与侧栏统一为白色背景，深色工作台统一为深蓝背景。`768px` 及以上视口可通过侧栏底部的通栏按钮收起左侧栏，收起后只保留图标并扩展主内容区，鼠标悬停图标显示对应页面名称；品牌标题下方的 Workspace 选择器随侧栏折叠保留图标与可访问名称。正文、顶部栏与页脚左对齐，框架尺寸和响应式规则见基线的「页面与布局」，尺寸与显示项可在设置抽屉中调整。侧栏内容与正文区均使用 Naive UI `NScrollbar` 独立滚动，滑块颜色随当前主题主色统一；侧栏内容溢出时底部折叠按钮保持可见，正文区顶部栏保持固定，主动导航回到页首，浏览器前进后退恢复对应正文滚动位置。侧栏状态保存在 `jade-scaffold:sidebar:v1`；存储不可用时仅保留当前会话状态。小屏继续使用顶部按钮打开导航抽屉，抽屉标题下方同样提供 Workspace 选择器。
 
 所有页面的输入框、按钮与选择控件统一遵循 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「控件边框与波纹反馈」状态矩阵：输入框聚焦为 2px 语义色边框加双层波纹；`NButton` 与主题单选卡片保留 2px 焦点外圈并叠加同一波纹；分段单选（`NRadioButton`）保留静态外框与分隔线，聚焦只显示波纹；原生按钮与按钮式链接添加 `.control-ripple`。实现集中在 `src/styles/global.css` 与 `src/theme/tokens.ts`，页面不得复制样式、覆盖控件状态或新增独立色值；完整配色、滚动条与波纹参数以基线为准。
 
@@ -152,8 +154,8 @@ pnpm preview --port 4173
 ## 新增页面与导航
 
 1. 在 `src/views/` 新增 Vue SFC，使用 `<script setup lang="ts">`。
-2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由及 `meta.title`；新增非登录页默认受登录守卫保护。
-3. 需要主导航入口时，在 `src/router/navigation.ts` 添加 path、title、icon 和说明。
+2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由、`meta.title` 与适用时的 `meta.workspaceScope`（`PLATFORM` 或 `TENANT`）；新增非登录页默认受登录守卫保护。
+3. 需要主导航入口时，在 `src/router/navigation.ts` 添加 path、title、icon、说明与所属 `scope`，导航按当前工作空间范围过滤。
 4. 对照完整设计基线及存在的页面覆盖；信息管理页添加 `meta.fullWidth: true` 并沿用紧凑双卡片，实现并验证直达、刷新、活动导航和键盘焦点。
 
 ```ts
@@ -173,7 +175,7 @@ pnpm preview --port 4173
 
 ## 静态部署与子路径
 
-使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/login`、`/workspaces`、`/workspace`、`/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
 
 ```nginx
 server {
@@ -222,7 +224,7 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 
 ## 验收记录
 
-当前页面清理范围及回归结果见 [工作台清理验收](docs/workspace-cleanup-verification.md)。旧验收文档和 OpenSpec 归档保留历史记录，不能作为已移除页面仍可访问的依据。
+当前页面清理范围及回归结果见 [工作台清理验收](docs/workspace-cleanup-verification.md)，Workspace 模型登录与切换结果见 [Workspace 登录验收](docs/unified-login-verification.md)。旧验收文档和 OpenSpec 归档保留历史记录，不能作为已移除页面仍可访问的依据。
 
 ## 租户管理
 

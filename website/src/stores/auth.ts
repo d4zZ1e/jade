@@ -1,43 +1,73 @@
 import { computed, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { isAuthContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
+import { isWorkspaceContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
 import { isRecord } from '@/api/client'
-import type { AuthContext, AuthTenant, LoginCredentials } from '@/types/login'
-import { isTenantId } from '@/types/login'
+import type { LoginCredentials, LoginResponse, Workspace, WorkspaceUser } from '@/types/login'
 
 export const AUTH_SESSION_KEY = 'jade-scaffold:auth:v1'
 interface AuthSession {
-  authContext: AuthContext
+  user: WorkspaceUser
+  workspaces: Workspace[]
+  defaultWorkspaceId: string | null
+  selectedWorkspaceId: string | null
   accessToken: string
   refreshToken: string
   accessExpiresAt: number
   refreshExpiresAt: number
 }
 
-const EMPTY_TENANTS: AuthTenant[] = []
+const EMPTY_WORKSPACES: Workspace[] = []
+
+const createSession = (
+  result: LoginResponse,
+  selectedWorkspaceId: string | null,
+  startedAt: number,
+): AuthSession => ({
+  user: result.user,
+  workspaces: result.workspaces,
+  defaultWorkspaceId: result.defaultWorkspaceId,
+  selectedWorkspaceId,
+  accessToken: result.access_token,
+  refreshToken: result.refresh_token,
+  accessExpiresAt: startedAt + result.expires_in * 1000,
+  refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
+})
 
 const readSession = (): AuthSession | null => {
   try {
     const value: unknown = JSON.parse(window.sessionStorage.getItem(AUTH_SESSION_KEY) ?? 'null')
-    if (
-      isRecord(value) &&
-      isAuthContext(value.authContext) &&
-      typeof value.accessToken === 'string' &&
-      value.accessToken &&
-      typeof value.refreshToken === 'string' &&
-      value.refreshToken &&
-      typeof value.accessExpiresAt === 'number' &&
-      Number.isSafeInteger(value.accessExpiresAt) &&
-      typeof value.refreshExpiresAt === 'number' &&
-      Number.isSafeInteger(value.refreshExpiresAt) &&
-      value.refreshExpiresAt > Date.now()
-    ) {
-      return {
-        authContext: value.authContext,
-        accessToken: value.accessToken,
-        refreshToken: value.refreshToken,
-        accessExpiresAt: value.accessExpiresAt,
-        refreshExpiresAt: value.refreshExpiresAt,
+    if (isRecord(value)) {
+      const context: unknown = {
+        user: value.user,
+        workspaces: value.workspaces,
+        defaultWorkspaceId: value.defaultWorkspaceId,
+      }
+      const selectedWorkspaceId = value.selectedWorkspaceId
+      if (
+        isWorkspaceContext(context) &&
+        (selectedWorkspaceId === null ||
+          (typeof selectedWorkspaceId === 'string' &&
+            context.workspaces.some((workspace) => workspace.id === selectedWorkspaceId))) &&
+        typeof value.accessToken === 'string' &&
+        value.accessToken &&
+        typeof value.refreshToken === 'string' &&
+        value.refreshToken &&
+        typeof value.accessExpiresAt === 'number' &&
+        Number.isSafeInteger(value.accessExpiresAt) &&
+        typeof value.refreshExpiresAt === 'number' &&
+        Number.isSafeInteger(value.refreshExpiresAt) &&
+        value.refreshExpiresAt > Date.now()
+      ) {
+        return {
+          user: context.user,
+          workspaces: context.workspaces,
+          defaultWorkspaceId: context.defaultWorkspaceId,
+          selectedWorkspaceId,
+          accessToken: value.accessToken,
+          refreshToken: value.refreshToken,
+          accessExpiresAt: value.accessExpiresAt,
+          refreshExpiresAt: value.refreshExpiresAt,
+        }
       }
     }
   } catch {
@@ -53,15 +83,24 @@ const readSession = (): AuthSession | null => {
 
 export const useAuthStore = defineStore('auth', () => {
   const session = shallowRef<AuthSession | null>(readSession())
-  const authContext = computed(() => session.value?.authContext ?? null)
-  const username = computed(() => session.value?.authContext.username ?? '')
-  const isPlatformAdmin = computed(() => session.value?.authContext.is_platform_admin ?? false)
-  const tenants = computed(() => session.value?.authContext.tenants ?? EMPTY_TENANTS)
-  const currentTenantId = computed(() => session.value?.authContext.current_tenant_id ?? null)
-  const currentTenant = computed(
-    () => tenants.value.find((tenant) => tenant.id === currentTenantId.value) ?? null,
+  const user = computed(() => session.value?.user ?? null)
+  const displayName = computed(() => user.value?.name ?? '')
+  const workspaces = computed(() => session.value?.workspaces ?? EMPTY_WORKSPACES)
+  const tenantWorkspaces = computed(() =>
+    workspaces.value.filter((workspace) => workspace.scope === 'TENANT'),
+  )
+  const isPlatformAdmin = computed(() =>
+    workspaces.value.some((workspace) => workspace.scope === 'PLATFORM'),
+  )
+  const defaultWorkspaceId = computed(() => session.value?.defaultWorkspaceId ?? null)
+  const selectedWorkspaceId = computed(() => session.value?.selectedWorkspaceId ?? null)
+  const currentWorkspace = computed(
+    () => workspaces.value.find((workspace) => workspace.id === selectedWorkspaceId.value) ?? null,
   )
   const hasSession = computed(() => session.value !== null)
+  const needsWorkspaceSelection = computed(
+    () => hasSession.value && currentWorkspace.value === null,
+  )
   let revision = 0
   let refreshing: Promise<string | null> | undefined
 
@@ -90,31 +129,51 @@ export const useAuthStore = defineStore('auth', () => {
     const startedAt = Date.now()
     const result = await submitLogin(credentials, signal)
     if (signal.aborted || current !== revision) return false
-    saveSession({
-      authContext: result.auth_context,
-      accessToken: result.access_token,
-      refreshToken: result.refresh_token,
-      accessExpiresAt: startedAt + result.expires_in * 1000,
-      refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
-    })
-    return true
+    const only = result.workspaces.length === 1 ? result.workspaces[0]! : null
+    if (only?.scope === 'PLATFORM') {
+      saveSession(createSession(result, only.id, startedAt))
+      return true
+    }
+    saveSession(createSession(result, null, startedAt))
+    if (!only) return true
+    try {
+      const switched = await switchTenant(only.tenantId, signal)
+      if (signal.aborted || current !== revision) {
+        if (current === revision) saveSession(null)
+        return false
+      }
+      if (!switched.workspaces.some((workspace) => workspace.id === only.id))
+        throw new Error('目标工作空间已不可用，请重新登录后再试。')
+      revision += 1
+      refreshing = undefined
+      saveSession(createSession(switched, only.id, startedAt))
+      return true
+    } catch (error) {
+      if (current === revision) saveSession(null)
+      throw error
+    }
   }
-  const changeTenant = async (tenantId: string): Promise<boolean> => {
+  const changeWorkspace = async (workspaceId: string, signal?: AbortSignal): Promise<boolean> => {
     const snapshot = session.value
-    if (!snapshot || !isTenantId(tenantId)) return false
+    if (!snapshot) return false
+    const target = snapshot.workspaces.find((workspace) => workspace.id === workspaceId)
+    if (!target) return false
+    if (snapshot.selectedWorkspaceId === target.id) return true
+    if (target.scope === 'PLATFORM') {
+      revision += 1
+      refreshing = undefined
+      saveSession({ ...snapshot, selectedWorkspaceId: target.id })
+      return true
+    }
     const current = revision
     const startedAt = Date.now()
-    const result = await switchTenant(tenantId)
+    const result = await switchTenant(target.tenantId, signal)
     if (current !== revision) return false
+    if (!result.workspaces.some((workspace) => workspace.id === target.id))
+      throw new Error('目标工作空间已不可用，请重新登录后再试。')
     revision += 1
     refreshing = undefined
-    saveSession({
-      authContext: result.auth_context,
-      accessToken: result.access_token,
-      refreshToken: result.refresh_token,
-      accessExpiresAt: startedAt + result.expires_in * 1000,
-      refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
-    })
+    saveSession(createSession(result, target.id, startedAt))
     return true
   }
   const getSessionVersion = () => revision
@@ -170,16 +229,19 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
-    authContext,
-    username,
+    user,
+    displayName,
+    workspaces,
+    tenantWorkspaces,
     isPlatformAdmin,
-    tenants,
-    currentTenantId,
-    currentTenant,
+    defaultWorkspaceId,
+    selectedWorkspaceId,
+    currentWorkspace,
     hasSession,
+    needsWorkspaceSelection,
     login,
     logout,
-    switchTenant: changeTenant,
+    switchWorkspace: changeWorkspace,
     getSessionVersion,
     getAccessToken,
     refreshSession,

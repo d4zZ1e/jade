@@ -2,11 +2,12 @@ import { isRecord, postJson } from './client'
 import { isTenantId } from '@/types/login'
 import type {
   AccessTokens,
-  AuthContext,
-  AuthTenant,
   LoginCredentials,
   LoginRequest,
   LoginResponse,
+  Workspace,
+  WorkspaceContext,
+  WorkspaceUser,
 } from '@/types/login'
 
 export const isAccessTokens = (value: unknown): value is AccessTokens =>
@@ -18,40 +19,45 @@ export const isAccessTokens = (value: unknown): value is AccessTokens =>
   Number.isSafeInteger(value.expires_in) &&
   value.expires_in > 0
 
-const isAuthTenant = (value: unknown): value is AuthTenant =>
+export const isWorkspaceUser = (value: unknown): value is WorkspaceUser =>
   isRecord(value) &&
   typeof value.id === 'string' &&
   isTenantId(value.id) &&
-  typeof value.code === 'string' &&
-  value.code.length > 0 &&
   typeof value.name === 'string' &&
-  value.name.length > 0
+  value.name.trim().length > 0
 
-export const isAuthContext = (value: unknown): value is AuthContext => {
+export const isWorkspace = (value: unknown): value is Workspace => {
   if (
     !isRecord(value) ||
-    typeof value.user_id !== 'string' ||
-    !isTenantId(value.user_id) ||
-    typeof value.username !== 'string' ||
-    !value.username.trim() ||
-    !(value.display_name === null || typeof value.display_name === 'string') ||
-    typeof value.is_platform_admin !== 'boolean' ||
-    !(
-      value.current_tenant_id === null ||
-      (typeof value.current_tenant_id === 'string' && isTenantId(value.current_tenant_id))
-    ) ||
-    !Array.isArray(value.tenants) ||
-    !value.tenants.every(isAuthTenant)
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !value.name.trim()
   )
     return false
-  const ids = new Set(value.tenants.map((tenant) => tenant.id))
-  if (ids.size !== value.tenants.length) return false
+  if (value.scope === 'PLATFORM') return value.id === 'platform' && value.tenantId === undefined
+  if (value.scope === 'TENANT')
+    return (
+      typeof value.tenantId === 'string' &&
+      isTenantId(value.tenantId) &&
+      value.id === `tenant:${value.tenantId}`
+    )
+  return false
+}
+
+export const isWorkspaceContext = (value: unknown): value is WorkspaceContext => {
   if (
-    value.current_tenant_id !== null &&
-    !value.tenants.some((tenant) => tenant.id === value.current_tenant_id)
+    !isRecord(value) ||
+    !isWorkspaceUser(value.user) ||
+    !Array.isArray(value.workspaces) ||
+    !value.workspaces.every(isWorkspace)
   )
     return false
-  return true
+  const ids = new Set(value.workspaces.map((workspace) => workspace.id))
+  if (ids.size !== value.workspaces.length) return false
+  return (
+    value.defaultWorkspaceId === null ||
+    (typeof value.defaultWorkspaceId === 'string' && ids.has(value.defaultWorkspaceId))
+  )
 }
 
 const parseLoginResponse = (data: unknown): LoginResponse => {
@@ -63,7 +69,7 @@ const parseLoginResponse = (data: unknown): LoginResponse => {
     typeof data.refresh_expires_in !== 'number' ||
     !Number.isSafeInteger(data.refresh_expires_in) ||
     data.refresh_expires_in <= 0 ||
-    !isAuthContext(data.auth_context)
+    !isWorkspaceContext(data)
   ) {
     throw new Error('认证服务响应格式异常，请稍后重试。')
   }
@@ -73,7 +79,9 @@ const parseLoginResponse = (data: unknown): LoginResponse => {
     expires_in: data.expires_in,
     refresh_token: data.refresh_token,
     refresh_expires_in: data.refresh_expires_in,
-    auth_context: data.auth_context,
+    user: data.user,
+    workspaces: data.workspaces,
+    defaultWorkspaceId: data.defaultWorkspaceId,
   }
 }
 

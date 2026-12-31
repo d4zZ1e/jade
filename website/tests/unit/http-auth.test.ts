@@ -8,14 +8,9 @@ import { httpClient } from '@/api/client'
 import { AUTH_SESSION_KEY, useAuthStore } from '@/stores/auth'
 
 const originalAdapter = httpClient.defaults.adapter
-const authContext = {
-  user_id: '9007199254740993',
-  username: 'jade',
-  display_name: null,
-  is_platform_admin: false,
-  current_tenant_id: null,
-  tenants: [{ id: '1001', code: 'default', name: '默认租户' }],
-}
+const user = { id: '9007199254740993', name: 'jade' }
+const workspaces = [{ id: 'platform', scope: 'PLATFORM', name: '平台管理中心' }]
+const workspaceContext = { user, workspaces, defaultWorkspaceId: 'platform' }
 let auth: ReturnType<typeof useAuthStore>
 let router: ReturnType<typeof createRouter>
 let unbind: (() => void) | undefined
@@ -63,7 +58,8 @@ beforeEach(async () => {
   sessionStorage.setItem(
     AUTH_SESSION_KEY,
     JSON.stringify({
-      authContext,
+      ...workspaceContext,
+      selectedWorkspaceId: 'platform',
       accessToken: 'old-access',
       refreshToken: 'test-refresh',
       accessExpiresAt: Date.now() + 3600000,
@@ -373,7 +369,8 @@ describe('自动 Bearer Token 与 401 恢复', () => {
             access_token: 'other-access',
             refresh_token: 'other-refresh',
             refresh_expires_in: 1296000,
-            auth_context: { ...authContext, username: 'other' },
+            ...workspaceContext,
+            user: { ...user, name: 'other' },
           })
         if (pathOf(config) === '/api/v1/auth/refresh') {
           refreshes += 1
@@ -390,7 +387,7 @@ describe('自动 Bearer Token 与 401 恢复', () => {
       gate.resolve()
       await assertion
       expect(attempts).toBe(1)
-      expect(auth.username).toBe('other')
+      expect(auth.displayName).toBe('other')
       expect(await auth.getAccessToken()).toBe('other-access')
       expect(router.currentRoute.value.path).toBe('/workspace')
     },
