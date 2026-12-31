@@ -35,23 +35,23 @@ export type WorkspaceSettings = {
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   palette: 'jade',
   radius: 8,
-  topbar: { visible: true, height: 72 },
+  topbar: { visible: true, height: 48 },
   breadcrumb: { visible: true, showIcon: false },
-  sidebar: { width: 232, collapsedWidth: 72, showCollapsedLabel: false },
+  sidebar: { width: 200, collapsedWidth: 56, showCollapsedLabel: false },
   footer: {
     visible: true,
     fixed: false,
-    height: 64,
+    height: 32,
     copyright: '© 2026 Jade Scaffold',
   },
   animation: 'slide',
 }
 
 export const RADIUS_RANGE = { min: 0, max: 20, step: 2 } as const
-export const TOPBAR_HEIGHT_RANGE = { min: 56, max: 88, step: 4 } as const
-export const SIDEBAR_WIDTH_RANGE = { min: 200, max: 280, step: 4 } as const
+export const TOPBAR_HEIGHT_RANGE = { min: 48, max: 88, step: 4 } as const
+export const SIDEBAR_WIDTH_RANGE = { min: 180, max: 280, step: 4 } as const
 export const SIDEBAR_COLLAPSED_WIDTH_RANGE = { min: 56, max: 96, step: 4 } as const
-export const FOOTER_HEIGHT_RANGE = { min: 44, max: 88, step: 4 } as const
+export const FOOTER_HEIGHT_RANGE = { min: 28, max: 88, step: 4 } as const
 export const COPYRIGHT_MAX_LENGTH = 80
 
 const ANIMATION_TYPES: readonly AnimationType[] = ['slide', 'fade', 'zoom', 'none']

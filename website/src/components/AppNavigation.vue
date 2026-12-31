@@ -32,7 +32,7 @@ const emit = defineEmits<{ navigate: [] }>()
           :aria-label="collapsed && !showCollapsedLabel ? item.title : undefined"
           @click="emit('navigate')"
         >
-          <AppIcon :name="item.icon" :size="collapsed ? 22 : 20" />
+          <AppIcon :name="item.icon" :size="18" />
           <span v-if="!collapsed || showCollapsedLabel" class="nav-label">
             {{ item.title }}
           </span>
@@ -50,10 +50,11 @@ const emit = defineEmits<{ navigate: [] }>()
 }
 .nav-link {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
-  min-height: 44px;
-  padding: 12px 16px;
+  min-height: 36px;
+  padding: 8px 12px;
+  font-size: 13px;
   color: var(--color-text-muted);
   text-decoration: none;
   border-radius: var(--radius-control, 8px);
@@ -64,7 +65,7 @@ const emit = defineEmits<{ navigate: [] }>()
 }
 .nav-link:hover {
   color: var(--color-text);
-  background: var(--color-background);
+  background: color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface));
 }
 .nav-link.router-link-exact-active {
   color: var(--color-primary);
@@ -76,8 +77,8 @@ const emit = defineEmits<{ navigate: [] }>()
   justify-items: center;
 }
 .app-navigation.is-collapsed .nav-link {
-  width: 48px;
-  height: 48px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   justify-content: center;
 }
@@ -87,7 +88,7 @@ const emit = defineEmits<{ navigate: [] }>()
 .app-navigation.is-collapsed.show-labels .nav-link {
   width: 100%;
   height: auto;
-  min-height: 58px;
+  min-height: 48px;
   padding: 8px 2px;
   flex-direction: column;
   gap: 4px;
@@ -102,5 +103,11 @@ const emit = defineEmits<{ navigate: [] }>()
 }
 .nav-label {
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .nav-link,
+  .app-navigation.is-collapsed .nav-link {
+    min-height: 44px;
+  }
 }
 </style>

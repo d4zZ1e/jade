@@ -12,7 +12,7 @@
 
 #### Scenario: Select explicit dark theme
 
-- **WHEN** 用户在偏好设置选择“深色”
+- **WHEN** 用户在租户页的全局设置抽屉选择“深色”
 - **THEN** 当前页及切换后的工作台页面使用一致的深色主题，设置中显示“深色”已选中
 
 #### Scenario: Select explicit light theme
@@ -28,13 +28,13 @@
 
 ### Requirement: Unified workspace blue-white palette
 
-工作台默认浅色主题 SHALL 与登录页共用同一套蓝白语义色，包括淡蓝背景、白色面板、深蓝正文与蓝色主操作；默认深色工作台 MUST 延续蓝色主色。设置抽屉 SHALL 提供经典蓝、森屿绿、暮光橙、晨曦红、暮霭紫与湖水青预设；选择预设后工作台主色家族与焦点色同步变化，背景、面板、正文、分隔线与错误语义色保持一致。登录页仍固定默认蓝白浅色，且访问登录页不改变工作台主题或配色偏好。
+工作台默认浅色主题 SHALL 与登录页共用同一套蓝白语义色：工作台页面与侧栏统一使用白色背景，登录页保持淡蓝背景，二者共享白色面板、深蓝正文与蓝色主操作；默认深色工作台 MUST 统一使用深蓝背景并延续蓝色主色。设置抽屉 SHALL 提供经典蓝、森屿绿、暮光橙、晨曦红、暮霭紫与湖水青预设；选择预设后工作台主色家族与焦点色同步变化，背景、面板、正文、分隔线与错误语义色保持一致。登录页仍固定默认蓝白浅色，且访问登录页不改变工作台主题或配色偏好。
 
 #### Scenario: Compare workspace and login colors
 
 - **GIVEN** 用户使用默认经典蓝配色
-- **WHEN** 用户在浅色工作台与登录页之间切换
-- **THEN** 两处的背景、面板、正文、主色、分隔线与焦点色保持一致
+- **WHEN** 用户比较浅色工作台与登录页
+- **THEN** 工作台页面与侧栏统一为白色背景，登录页保持淡蓝背景，两处共享白色面板、深蓝正文、主色、分隔线与焦点色
 
 #### Scenario: Select dark workspace
 
@@ -72,11 +72,11 @@
 
 ### Requirement: Unified control outline ripple
 
-工作台与登录页的输入框、按钮与选择控件 MUST 使用同一套全局外框波纹反馈，由统一的 `.control-ripple` 实现与 `control-ripple` 关键帧提供。输入框默认 1px 控件边界，悬停 1px 主色，聚焦 2px 主色并移除 Naive UI 默认焦点阴影与全局偏移外圈；错误字段 MUST 使用 2px 错误语义色。按钮与主题单选卡片 MUST 保留 2px 焦点外圈与 2px 间隙作为持久焦点识别；分段单选（`NRadioButton`） MUST 保留 Naive 默认的 1px 静态外框线与分段分隔线，聚焦或按压时 MUST NOT 追加焦点外圈或焦点状态边框，仅播放外框波纹，并以 `primary` 选中填充表达选中态。所有按钮与选择控件在获得焦点或按压时 MUST 播放与输入框相同的两层渐隐波纹。波纹 MUST 使用 2px 边框与语义色（普通控件主色、错误输入框错误色），约 1.1s、第二层延迟约 160ms；波纹 MUST 不改变布局、不拦截指针，也不承担唯一焦点识别。减少动态效果启用时 MUST 关闭波纹动画并保留静态焦点边框、焦点外圈或选中填充；深色工作台 MUST 使用深色语义色。
+工作台与登录页的输入框、按钮与选择控件 MUST 使用同一套全局外框波纹反馈，由统一的 `.control-ripple` 实现与 `control-ripple` 关键帧提供。输入框默认 1px 控件边界，悬停 1px 主色，聚焦 2px 主色并移除 Naive UI 默认焦点阴影与全局偏移外圈；错误字段 MUST 使用 2px 错误语义色。按钮与主题单选卡片 MUST 保留 2px 焦点外圈与 2px 间隙作为持久焦点识别；分段单选（`NRadioButton`） MUST 保留 Naive 默认的 1px 静态外框线与分隔线，聚焦或按压时 MUST NOT 追加焦点外圈或焦点状态边框，并以 `primary` 选中填充表达选中态。
 
 #### Scenario: Workspace form input receives focus
 
-- **WHEN** 用户在浅色工作台的组件示例表单中聚焦名称输入框
+- **WHEN** 用户在浅色工作台的租户创建或编辑表单中聚焦名称输入框
 - **THEN** 输入框显示 2px 蓝色实线焦点边框并播放两层向外渐隐的蓝色波纹，不出现全局偏移焦点外圈，布局不位移
 
 #### Scenario: Buttons and radio cards receive focus or press
@@ -86,8 +86,12 @@
 
 #### Scenario: Segmented radio buttons keep static borders and ripple-only focus
 
-- **WHEN** 用户查看、聚焦或选择数据示例中的分段单选控件
+- **WHEN** 用户查看、聚焦或选择租户管理页的状态筛选分段单选控件
 - **THEN** 静态 1px 外框线与分隔线保持可见，选中项以主色填充显示，聚焦或点击时不出现焦点外圈或额外状态边框，仅叠加两层蓝色外框波纹
+
+### Requirement: Ripple motion and accessibility
+
+所有输入框、按钮与选择控件在获得焦点或按压时 MUST 播放两层渐隐波纹，使用 2px 语义色边框（普通控件主色、错误输入框错误色），约 1.1s 且第二层延迟约 160ms；深色工作台 MUST 使用深色语义色。波纹 MUST 不改变布局、不拦截指针，也不承担唯一焦点识别。减少动态效果启用时 MUST 关闭波纹动画并保留静态焦点边框、焦点外圈或选中填充。
 
 #### Scenario: Error input receives focus in dark workspace
 
@@ -157,12 +161,12 @@
 
 ### Requirement: Chinese global component feedback
 
-应用 SHALL 使用中文组件文案与日期本地化，并保证全局消息和对话框能够在任意页面显示且继承当前主题。
+应用 SHALL 保持中文组件文案、日期本地化以及租户操作的中文反馈，反馈继承当前主题。消息和对话框演示入口 MUST 移除。
 
 #### Scenario: Form completion feedback
 
-- **WHEN** 用户在组件示例页成功完成表单提交
-- **THEN** 显示中文反馈且样式与当前浅色或深色模式一致
+- **WHEN** 用户在租户管理执行创建、编辑或启停
+- **THEN** 显示对应中文反馈，样式遵循当前浅色或深色主题
 
 ### Requirement: Accessible visual states
 
@@ -177,3 +181,17 @@
 
 - **WHEN** 用户启用系统的减少动态效果偏好
 - **THEN** 非必要过渡与入场动画被移除，操作反馈及最终状态仍完整可见
+
+### Requirement: Workspace information density
+
+工作台 SHALL 使用更小的统一字号、控件和间距以适应管理任务：正文与表格 13px、辅助文字 12px、桌面常规控件 32px、行内操作不小于 24px。粗指针设备 MUST 保留至少 44px 的操作目标；登录页 MUST 保持原有字号、布局与控件高度，浅深主题的可读性和焦点不得因密度变化而丢失。
+
+#### Scenario: Desktop workspace
+
+- **WHEN** 用户在桌面查看和操作租户表格
+- **THEN** 卡片、工具栏和表格呈现紧凑字号与间距，仍可清晰识别状态和操作
+
+#### Scenario: Touch and login
+
+- **WHEN** 用户使用触屏，或从工作台进入登录页
+- **THEN** 触屏操作具有足够点击区域，登录页沿用原有独立蓝白卡片和输入样式

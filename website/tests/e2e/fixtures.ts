@@ -1,0 +1,64 @@
+import { test as base } from '@playwright/test'
+import type { Page } from '@playwright/test'
+
+// 工作台回归使用隔离的本地会话，不访问真实 IAM；只在首次文档初始化时注入。
+export const installAuthenticatedSession = async (page: Page) => {
+  await page.addInitScript(() => {
+    const marker = 'jade:e2e:session-seeded'
+    if (sessionStorage.getItem(marker)) return
+    sessionStorage.setItem(
+      'jade-scaffold:auth:v1',
+      JSON.stringify({
+        username: 'Jade',
+        accessToken: 'e2e-access',
+        refreshToken: 'e2e-refresh',
+        accessExpiresAt: Date.now() + 86400000,
+        refreshExpiresAt: Date.now() + 1296000000,
+      }),
+    )
+    sessionStorage.setItem(marker, 'true')
+  })
+}
+
+export const installTenantListMock = async (page: Page) => {
+  await page.route(/\/api\/v1\/tenants(?:\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    const data =
+      url.searchParams.get('status') === 'disabled'
+        ? []
+        : [
+            {
+              id: '1001',
+              code: 'test-tenant',
+              name: '测试租户',
+              status: 'active',
+              created_at: '2026-12-31T00:00:00Z',
+              updated_at: '2026-12-31T00:00:00Z',
+            },
+          ]
+    return route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data,
+        request_id: 'test-request',
+        pagination: {
+          page: Number(url.searchParams.get('page') || 1),
+          page_size: Number(url.searchParams.get('page_size') || 20),
+          total: data.length,
+          total_pages: data.length ? 1 : 0,
+          has_next: false,
+        },
+      },
+    })
+  })
+}
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    await installAuthenticatedSession(page)
+    await installTenantListMock(page)
+    await use(page)
+  },
+})
+export { expect } from '@playwright/test'

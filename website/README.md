@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的通用 Web 开发起点。使用 Vite 与 Vue Router，提供中文界面、主题偏好、页面动效和本地交互示例。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的租户管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 登录、租户管理及全局外观配置。
 
 ## 环境与首次运行
 
@@ -46,13 +46,18 @@ pnpm test:e2e
 
 ```dotenv
 VITE_APP_TITLE=我的开发工作台
+API_PROXY_TARGET=http://127.0.0.1:8080
+VITE_API_BASE_URL=
 ```
 
-标题去除首尾空白，缺失或空白时回退为 `Jade Scaffold`。修改后重启开发服务或重新构建。`VITE_` 配置会暴露给浏览器，不能包含私密凭据；本阶段没有需要配置的后端地址。
+标题去除首尾空白，缺失或空白时回退为 `Jade Scaffold`。修改后重启开发服务或重新构建。`VITE_` 配置会暴露给浏览器，不能包含私密凭据。
+
+默认浏览器请求同源 `/api/v1`，开发及本地预览由 Vite 代理至 `http://127.0.0.1:8080`；后端地址不同则设置 `API_PROXY_TARGET` 并重启服务。生产部署须配置 `/api/` 反向代理；也可在构建前将 `VITE_API_BASE_URL` 设置为 API 的 origin（例如 `https://iam.example.com`，不含 `/api/v1`），跨域访问需后端允许相应 CORS。默认不发送 Cookie。
 
 ## 代码组织与约定
 
 - `src/config/`：类型化环境读取与默认值。
+- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新与租户接口。
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
 - `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
@@ -75,27 +80,51 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 开发 UI 前读取完整设计基线及存在的页面覆盖，完成后检查浅深主题、响应式布局、键盘焦点与减少动态效果。OpenSpec 变更完成后再按独立指令归档。
 
+## 页面范围
+
+工作台仅保留 `/tenants` 租户管理，主导航只有一个入口。根地址 `/` 与默认登录落点进入租户管理；有效的原页面查询与锚点仍会保留。
+
+`/login` 是独立登录页，未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并提供“返回租户管理”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
+
 ## 登录页面
 
-独立登录页位于 `/login`，也可从工作台导航的“登录”进入。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
+独立登录页位于 `/login`；未登录访问工作台会自动进入登录页，已登录访问登录页则跳转租户管理。桌面显示蓝白双栏卡片，小屏上下堆叠；页面固定蓝白浅色，返回工作台时恢复原主题偏好。页面级布局设计见 [登录页基线](design-system/jade-scaffold/pages/login.md)，全局配色与输入框波纹见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。
 
-表单仅包含租户、用户名、密码与登录按钮，所有字段必填。密码输入框右侧提供图标按钮切换显示与隐藏，切换不会改变输入值或触发表单提交，登录处理中与输入框同步禁用。租户和用户名提交时去除首尾空白，第三项原样处理。点击登录或按 Enter 后，在校验与本地异步演示期间显示 loading，并同步禁用三个输入、密码切换按钮和登录按钮；重复提交被忽略，校验失败或处理完成后恢复操作。
+表单包含租户、用户名、密码与登录按钮；用户名和密码必填，租户可留空。租户填写后必须是正 i64 范围内的十进制 ID（最大 `9223372036854775807`），始终以字符串传递，不能填写租户名称或 code。租户和用户名提交时去除首尾空白，密码原样处理。密码显隐按钮不改变输入值或触发表单提交；校验和请求期间显示 loading，同步禁用三个输入、显隐按钮及登录按钮，重复提交被忽略。
 
-当前没有连接认证服务：不会发送或保存凭据、创建会话或自动进入已登录页面。完成时明确显示“登录交互已完成，待接入认证服务”。失败时可保留输入重试，离开页面取消未完成处理；浏览器后退再进入不保留上次输入。登录验收见 [登录页验收记录](docs/login-verification.md)。
+HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）。请求拦截器设置 JSON 与中文语言请求头；实例统一读取 API 地址、设置 15 秒超时，使用 Axios Fetch 适配器禁用 Cookie 和缓存。响应拦截器校验 IAM 成功信封，将业务数据放入 `AxiosResponse.data` 并保留 HTTP 状态及顶层分页 `pagination` 等元信息；错误统一转为中文提示及状态码、错误码、请求 ID、Retry-After，不携带含凭据的原始 Axios 请求配置。主动取消保留 Axios 取消语义。`postJson` 是返回业务数据的薄封装，登录和刷新均经过这两个拦截器。
+
+登录按 `../iam/api/openapi.yaml` 调用 `POST /api/v1/auth/login`，仅提交 `username`、`password` 和可选 `tenant_id`，不使用 `X-Tenant-ID`。留空租户取得无租户作用域的令牌；填写租户后，成员资格和租户状态由服务端校验。成功后清除密码并返回原页面，没有有效返回目标时进入租户管理；401 凭据错误、429 限流、服务故障、15 秒超时及网络故障均提供中文提示，保留输入供重试。离开页面会取消请求，迟到响应不能创建会话。
+
+令牌、过期时间及登录用户名／可选租户 ID 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。工作台头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
+
+受保护 API 直接通过 `httpClient` 发起请求，请求拦截器会自动设置 `Authorization: Bearer <Access Token>`；距到期不足 30 秒时先合并刷新。业务响应为 401 时强制刷新并以新令牌重试原请求，最多重试一次；并发 401 共用刷新，迟到的旧令牌 401 复用已经刷新的令牌。刷新只提交原 Refresh Token，不轮换或延长其有效期。
+
+登录和刷新接口不自动附带令牌、不触发 401 重试；第三方 origin 不自动携带本应用令牌。刷新失败（含网络、超时、服务故障或异常响应）、会话不可用或重试后仍为 401 时，清除会话并跳转 `/login`；403 按权限错误返回。已取消请求不重试，退出或切换账号后的旧请求不覆盖新会话。HTTP 模块通过 `src/app/configure-http-auth.ts` 在应用初始化时连接 Pinia 和 Router。
+
+除 `/login` 外的页面（包括 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数及登录页自身回退租户管理。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。HTTP 401 恢复失败也保留当前页供重新登录后返回。
+
+守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。未增加 RBAC，实际权限始终由后端判定。接入验收见 [IAM 登录联调记录](docs/iam-login-verification.md)。
+
+## 紧凑的信息管理界面
+
+当前工作台布局已收敛到 [UI 设计基线](design-system/jade-scaffold/MASTER.md)：全局框架尺寸、Content 双卡片、字体/控件密度、表格与分页、触屏和响应式规则统一在基线维护。租户页仅状态筛选、默认创建时间倒序等业务差异见 [租户页覆盖](design-system/jade-scaffold/pages/tenants.md)，登录页尺寸以 [登录页覆盖](design-system/jade-scaffold/pages/login.md) 为准。
+
+新增信息管理页面沿用基线的铺满模式，不恢复独立 Content 大标题或宽松展示布局；使用路由 `meta.fullWidth: true`，配合外壳和共享密度 token。实际检查与限制见 [紧凑布局记录](docs/compact-workspace-verification.md)。
 
 ## 工作台配色与侧栏
 
-工作台浅色与登录页共用同一套蓝白语义色；深色工作台使用深蓝背景和浅蓝主色。`768px` 及以上视口可通过侧栏底部的通栏按钮收起左侧栏，收起后只保留图标并扩展主内容区，鼠标悬停图标显示对应页面名称。桌面侧栏默认 232px、收起后 72px，正文、顶部栏与页脚左对齐并与侧栏保持 24px 紧凑间距；这些尺寸与显示项可在设置抽屉中调整。侧栏内容与正文区均使用 Naive UI `NScrollbar` 独立滚动，滑块颜色随当前主题主色统一；侧栏内容溢出时底部折叠按钮保持可见，正文区顶部栏保持固定，主动导航回到页首，浏览器前进后退恢复对应正文滚动位置。侧栏状态保存在 `jade-scaffold:sidebar:v1`；存储不可用时仅保留当前会话状态。小屏继续使用顶部按钮打开导航抽屉。
+工作台浅色与登录页共用同一套蓝白语义色；浅色工作台的页面与侧栏统一为白色背景，深色工作台统一为深蓝背景。`768px` 及以上视口可通过侧栏底部的通栏按钮收起左侧栏，收起后只保留图标并扩展主内容区，鼠标悬停图标显示对应页面名称。正文、顶部栏与页脚左对齐，框架尺寸和响应式规则见基线的「页面与布局」，尺寸与显示项可在设置抽屉中调整。侧栏内容与正文区均使用 Naive UI `NScrollbar` 独立滚动，滑块颜色随当前主题主色统一；侧栏内容溢出时底部折叠按钮保持可见，正文区顶部栏保持固定，主动导航回到页首，浏览器前进后退恢复对应正文滚动位置。侧栏状态保存在 `jade-scaffold:sidebar:v1`；存储不可用时仅保留当前会话状态。小屏继续使用顶部按钮打开导航抽屉。
 
 所有页面的输入框、按钮与选择控件统一遵循 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「控件边框与波纹反馈」状态矩阵：输入框聚焦为 2px 语义色边框加双层波纹；`NButton` 与主题单选卡片保留 2px 焦点外圈并叠加同一波纹；分段单选（`NRadioButton`）保留静态外框与分隔线，聚焦只显示波纹；原生按钮与按钮式链接添加 `.control-ripple`。实现集中在 `src/styles/global.css` 与 `src/theme/tokens.ts`，页面不得复制样式、覆盖控件状态或新增独立色值；完整配色、滚动条与波纹参数以基线为准。
 
 ## 页面动效
 
-工作台页面动效统一采用 Motion for Vue（`motion-v` 2.15.0，固定配套 `@vueuse/core` 15.1.0），由 `src/theme/motion.ts` 集中提供动效 token，`AppProviders` 启用，页面只组合 `src/components/motion/` 中的封装组件且不传入自定义参数。完整 token、组件清单、使用约束、减少动态效果与验收标准统一收敛在 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「页面动效」；可交互示例位于 `/examples` 的动效面板，实现见 `src/components/examples/MotionExample.vue`。
+工作台保留由 `RouteTransition` 和 `MotionPage` 提供的路由转场，设置抽屉 Tabs 复用统一动效 token；系统减少动态效果时直接显示最终状态。参数集中于 `src/theme/motion.ts`，具体约定见 [UI 设计基线](design-system/jade-scaffold/MASTER.md)。“视口显现、交错、折叠、数字滚动、互斥状态”等示例专用封装已删除。`@vueuse/core` 是仍使用的 `motion-v` 的 peer 依赖，继续固定版本。
 
 ## 图标
 
-界面图标统一采用 xicons 的 Tabler 线性图标包（`@vicons/tabler` 0.13.0，精确锁版本），通过 `src/components/AppIcon.vue` 按语义名称引用，默认 20px、继承 `currentColor`、装饰性 `aria-hidden`，未命中名称回退 `code`。导航、Header、首页与登录表单不再维护自绘路径；新增或替换图标只更新该封装，不在页面内直接引入图标包。完整约定见 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「字体与图标」。
+界面图标统一采用 xicons 的 Tabler 线性图标包（`@vicons/tabler` 0.13.0，精确锁版本），通过 `src/components/AppIcon.vue` 按语义名称引用，默认 20px、继承 `currentColor`、装饰性 `aria-hidden`，未命中名称回退 `code`。导航、Header 与登录表单不再维护自绘路径；新增或替换图标只更新该封装，不在页面内直接引入图标包。完整约定见 [UI 设计基线](design-system/jade-scaffold/MASTER.md) 的「字体与图标」。
 
 ## 设置抽屉
 
@@ -107,9 +136,9 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 主题与全局配置
 
-在工作台设置抽屉或 `/settings` 选择浅色、深色或跟随系统。默认跟随系统，无法检测时回退浅色；浅色工作台与登录页共用蓝白配色，深色工作台使用蓝色主色。主题模式只保存于 `jade-scaffold:appearance:v1`，配色、圆角与布局偏好保存于 `jade-scaffold:workspace-settings:v1`；损坏数据回退默认值，存储受限不影响当前会话。
+在工作台全局设置抽屉选择浅色、深色或跟随系统。默认跟随系统，无法检测时回退浅色；浅色工作台与登录页共用蓝白配色，深色工作台使用蓝色主色。主题模式只保存于 `jade-scaffold:appearance:v1`，配色、圆角与布局偏好保存于 `jade-scaffold:workspace-settings:v1`；损坏数据回退默认值，存储受限不影响当前会话。
 
-`src/theme/tokens.ts` 是实际颜色的统一来源，映射到 CSS 语义变量与 Naive UI overrides（含 Input 边框、阴影、Scrollbar 与 Tooltip）；修改主题前对照完整 UI 基线，分别验证浅深主题及 hover、pressed、focus、error 状态。`src/app/providers/AppProviders.vue` 统一中文组件文案、日期、消息与对话框，并提供 `MotionConfig` 与 `LazyMotion`；在后代组件中调用 `useMessage`、`useDialog`。
+`src/theme/tokens.ts` 是实际颜色的统一来源，映射到 CSS 语义变量与 Naive UI overrides（含 Input 边框、阴影、Scrollbar 与 Tooltip）；修改主题前对照完整 UI 基线，分别验证浅深主题及 hover、pressed、focus、error 状态。`src/app/providers/AppProviders.vue` 统一中文组件文案与日期，并提供 `MotionConfig` 与 `LazyMotion`。示例专用的消息和对话框 Provider 已删除，租户页面使用自身的中文提示与确认弹窗。
 
 ## 生产预览
 
@@ -123,9 +152,9 @@ pnpm preview --port 4173
 ## 新增页面与导航
 
 1. 在 `src/views/` 新增 Vue SFC，使用 `<script setup lang="ts">`。
-2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由及 `meta.title`。
+2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由及 `meta.title`；新增非登录页默认受登录守卫保护。
 3. 需要主导航入口时，在 `src/router/navigation.ts` 添加 path、title、icon 和说明。
-4. 对照完整设计基线及存在的页面覆盖，实现并验证直达、刷新、活动导航和键盘焦点。
+4. 对照完整设计基线及存在的页面覆盖；信息管理页添加 `meta.fullWidth: true` 并沿用紧凑双卡片，实现并验证直达、刷新、活动导航和键盘焦点。
 
 ```ts
 // routes 中的一项；页面通过动态导入分割。
@@ -136,40 +165,15 @@ pnpm preview --port 4173
 }
 ```
 
-页面使用一个 h1，外壳已经提供 main，不要嵌套第二个 main。页面标题由路由与应用标题组合。主动导航将主内容聚焦并回到页首，前进后退恢复保存的位置；小屏抽屉可按 Escape 关闭。
+页面使用一个 h1，信息管理页通过 `.sr-only` 隐藏可见页头，保留可访问名称；外壳已经提供 main，不要嵌套第二个 main。页面标题由路由与应用标题组合。主动导航将主内容聚焦并回到页首，前进后退恢复保存的位置；小屏抽屉可按 Escape 关闭。
 
-## 新增共享状态
+## 共享状态
 
-在 `src/stores/` 使用 Pinia Setup Store；跨页共享的数据才进入 Store，表单与临时请求状态默认留在组件内。命名函数与 action 使用 const 箭头函数：
-
-```ts
-import { ref } from 'vue'
-import { defineStore } from 'pinia'
-
-export const useFeatureStore = defineStore('feature', () => {
-  const count = ref(0)
-  const increment = () => {
-    count.value += 1
-  }
-  return { count, increment }
-})
-```
-
-组件通过 `storeToRefs(store)` 解构响应式状态，动作通过 `store.increment()` 调用。参考 `src/stores/counter.ts` 及 `src/components/examples/CounterExample.vue`：计数在首页和示例页同步，刷新清零；主题偏好单独保存，不随计数重置。
-
-## 示例复现
-
-所有演示都在浏览器本地运行，延迟固定约 600ms，不需要网络服务，不持久化名称和邮箱。
-
-1. **共享计数**：在 `/examples` 增加两次，切换到首页仍显示 2；重置或刷新清零，已保存主题保持不变。
-2. **表单校验**：空表单提交后聚焦错误摘要；填写合法名称与非法邮箱再提交，聚焦邮箱并保留输入。名称去除首尾空白后支持 2–40 个 Unicode 字符，邮箱示例为 `jade@example.com`。
-3. **异步提交**：合法提交后显示进行中状态并防重复；成功结果保留输入，显式“重置表单”才清空。离开页面会取消待处理操作，不在其他页显示过期结果。
-4. **数据场景**：选择“正常”“空数据”“加载失败”复现对应结果；失败后的“重试”切回正常模拟响应。快速切换场景不会被旧结果覆盖。表格是本地示例记录，不代表真实任务状态。
-5. **外观与反馈**：在 `/settings` 选择主题，测试中文消息与对话框。系统模式响应设备外观变化，显式选择不受系统变化影响。
+跨页面状态使用 Pinia Setup Store。当前保留会话、外观与工作台设置 Store；租户列表、表单及请求临时状态留在页面 composable 中。普通命名函数和 Store action 使用 const 箭头函数，组件解构响应式 Store 状态时使用 `storeToRefs`。
 
 ## 静态部署与子路径
 
-使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问 `/examples` 或刷新 `/settings` 会返回服务器 404。以 Nginx 根路径部署为例：
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/tenants` 会返回服务器 404。以 Nginx 根路径部署为例：
 
 ```nginx
 server {
@@ -179,6 +183,10 @@ server {
 
     location /assets/ {
         try_files $uri =404;
+    }
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
     }
     location / {
         try_files $uri $uri/ /index.html;
@@ -204,10 +212,24 @@ location /jade/ {
     root /srv/www;
     try_files $uri $uri/ /jade/index.html;
 }
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+}
 ```
 
-Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/settings`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
+Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
 
 ## 验收记录
 
-已执行的工程检查、浏览器行为与 UI 基线验收见 [实施验收记录](docs/verification.md)。OpenSpec 实施进度见 [已归档任务记录](openspec/changes/archive/2026-12-30-bootstrap-vue-typescript-scaffold/tasks.md)。
+当前页面清理范围及回归结果见 [工作台清理验收](docs/workspace-cleanup-verification.md)。旧验收文档和 OpenSpec 归档保留历史记录，不能作为已移除页面仍可访问的依据。
+
+## 租户管理
+
+从导航进入“租户管理”或访问 `/tenants`。页面复用登录守卫与 Axios 令牌刷新，提供真实租户列表、服务端分页、状态筛选，以及创建、名称编辑、启用和停用确认。
+
+列表调用 `GET /api/v1/tenants`；编辑前通过 `GET /api/v1/tenants/{tenant_id}` 取得最新详情；创建调用 `POST /api/v1/tenants`，只提交编码与名称；名称编辑与启停调用 `PATCH /api/v1/tenants/{tenant_id}`，分别只提交名称或状态。编码创建后不能修改，新租户默认启用。ID 始终使用字符串，分页信息从响应信封顶层保留。
+
+这些接口由后端的平台权限控制：读取、创建、更新分别需要 `platform:tenant:read`、`platform:tenant:create`、`platform:tenant:update`。权限不足会显示中文提示；界面不通过账号名称推断权限。校验、编码冲突与请求失败保留上下文供重试，提交期间防止重复操作；页面离开取消请求。
+
+实现与验收记录见 [租户管理验证](docs/tenant-management-verification.md)，页面设计见 [tenants.md](design-system/jade-scaffold/pages/tenants.md)。浏览器自动测试采用隔离接口数据，不创建真实租户。

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import AppIcon from '@/components/AppIcon.vue'
 import LoginForm from '@/components/login/LoginForm.vue'
+import { useRoute, useRouter } from 'vue-router'
 import { appTitle } from '@/config/env'
+import { resolveLoginRedirect } from '@/router/auth'
+
+const router = useRouter()
+const route = useRoute()
+const enterWorkspace = () => router.replace(resolveLoginRedirect(route.query.redirect, router))
 </script>
 
 <template>
@@ -77,7 +83,7 @@ import { appTitle } from '@/config/env'
               <h1 id="login-title">欢迎回来</h1>
               <p>登录你的租户，继续今天的工作。</p>
             </header>
-            <LoginForm />
+            <LoginForm @authenticated="enterWorkspace" />
           </div>
         </section>
       </div>

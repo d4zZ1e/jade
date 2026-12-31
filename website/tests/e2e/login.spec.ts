@@ -1,9 +1,37 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { navigateTo } from './helpers'
+import { installAuthenticatedSession, installTenantListMock } from './fixtures'
+
+const authSessionKey = 'jade-scaffold:auth:v1'
+const loginTokens = {
+  token_type: 'Bearer',
+  access_token: 'e2e-access',
+  expires_in: 86400,
+  refresh_token: 'e2e-refresh',
+  refresh_expires_in: 1296000,
+}
+const loginSuccess = {
+  code: 200,
+  message: 'success',
+  data: loginTokens,
+  request_id: 'test-request',
+}
+const invalidCredentials = {
+  code: 'AUTH.INVALID_CREDENTIALS',
+  message: 'invalid credentials',
+  data: null,
+  request_id: 'test-request',
+}
+
+test.beforeEach(async ({ page }) => {
+  await installTenantListMock(page)
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({ status: 401, json: invalidCredentials }),
+  )
+})
 
 const fillLogin = async (page: Page) => {
-  await page.getByLabel('租户', { exact: true }).fill('team')
+  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
   await page.getByLabel('用户名', { exact: true }).fill('jade')
   await page.getByLabel('密码', { exact: true }).fill('local-demo')
 }
@@ -37,37 +65,58 @@ test('独立登录可直达、刷新且无工作台外壳', async ({ page }) => 
   await expect(page.getByRole('main')).toBeFocused()
 })
 
-test('深色工作台进入蓝白登录后返回恢复主题，刷新不覆盖偏好', async ({ page }) => {
-  await page.goto('/settings')
-  await page.getByText('深色', { exact: true }).click()
+test('深色工作台会话失效进入蓝白登录，登录后恢复原页主题', async ({ page }) => {
+  await installAuthenticatedSession(page)
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
+  await page.goto('/tenants')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page
+    .locator('.settings-drawer .theme-mode-tabs .n-radio-button')
+    .filter({ hasText: '深色' })
+    .click()
+  await page.keyboard.press('Escape')
   const saved = await page.evaluate(() => localStorage.getItem('jade-scaffold:appearance:v1'))
-  await navigateTo(page, '登录')
-  await expect(page).toHaveURL('/login')
-  await expect(page.getByRole('main')).toBeFocused()
+  await page.evaluate((key) => sessionStorage.removeItem(key), authSessionKey)
+  await page.reload()
+  await expect(page).toHaveURL('/login?redirect=/tenants')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.locator('html')).toHaveAttribute('data-variant', 'login')
   await page.reload()
   expect(await page.evaluate(() => localStorage.getItem('jade-scaffold:appearance:v1'))).toBe(saved)
-  await page.goBack()
-  await expect(page).toHaveURL('/settings')
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/tenants')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.getByRole('radio', { name: /^深色/ })).toBeChecked()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await expect(
+    page.locator('.settings-drawer').getByRole('radio', { name: '深色', exact: true }),
+  ).toBeChecked()
 })
 
-test('登录保持蓝白且返回时采用最新系统偏好', async ({ page }) => {
-  await page.goto('/settings')
-  await navigateTo(page, '登录')
-  await expect(page).toHaveURL('/login')
+test('登录保持蓝白且返回原页时采用最新系统偏好', async ({ page }) => {
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
+  await page.goto('/tenants')
+  await expect(page).toHaveURL('/login?redirect=/tenants')
   await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible()
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await page.goBack()
+  await fillLogin(page)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/tenants')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('点击与 Enter 触发同步 loading、整表禁用及防重入', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') })
-  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'))
+test('点击与 Enter 触发同步 loading、整表禁用及防重入，失败后可重试', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let count = 0
+  await page.route('**/api/v1/auth/login', async (route) => {
+    count += 1
+    await gate
+    await route.fulfill({ status: 401, json: invalidCredentials })
+  })
   await page.goto('/login')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
@@ -82,25 +131,71 @@ test('点击与 Enter 触发同步 loading、整表禁用及防重入', async ({
   expect(
     await page.getByRole('status').evaluate((element) => element.closest('[aria-busy="true"]')),
   ).toBe(null)
-  await page.clock.runFor(300)
   await form.evaluate((element) => {
     element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
-  await page.keyboard.press('Enter')
-  await page.clock.runFor(300)
-  await expect(page.getByRole('status')).toContainText('待接入认证服务')
+  await expect.poll(() => count).toBe(1)
+  release()
+  await expect(page.getByRole('status')).toContainText('用户名、密码或租户信息不正确')
   for (const label of ['租户', '用户名', '密码']) {
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled()
   }
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('local-demo')
   await expect(page.getByRole('button', { name: '显示密码', exact: true })).toBeEnabled()
   await page.getByLabel('密码', { exact: true }).press('Enter')
-  await expect(page.getByRole('button', { name: '登录中' })).toBeDisabled()
-  await page.clock.resume()
+  await expect.poll(() => count).toBe(2)
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled()
   await expect(page).toHaveURL('/login')
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
 })
+
+for (const scoped of [false, true]) {
+  test(`登录成功进入工作台、刷新恢复会话并可退出（租户作用域：${scoped}）`, async ({ page }) => {
+    let body: unknown
+    let cookieHeader: string | undefined
+    await page
+      .context()
+      .addCookies([
+        { name: 'jade-test-cookie', value: 'should-not-be-sent', url: 'http://127.0.0.1:4173' },
+      ])
+    await page.route('**/api/v1/auth/login', async (route) => {
+      body = route.request().postDataJSON()
+      cookieHeader = (await route.request().allHeaders()).cookie
+      await route.fulfill({ json: loginSuccess })
+    })
+    await page.goto('/login')
+    await fillLogin(page)
+    if (!scoped) await page.getByLabel('租户', { exact: true }).fill('')
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page).toHaveURL('/tenants')
+    expect(body).toEqual({
+      username: 'jade',
+      password: 'local-demo',
+      ...(scoped ? { tenant_id: '9223372036854775807' } : {}),
+    })
+    expect(cookieHeader).toBeUndefined()
+    await expect(page.getByRole('button', { name: '账户：jade' })).toBeVisible()
+    const saved = await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)
+    expect(saved).toContain('e2e-access')
+    expect(saved).not.toContain('local-demo')
+    await page.reload()
+    const account = page.getByRole('button', { name: '账户：jade' })
+    if (scoped) {
+      await account.focus()
+      await account.press('Enter')
+      await expect(account).toHaveAttribute('aria-expanded', 'true')
+      await account.press('ArrowDown')
+      await account.press('Enter')
+    } else {
+      await account.click()
+      await page.getByRole('menuitem', { name: '退出登录' }).click()
+    }
+    await expect(page).toHaveURL('/login')
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
+    await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+  })
+}
 
 test('密码图标可切换显示与隐藏且不改变输入值或提交表单', async ({ page }) => {
   await page.goto('/login')
@@ -138,11 +233,10 @@ test('密码图标可切换显示与隐藏且不改变输入值或提交表单',
 test('校验错误仅显示在对应输入框下方，提交后聚焦首个无效字段', async ({ page }) => {
   await page.goto('/login')
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByLabel('租户', { exact: true })).toBeFocused()
+  await expect(page.getByLabel('用户名', { exact: true })).toBeFocused()
   await expect(page.locator('.login-errors')).toHaveCount(0)
   await expect(page.getByText('请检查以下')).toHaveCount(0)
   for (const [field, label] of [
-    ['tenant', '租户'],
     ['username', '用户名'],
     ['password', '密码'],
   ] as const) {
@@ -169,6 +263,10 @@ test('校验错误仅显示在对应输入框下方，提交后聚焦首个无�
     expect(geometry!.inFeedback).toBe(true)
   }
   await page.getByLabel('租户', { exact: true }).fill('team')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByLabel('租户', { exact: true })).toBeFocused()
+  await expect(page.locator('#login-tenant-error')).toHaveText('请输入有效的数字租户 ID。')
+  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
   await page.getByLabel('用户名', { exact: true }).fill('jade')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByLabel('密码', { exact: true })).toBeFocused()
@@ -304,21 +402,28 @@ test('输入文字与左侧图标垂直中线一致', async ({ page }) => {
   expect(empty.lineHeight).toBe('48px')
   expect(empty.fontSize).toBe('16px')
 
-  await page.getByLabel('租户', { exact: true }).fill('team')
+  await page.getByLabel('租户', { exact: true }).fill('9223372036854775807')
   const typed = await measure()
   expect(Math.abs(typed.iconCenterY! - typed.rootCenterY!)).toBeLessThanOrEqual(0.5)
   expect(Math.abs(typed.iconCenterY! - typed.inputCenterY!)).toBeLessThanOrEqual(0.5)
 })
 
-test('离开登录取消处理，重新进入不保留密码', async ({ page }) => {
-  await page.goto('/settings')
-  await navigateTo(page, '登录')
+test('离开登录取消请求，迟到结果不创建会话，重新进入不保留密码', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/auth/login', async (route) => {
+    await gate
+    await route.fulfill({ json: loginSuccess }).catch(() => {})
+  })
+  await page.goto('/login?redirect=/tenants')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await page.goBack()
-  await expect(page).toHaveURL('/settings')
-  await expect(page.getByText('登录交互已完成，待接入认证服务。')).toHaveCount(0)
-  await page.goForward()
+  await expect(page.getByRole('button', { name: '登录中' })).toBeDisabled()
+  await page.goto('/login?redirect=/tenants?from=retry')
+  release()
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled()
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
 })

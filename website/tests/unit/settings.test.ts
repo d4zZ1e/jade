@@ -41,7 +41,7 @@ describe('工作台设置解析', () => {
     expect(parsed).toMatchObject({
       palette: 'emerald',
       radius: 20,
-      topbar: { visible: false, height: 56 },
+      topbar: { visible: false, height: 48 },
       breadcrumb: { visible: false, showIcon: true },
       sidebar: { width: 280, collapsedWidth: 56, showCollapsedLabel: true },
       footer: { visible: true, fixed: true, height: 88 },

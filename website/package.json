@@ -23,6 +23,7 @@
   "dependencies": {
     "@vicons/tabler": "0.13.0",
     "@vueuse/core": "15.1.0",
+    "axios": "1.23.0",
     "motion-v": "2.15.0",
     "naive-ui": "2.45.3",
     "pinia": "4.1.1",

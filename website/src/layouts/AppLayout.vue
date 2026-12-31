@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { NAvatar, NDrawer, NDrawerContent, NInput, NScrollbar, NTooltip } from 'naive-ui'
+import { useRoute, useRouter } from 'vue-router'
+import { NAvatar, NDrawer, NDrawerContent, NDropdown, NInput, NScrollbar, NTooltip } from 'naive-ui'
 import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import SettingsDrawer from '@/components/SettingsDrawer.vue'
 import { rememberWorkspaceScroll } from '@/router/scroll-state'
 import { DEFAULT_WORKSPACE_SETTINGS, useWorkspaceSettingsStore } from '@/stores/settings'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const accountMenuOpen = ref(false)
+const accountOptions = [{ label: '退出登录', key: 'logout' }]
+const accountNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
+const accountMenuProps = () => ({ role: 'menu', 'aria-label': '账户菜单' })
+const handleAccountAction = (key: string) => {
+  if (key !== 'logout') return
+  auth.logout()
+  void router.replace('/login')
+}
 const settings = useWorkspaceSettingsStore()
 const menuOpen = ref(false)
 const menuTrigger = ref<HTMLButtonElement>()
@@ -19,8 +31,8 @@ const settingsFallbackTrigger = ref<HTMLButtonElement>()
 const restoreTrigger = ref(true)
 const SIDEBAR_COLLAPSED_KEY = 'jade-scaffold:sidebar:v1'
 const headerSearchThemeOverrides = {
-  borderRadius: 'calc(var(--radius-control, 8px) + 6px)',
-  fontSizeMedium: '14px',
+  borderRadius: 'var(--radius-control, 8px)',
+  fontSizeMedium: '13px',
   color: 'color-mix(in srgb, var(--color-text-muted) 5%, var(--color-surface))',
   colorHover: 'color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface))',
   colorFocus: 'var(--color-surface)',
@@ -106,25 +118,14 @@ const shellStyle = computed<Record<string, string>>(() => {
             <span class="brand-mark"><AppIcon name="jade" :size="24" /></span>
             <div class="brand-copy">
               <strong>{{ appTitle }}</strong>
-              <span>你的下一个开发起点</span>
             </div>
           </div>
         </div>
-        <div class="navigation-heading">工作空间</div>
         <AppNavigation
           id="sidebar-navigation"
           :collapsed="sidebarCollapsed"
           :show-collapsed-label="settings.sidebar.showCollapsedLabel"
         />
-        <div class="sidebar-note">
-          <span class="sidebar-note-line"></span>
-          <p>
-            清晰的结构，
-            <br />
-            自由的扩展。
-          </p>
-          <span>BUILT FOR YOUR NEXT IDEA</span>
-        </div>
         <div class="sidebar-footer">
           <span class="status-dot" aria-hidden="true"></span>
           <span>Jade · v0.1.0</span>
@@ -218,8 +219,29 @@ const shellStyle = computed<Record<string, string>>(() => {
             <AppIcon name="language" />
             <span class="language-label">中文</span>
           </button>
-          <button type="button" class="avatar-button control-ripple" aria-label="账户：Jade">
-            <NAvatar round :size="36" class="header-avatar" aria-hidden="true">J</NAvatar>
+          <NDropdown
+            v-if="auth.hasSession"
+            v-model:show="accountMenuOpen"
+            trigger="click"
+            :options="accountOptions"
+            :node-props="accountNodeProps"
+            :menu-props="accountMenuProps"
+            @select="handleAccountAction"
+          >
+            <button
+              type="button"
+              class="avatar-button control-ripple"
+              :aria-label="`账户：${auth.username}`"
+              aria-haspopup="menu"
+              :aria-expanded="accountMenuOpen"
+            >
+              <NAvatar round :size="28" class="header-avatar" aria-hidden="true">
+                {{ auth.username.slice(0, 1).toUpperCase() }}
+              </NAvatar>
+            </button>
+          </NDropdown>
+          <button v-else type="button" class="avatar-button control-ripple" aria-label="账户：Jade">
+            <NAvatar round :size="28" class="header-avatar" aria-hidden="true">J</NAvatar>
           </button>
         </div>
       </header>
@@ -229,7 +251,15 @@ const shellStyle = computed<Record<string, string>>(() => {
         :x-scrollable="false"
         @scroll="handleWorkspaceScroll"
       >
-        <main id="main-content" tabindex="-1" class="main-content"><slot /></main>
+        <main
+          id="main-content"
+          tabindex="-1"
+          class="main-content"
+          :aria-label="String(route.meta.title)"
+          :class="{ 'main-content--fluid': route.meta.fullWidth }"
+        >
+          <slot />
+        </main>
         <footer v-if="settings.footer.visible && !settings.footer.fixed" class="workspace-footer">
           <span class="footer-copyright">{{ settings.footer.copyright }}</span>
           <span class="footer-signature">{{ appTitle }}</span>
@@ -280,27 +310,16 @@ const shellStyle = computed<Record<string, string>>(() => {
 
 <style scoped>
 .app-shell {
-  --sidebar-width: var(--sidebar-expanded-width, 232px);
+  --sidebar-width: var(--sidebar-expanded-width, 200px);
   height: 100dvh;
   overflow: hidden;
-  background:
-    radial-gradient(
-      ellipse at 0% 0%,
-      color-mix(in srgb, var(--color-primary) 5%, transparent),
-      transparent 55%
-    ),
-    radial-gradient(
-      ellipse at 100% 100%,
-      color-mix(in srgb, var(--color-primary) 4%, transparent),
-      transparent 50%
-    ),
-    var(--color-background);
+  background: var(--color-background);
 }
 .app-shell.sidebar-collapsed {
-  --sidebar-width: var(--sidebar-collapsed-width, 72px);
+  --sidebar-width: var(--sidebar-collapsed-width, 56px);
 }
 .sidebar {
-  --sidebar-inline-padding: 16px;
+  --sidebar-inline-padding: 8px;
   width: var(--sidebar-width);
   position: fixed;
   inset: 0 auto 0 0;
@@ -308,7 +327,7 @@ const shellStyle = computed<Record<string, string>>(() => {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--color-divider);
-  background: var(--color-intro-surface);
+  background: var(--color-background);
   overflow: hidden;
   transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -320,13 +339,13 @@ const shellStyle = computed<Record<string, string>>(() => {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  padding: 20px var(--sidebar-inline-padding) 12px;
+  padding: 12px var(--sidebar-inline-padding) 8px;
 }
 .sidebar-header {
   display: flex;
   align-items: center;
   min-height: 44px;
-  margin-bottom: 32px;
+  margin-bottom: 12px;
 }
 .brand {
   flex: 1;
@@ -339,8 +358,8 @@ const shellStyle = computed<Record<string, string>>(() => {
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
   border-radius: calc(var(--radius-control, 8px) + 2px);
   background: var(--color-primary);
@@ -352,56 +371,19 @@ const shellStyle = computed<Record<string, string>>(() => {
 }
 .brand-copy strong {
   display: block;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.brand-copy > span {
-  display: block;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.navigation-heading {
-  padding: 0 16px;
-  margin-bottom: 12px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-.sidebar-note {
-  margin-top: auto;
-  padding: 40px 12px 24px;
-}
-.sidebar-note-line {
-  display: block;
-  width: 24px;
-  height: 2px;
-  background: var(--color-primary);
-  margin-bottom: 16px;
-}
-.sidebar-note p {
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.7;
-}
-.sidebar-note > span:last-child {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  margin-top: 12px;
-  color: var(--color-text-muted);
 }
 .sidebar-footer {
   display: flex;
   gap: 8px;
   align-items: center;
   border-top: 1px solid var(--color-divider);
-  padding: 16px 12px 0;
+  padding: 12px 4px 0;
+  margin-top: auto;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -430,13 +412,13 @@ const shellStyle = computed<Record<string, string>>(() => {
   min-height: 100%;
 }
 .topbar {
-  height: var(--topbar-height, 72px);
+  height: var(--topbar-height, 48px);
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 0 24px;
+  padding: 0 12px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
 }
@@ -470,7 +452,7 @@ const shellStyle = computed<Record<string, string>>(() => {
   white-space: nowrap;
 }
 .topbar-search {
-  width: clamp(220px, 24vw, 280px);
+  width: clamp(200px, 22vw, 240px);
   max-width: 100%;
   border-radius: calc(var(--radius-control, 8px) + 6px);
 }
@@ -493,9 +475,9 @@ const shellStyle = computed<Record<string, string>>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 7px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
   border: 1px solid color-mix(in srgb, var(--color-text-muted) 14%, var(--color-surface));
   border-radius: calc(var(--radius-control, 8px) - 1px);
   background: var(--color-surface);
@@ -517,9 +499,9 @@ const shellStyle = computed<Record<string, string>>(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 44px;
-  height: 44px;
-  padding: 0 12px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-control, 8px);
   background: transparent;
@@ -531,7 +513,7 @@ const shellStyle = computed<Record<string, string>>(() => {
 }
 .header-action:hover {
   color: var(--color-text);
-  background: var(--color-background);
+  background: color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface));
 }
 .language-label {
   white-space: nowrap;
@@ -539,8 +521,8 @@ const shellStyle = computed<Record<string, string>>(() => {
 .avatar-button {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -548,7 +530,7 @@ const shellStyle = computed<Record<string, string>>(() => {
   transition: background-color 150ms;
 }
 .avatar-button:hover {
-  background: var(--color-background);
+  background: color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface));
 }
 .header-avatar {
   background: var(--color-primary);
@@ -559,11 +541,21 @@ const shellStyle = computed<Record<string, string>>(() => {
 .main-content {
   width: 100%;
   max-width: 1200px;
-  padding: 24px;
+  padding: var(--content-padding, 12px);
   margin: 0;
   flex: 1 0 auto;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.main-content--fluid {
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+}
+.main-content--fluid :deep(.motion-page) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 .workspace-footer {
   width: 100%;
@@ -573,10 +565,10 @@ const shellStyle = computed<Record<string, string>>(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  max-width: 1200px;
+  max-width: none;
   margin: 0;
-  height: var(--footer-height, 64px);
-  padding: 0 24px;
+  height: var(--footer-height, 32px);
+  padding: 0 12px;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -628,16 +620,14 @@ const shellStyle = computed<Record<string, string>>(() => {
 }
 .sidebar-collapsed .sidebar-header {
   justify-content: center;
-  margin-bottom: 32px;
+  margin-bottom: 12px;
 }
 .sidebar-collapsed .brand {
   flex: 0 0 auto;
   justify-content: center;
   padding-left: 0;
 }
-.sidebar-collapsed .brand-copy,
-.sidebar-collapsed .navigation-heading,
-.sidebar-collapsed .sidebar-note {
+.sidebar-collapsed .brand-copy {
   display: none;
 }
 .sidebar-collapsed .sidebar-footer {
@@ -654,13 +644,13 @@ const shellStyle = computed<Record<string, string>>(() => {
   justify-content: center;
   gap: 10px;
   width: 100%;
-  min-height: 52px;
-  padding: 12px var(--sidebar-inline-padding);
+  min-height: 36px;
+  padding: 8px var(--sidebar-inline-padding);
   flex: 0 0 auto;
   border: 0;
   border-top: 1px solid var(--color-divider);
   border-radius: 0;
-  background: var(--color-intro-surface);
+  background: var(--color-background);
   color: var(--color-text-muted);
   font-size: 14px;
   font-weight: 600;
@@ -721,7 +711,7 @@ const shellStyle = computed<Record<string, string>>(() => {
   background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
 }
 .app-shell.has-fixed-footer .settings-fab {
-  bottom: calc(var(--footer-height, 64px) + 20px);
+  bottom: calc(var(--footer-height, 32px) + 20px);
 }
 .skip-link:focus {
   transform: translateY(0);
@@ -731,13 +721,13 @@ const shellStyle = computed<Record<string, string>>(() => {
     --sidebar-width: var(--sidebar-expanded-width, 200px);
   }
   .app-shell.sidebar-collapsed {
-    --sidebar-width: var(--sidebar-collapsed-width, 72px);
+    --sidebar-width: var(--sidebar-collapsed-width, 56px);
   }
   .sidebar {
     --sidebar-inline-padding: 12px;
   }
   .sidebar-header {
-    margin-bottom: 32px;
+    margin-bottom: 12px;
   }
   .brand {
     gap: 8px;
@@ -746,13 +736,10 @@ const shellStyle = computed<Record<string, string>>(() => {
   .brand-copy strong {
     font-size: 14px;
   }
-  .brand-copy > span {
-    display: none;
-  }
   .main-content,
   .topbar,
   .workspace-footer {
-    padding-inline: 20px;
+    padding-inline: 12px;
   }
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -792,7 +779,7 @@ const shellStyle = computed<Record<string, string>>(() => {
     gap: 12px 8px;
     height: auto;
     min-height: 0;
-    padding: 12px 16px;
+    padding: 8px 12px;
   }
   .topbar-left {
     grid-area: left;
@@ -807,7 +794,7 @@ const shellStyle = computed<Record<string, string>>(() => {
     gap: 2px;
   }
   .main-content {
-    padding: 24px 16px;
+    padding: 8px;
   }
   .workspace-footer {
     padding: 0 16px;
@@ -832,6 +819,16 @@ const shellStyle = computed<Record<string, string>>(() => {
   }
   .footer-copyright {
     flex: 1 1 auto;
+  }
+}
+@media (pointer: coarse) {
+  .header-action,
+  .avatar-button {
+    min-width: 44px;
+    height: 44px;
+  }
+  .sidebar-toggle {
+    min-height: 44px;
   }
 }
 </style>

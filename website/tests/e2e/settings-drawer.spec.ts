@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
@@ -297,15 +297,15 @@ test('桌面侧栏宽度、折叠宽度与折叠菜单名生效并持久化', as
   await expect(drawer).toBeHidden()
 
   const sidebar = page.locator('.sidebar')
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(252, 0)
-  await expect(page.locator('.topbar')).toHaveCSS('height', '88px')
-  await expect(page.locator('.workspace-footer')).toHaveCSS('height', '72px')
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(220, 0)
+  await expect(page.locator('.topbar')).toHaveCSS('height', '64px')
+  await expect(page.locator('.workspace-footer')).toHaveCSS('height', '40px')
 
   await page.getByRole('button', { name: '收起侧边栏' }).click()
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(80, 0)
-  await expect(sidebar.locator('.nav-label')).toHaveCount(4)
-  await expect(sidebar.getByRole('link', { name: '组件示例', exact: true })).toContainText(
-    '组件示例',
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(64, 0)
+  await expect(sidebar.locator('.nav-label')).toHaveCount(1)
+  await expect(sidebar.getByRole('link', { name: '租户管理', exact: true })).toContainText(
+    '租户管理',
   )
   const layout = await page.evaluate(() => ({
     sidebarWidth: document.querySelector('.sidebar')!.getBoundingClientRect().width,
@@ -314,6 +314,6 @@ test('桌面侧栏宽度、折叠宽度与折叠菜单名生效并持久化', as
   expect(layout.workspaceLeft).toBeCloseTo(layout.sidebarWidth, 0)
 
   await page.reload()
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(80, 0)
-  await expect(sidebar.locator('.nav-label')).toHaveCount(4)
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBeCloseTo(64, 0)
+  await expect(sidebar.locator('.nav-label')).toHaveCount(1)
 })

@@ -1,3 +1,7 @@
+html {
+  --control-height: var(--control-height-base, 32px);
+  --control-height-small: var(--control-height-small-base, 24px);
+}
 * {
   box-sizing: border-box;
 }
@@ -20,8 +24,8 @@ select {
     sans-serif;
 }
 body {
-  font-size: 16px;
-  line-height: 1.6;
+  font-size: var(--font-size-body, 16px);
+  line-height: var(--line-height-body, 1.6);
   color: var(--color-text);
   background: var(--color-background);
 }
@@ -175,29 +179,6 @@ pre {
   margin-bottom: 12px;
   color: var(--color-text-muted);
 }
-.stack {
-  display: grid;
-  gap: 24px;
-}
-.stack > * {
-  min-width: 0;
-}
-.technology-label {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 8px;
-  border: 1px solid var(--color-divider);
-  border-radius: 4px;
-  font-family: ui-monospace, monospace;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.section-number {
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -213,9 +194,6 @@ pre {
   width: 100%;
   min-width: 0;
   transform-origin: 50% 12%;
-}
-.motion-collapse {
-  overflow: hidden;
 }
 @media (max-width: 767px) {
   .panel {
@@ -233,5 +211,26 @@ pre {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+html[data-variant='workspace'] .panel {
+  padding: var(--panel-padding, 12px);
+}
+html[data-variant='workspace'] h2 {
+  font-size: 14px;
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  html[data-variant='workspace'] {
+    --control-height: 44px;
+    --control-height-small: 44px;
+  }
+  html[data-variant='workspace'] .n-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  html[data-variant='workspace'] .n-input__input-el {
+    font-size: 16px;
   }
 }

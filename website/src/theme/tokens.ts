@@ -1,6 +1,6 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
 
-const blueWhitePalette = {
+const loginBlueWhitePalette = {
   background: '#F3F7FF',
   surface: '#FFFFFF',
   text: '#172554',
@@ -18,8 +18,10 @@ const blueWhitePalette = {
   illustrationAccent: '#DCE9FF',
 } as const
 
+export const loginPalette = loginBlueWhitePalette
+
 export const palettes = {
-  light: blueWhitePalette,
+  light: { ...loginBlueWhitePalette, background: '#FFFFFF' },
   dark: {
     background: '#071426',
     surface: '#0D1D33',
@@ -41,8 +43,6 @@ export const palettes = {
 
 export type ResolvedTheme = keyof typeof palettes
 export type ThemeVariant = 'workspace' | 'login'
-
-export const loginPalette = palettes.light
 
 export const themeColorPresets = [
   {
@@ -220,14 +220,28 @@ export const applyDocumentTheme = (
   root.style.setProperty('--radius-card', `${effectiveRadius}px`)
 }
 
+export const workspaceDensity = {
+  fontSize: '13px',
+  fontSizeSmall: '12px',
+  controlHeight: '32px',
+  controlHeightSmall: '24px',
+  contentPadding: '12px',
+  panelPadding: '12px',
+  gap: '12px',
+} as const
+
 export const getThemeOverrides = (
   theme: ResolvedTheme,
   variant: ThemeVariant = 'workspace',
   palette: ThemePalette = 'jade',
   radius = 8,
+  coarsePointer = false,
 ): GlobalThemeOverrides => {
   const color = getSemanticPalette(theme, variant, palette)
   const safeRadius = variant === 'login' ? 8 : Math.min(20, Math.max(0, Math.round(radius)))
+  // Naive 的虚拟选项列表会将高度转成数字，必须传入像素值。
+  const controlHeight = coarsePointer ? '44px' : workspaceDensity.controlHeight
+  const smallControlHeight = coarsePointer ? '44px' : workspaceDensity.controlHeightSmall
   return {
     common: {
       primaryColor: color.primary,
@@ -248,29 +262,37 @@ export const getThemeOverrides = (
       popoverColor: color.surface,
       inputColor: color.surface,
       buttonColor2: color.surface,
-      buttonColor2Hover: color.background,
-      buttonColor2Pressed: color.background,
+      buttonColor2Hover: `color-mix(in srgb, ${color.textMuted} 6%, ${color.surface})`,
+      buttonColor2Pressed: `color-mix(in srgb, ${color.textMuted} 10%, ${color.surface})`,
       borderColor: color.controlBorder,
       dividerColor: color.divider,
       borderRadius: `${safeRadius}px`,
       fontFamily:
         'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-      fontSize: '16px',
-      lineHeight: '1.6',
+      fontSize: variant === 'login' ? '16px' : workspaceDensity.fontSize,
+      fontSizeSmall: variant === 'login' ? '14px' : workspaceDensity.fontSizeSmall,
+      fontSizeMedium: variant === 'login' ? '16px' : workspaceDensity.fontSize,
+      heightSmall: variant === 'login' ? '28px' : smallControlHeight,
+      heightMedium: variant === 'login' ? '44px' : controlHeight,
+      lineHeight: variant === 'login' ? '1.6' : '1.5',
     },
     Button: {
-      heightMedium: '44px',
-      fontSizeMedium: '16px',
+      heightTiny: variant === 'login' ? '22px' : smallControlHeight,
+      heightSmall: variant === 'login' ? '28px' : smallControlHeight,
+      heightMedium: variant === 'login' ? '44px' : controlHeight,
+      fontSizeTiny: '12px',
+      fontSizeSmall: variant === 'login' ? '14px' : workspaceDensity.fontSize,
+      fontSizeMedium: variant === 'login' ? '16px' : workspaceDensity.fontSize,
       textColorPrimary: color.onPrimary,
       textColorHoverPrimary: color.onPrimary,
       textColorPressedPrimary: color.onPrimary,
       textColorFocusPrimary: color.onPrimary,
     },
     Input: {
-      heightMedium: '44px',
-      fontSizeMedium: '16px',
-      heightLarge: '48px',
-      fontSizeLarge: '16px',
+      heightMedium: variant === 'login' ? '44px' : controlHeight,
+      fontSizeMedium: variant === 'login' ? '16px' : workspaceDensity.fontSize,
+      heightLarge: variant === 'login' ? '48px' : '36px',
+      fontSizeLarge: variant === 'login' ? '16px' : '14px',
       border: `1px solid ${color.controlBorder}`,
       borderHover: `1px solid ${color.primary}`,
       borderFocus: `2px solid ${color.primary}`,
@@ -283,7 +305,8 @@ export const getThemeOverrides = (
       colorFocusError: color.surface,
     },
     Radio: {
-      buttonHeightMedium: '44px',
+      buttonHeightMedium: variant === 'login' ? '44px' : controlHeight,
+      fontSizeMedium: variant === 'login' ? '16px' : workspaceDensity.fontSize,
       buttonColorActive: color.primary,
       buttonTextColorActive: color.onPrimary,
       buttonBoxShadowFocus: 'none',
@@ -297,7 +320,20 @@ export const getThemeOverrides = (
       color: `color-mix(in srgb, ${color.primary} 40%, transparent)`,
       colorHover: `color-mix(in srgb, ${color.primary} 70%, transparent)`,
     },
-    Dialog: { titleFontSize: '20px' },
+    DataTable: {
+      fontSizeMedium: workspaceDensity.fontSize,
+      thPaddingMedium: '8px 10px',
+      tdPaddingMedium: '6px 10px',
+    },
+    Card: {
+      paddingMedium: variant === 'login' ? '24px' : '16px',
+      titleFontSizeMedium: variant === 'login' ? '20px' : '16px',
+    },
+    Form: {
+      labelFontSizeTopMedium: variant === 'login' ? '16px' : workspaceDensity.fontSize,
+      labelPaddingVertical: variant === 'login' ? '0 0 6px 2px' : '0 0 4px',
+    },
+    Dialog: { titleFontSize: variant === 'login' ? '20px' : '16px' },
   }
 }
 
@@ -305,10 +341,18 @@ export const getCssTokens = (
   theme: ResolvedTheme,
   variant: ThemeVariant = 'workspace',
   palette: ThemePalette = 'jade',
-): Record<string, string> =>
-  Object.fromEntries(
+): Record<string, string> => ({
+  '--font-size-body': variant === 'login' ? '16px' : workspaceDensity.fontSize,
+  '--line-height-body': variant === 'login' ? '1.6' : '1.5',
+  '--control-height-base': variant === 'login' ? '44px' : workspaceDensity.controlHeight,
+  '--control-height-small-base': variant === 'login' ? '28px' : workspaceDensity.controlHeightSmall,
+  '--content-padding': workspaceDensity.contentPadding,
+  '--panel-padding': workspaceDensity.panelPadding,
+  '--layout-gap': workspaceDensity.gap,
+  ...Object.fromEntries(
     Object.entries(getSemanticPalette(theme, variant, palette)).map(([name, value]) => [
       `--color-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
       value,
     ]),
-  )
+  ),
+})

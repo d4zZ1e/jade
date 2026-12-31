@@ -6,8 +6,8 @@ import { RouterLink } from 'vue-router'
   <section class="panel not-found">
     <span class="eyebrow">404 / PAGE NOT FOUND</span>
     <h1>这一页暂时没有找到</h1>
-    <p class="muted">地址可能有误，也可能还没有创建。回到开发起点继续探索。</p>
-    <RouterLink to="/" class="primary-link">返回首页</RouterLink>
+    <p class="muted">地址可能有误或页面已移除，请返回租户管理。</p>
+    <RouterLink to="/tenants" class="primary-link control-ripple">返回租户管理</RouterLink>
   </section>
 </template>
 

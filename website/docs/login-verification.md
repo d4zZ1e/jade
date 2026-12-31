@@ -1,5 +1,9 @@
 # 登录页验收记录
 
+> 历史验收记录：工作台示例页面现已移除，当前页面范围与最新回归见 [workspace-cleanup-verification.md](workspace-cleanup-verification.md)。
+
+本文记录历史 UI 演示阶段。真实 IAM 接入后的必填规则、会话与联调结果见 [IAM 登录联调记录](iam-login-verification.md)。
+
 变更：`add-login-page`。执行日期：2026-12-30。
 
 环境：macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Playwright 1.66.1 的 Chromium 桌面及 375px 移动项目；额外使用原生 Chrome 检查 200% 缩放。

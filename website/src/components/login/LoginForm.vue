@@ -3,15 +3,18 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { NButton, NForm, NFormItem, NInput } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
-import { submitLogin } from '@/mocks/login'
+import { useAuthStore } from '@/stores/auth'
+import { isTenantId } from '@/types/login'
 import type { LoginCredentials, LoginField } from '@/types/login'
 
+const emit = defineEmits<{ authenticated: [] }>()
+const auth = useAuthStore()
 const form = ref<FormInst>()
 const fields = ['tenant', 'username', 'password'] as const
 const labels: Record<LoginField, string> = { tenant: '租户', username: '用户名', password: '密码' }
 const icons: Record<LoginField, string> = { tenant: 'tenant', username: 'user', password: 'lock' }
 const placeholders: Record<LoginField, string> = {
-  tenant: '请输入租户标识',
+  tenant: '可选，请输入数字租户 ID',
   username: '请输入用户名',
   password: '请输入密码',
 }
@@ -28,8 +31,15 @@ let disposed = false
 let controller: AbortController | undefined
 
 const validateField = (field: LoginField, value: unknown) => {
-  const valid = typeof value === 'string' && (field === 'password' ? value : value.trim()) !== ''
-  const message = valid ? '' : `请输入${labels[field]}。`
+  const text = typeof value === 'string' ? value : ''
+  const message =
+    field === 'tenant'
+      ? !text.trim() || isTenantId(text.trim())
+        ? ''
+        : '请输入有效的数字租户 ID。'
+      : (field === 'password' ? text : text.trim())
+        ? ''
+        : `请输入${labels[field]}。`
   errors[field] = message
   if (!busy.value) blurAnnouncement.value = message ? `${labels[field]}：${message}` : ''
   return message ? new Error(message) : true
@@ -38,7 +48,7 @@ const rules: FormRules = Object.fromEntries(
   fields.map((field) => [
     field,
     {
-      required: true,
+      required: field !== 'tenant',
       trigger: 'blur',
       validator: (_rule: unknown, value: unknown) => validateField(field, value),
     },
@@ -66,15 +76,20 @@ const handleSubmit = async () => {
       return
     }
     if (disposed || current.signal.aborted) return
-    await submitLogin(
+    const authenticated = await auth.login(
       { tenant: model.tenant.trim(), username: model.username.trim(), password: model.password },
       current.signal,
     )
-    if (!disposed && !current.signal.aborted) result.value = '登录交互已完成，待接入认证服务。'
-  } catch {
+    if (authenticated && !disposed && !current.signal.aborted) {
+      result.value = '登录成功，正在进入工作台。'
+      model.password = ''
+      showPassword.value = false
+      emit('authenticated')
+    }
+  } catch (error) {
     if (!disposed && !current.signal.aborted) {
       failed.value = true
-      result.value = '登录处理未完成，请重试。'
+      result.value = error instanceof Error ? error.message : '登录处理未完成，请重试。'
     }
   } finally {
     if (!disposed && controller === current) {
@@ -97,7 +112,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="login-form-container">
-    <p class="required-note">所有字段均为必填</p>
+    <p class="required-note">用户名和密码为必填，租户可留空。</p>
     <NForm
       ref="form"
       :model="model"
@@ -128,7 +143,7 @@ onBeforeUnmount(() => {
             size="large"
             :input-props="{
               id: `login-${field}`,
-              required: true,
+              required: field !== 'tenant',
               autocomplete:
                 field === 'password'
                   ? 'current-password'
@@ -180,7 +195,7 @@ onBeforeUnmount(() => {
       {{ statusMessage }}
     </p>
     <p class="sr-only" aria-live="polite">{{ blurAnnouncement }}</p>
-    <p class="demo-note">当前为界面演示，尚未接入认证服务。</p>
+    <p class="session-note">留空租户可使用平台账号登录；访问租户工作空间时请填写租户 ID。</p>
   </div>
 </template>
 
@@ -235,7 +250,7 @@ onBeforeUnmount(() => {
 .login-status.is-error {
   color: var(--color-danger);
 }
-.demo-note {
+.session-note {
   font-size: 14px;
   color: var(--color-text-muted);
   padding-top: 20px;

@@ -684,7 +684,7 @@ const setAnimationOpen = (value: boolean) => {
   padding: 18px;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-card, 8px);
-  background: color-mix(in srgb, var(--color-background) 58%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 3%, var(--color-surface));
 }
 .section-heading {
   display: flex;

@@ -1,0 +1,170 @@
+## MODIFIED Requirements
+
+### Requirement: Minimal tenant account form
+
+表单 SHALL 只提供租户、用户名、密码三个输入字段与一个登录按钮，均有可见中文标签和必填／可选提示。用户名去除首尾空白后 MUST 非空；密码 MUST 非空并按输入原样保留。租户 SHALL 可留空，填写时 MUST 是正 i64 范围内的十进制字符串 ID。应用 MUST 默认遮挡密码，支持粘贴与密码管理器，不能因前端展示而写入持久化存储或日志。密码输入框右侧 MUST 提供显隐切换按钮，支持指针与键盘操作并随当前状态提供中文可访问名称；切换 MUST 保留已输入值且不得触发表单提交，登录处理中 MUST 与输入框同步禁用。校验信息 MUST 仅显示在对应输入框下方，不得在表单顶部或结果区重复显示。输入框 MUST 保持 48px 高度与 16px 字号，输入文字、占位提示与左侧图标 MUST 垂直居中对齐于同一中线。
+
+#### Scenario: Required fields are missing
+
+- **WHEN** 用户提交空表单或仅含空白的用户名
+- **THEN** 不发送登录请求，各字段的中文错误仅显示在对应输入框下方，不渲染表单顶部摘要；解除禁用后聚焦首个无效字段，单错聚焦对应字段，已填输入保留
+
+#### Scenario: Field loses focus with an error
+
+- **WHEN** 用户使必填字段失焦且校验未通过
+- **THEN** 错误文案只显示在该输入框下方，不重复出现在结果区；辅助技术可通过隐藏播报获知错误
+
+#### Scenario: Input content aligns with prefix icon
+
+- **WHEN** 用户查看占位提示或在登录输入框中输入内容
+- **THEN** 输入文字、占位提示与左侧图标保持同一垂直中线，控件高度为 48px、文字字号为 16px，不出现偏上或偏下
+
+#### Scenario: Password remains unchanged
+
+- **GIVEN** 用户输入非空密码且包含首尾空格
+- **WHEN** 用户提交合法表单
+- **THEN** 租户与用户名按去除首尾空白后的值处理，密码按原始内容处理，不自动去除空格
+
+#### Scenario: Toggle password visibility
+
+- **GIVEN** 密码输入框已有输入
+- **WHEN** 用户点击或使用键盘激活密码输入框右侧的显隐切换按钮
+- **THEN** 密码在遮挡与明文之间切换，输入值保持不变，按钮图标与中文可访问名称同步更新，再次切换恢复遮挡
+
+#### Scenario: Toggle keeps input and does not submit
+
+- **GIVEN** 用户仅操作密码显隐切换按钮
+- **WHEN** 用户在显示与隐藏状态之间切换
+- **THEN** 不触发表单校验、提交或结果播报，不改变密码原值及其当前密码自动填充语义
+
+#### Scenario: Toggle disables during busy state
+
+- **GIVEN** 登录校验或登录请求正在进行
+- **WHEN** 用户尝试操作密码显隐切换按钮
+- **THEN** 切换按钮与密码输入框同步禁用，处理完成或失败后恢复可用
+
+#### Scenario: Unscoped login
+
+- **WHEN** 用户填写用户名和密码并留空租户
+- **THEN** 登录请求只含 username 和密码，不包含 tenant_id，不自动选择租户
+
+#### Scenario: Scoped login
+
+- **WHEN** 用户填写合法租户 ID 后提交
+- **THEN** 请求以字符串 tenant_id 提交租户 ID，不丢失精度；密码不去除首尾空白
+
+#### Scenario: Invalid tenant ID
+
+- **WHEN** 用户输入租户名称、零、负数、前导零或超出 i64 范围的 ID
+- **THEN** 不发送请求，在租户字段下显示中文错误并聚焦该字段
+
+### Requirement: Atomic busy state and duplicate submission prevention
+
+用户点击登录或按 Enter 提交时，表单 MUST 立即显示按钮 loading 和“登录中”反馈，同时禁用租户、用户名、密码和登录按钮。校验等待与异步处理期间的所有重复提交 MUST 被忽略；仅在本次处理结束后恢复操作，不能出现可再次提交但前次处理尚未结束的状态。
+
+#### Scenario: Submit valid credentials
+
+- **GIVEN** 用户名和密码已填写，租户为空或合法数字 ID
+- **WHEN** 用户点击登录
+- **THEN** 按钮显示 loading，三个字段和按钮同时禁用，页面可感知地播报登录中状态，处理完成后统一恢复
+
+#### Scenario: Repeated click and Enter
+
+- **GIVEN** 一次提交正在校验或处理
+- **WHEN** 用户重复点击登录、按 Enter 或再次触发表单提交
+- **THEN** 不启动第二次校验或登录请求，已有 loading 与禁用状态保持一致
+
+#### Scenario: Validation fails
+
+- **WHEN** 本次提交未通过必填校验
+- **THEN** loading 结束、所有字段及按钮恢复可用，焦点移至首个无效字段，所有错误只在对应输入框下方显示，用户可以修正并重新提交
+
+### Requirement: Accessible login feedback
+
+登录页 MUST 提供语义化主内容、跳转链接、可见焦点及关联字段的错误描述。正文对比度 MUST 至少 4.5:1，有意义的控件边界及焦点至少 3:1，主要操作至少 44×44 CSS px。忙碌与完成结果 MUST 有可感知的文字反馈，播报不得被忙碌容器延迟隐藏或抢夺焦点。
+
+#### Scenario: Keyboard submission and result
+
+- **WHEN** 用户仅通过键盘填写字段并按 Enter 提交
+- **THEN** 字段顺序与视觉顺序一致，加载和最终结果可被辅助技术感知，失败反馈不抢夺焦点；成功进入工作台后聚焦主内容
+
+## REMOVED Requirements
+
+### Requirement: Honest completion and recoverable failure
+
+**Reason**: 登录不再是本地演示，成功结果改为真实会话和路由跳转。
+**Migration**: 使用新增的 IAM login completion and recoverable failure 要求定义真实接口结果；原有失败恢复和离开取消行为继续保留。
+
+## ADDED Requirements
+
+### Requirement: IAM login completion and recoverable failure
+
+登录 SHALL 调用 IAM 登录 API。仅在成功信封与令牌响应有效时 MUST 创建会话、清除密码并进入工作台。凭据错误、限流、服务故障、网络故障、超时或异常响应 MUST 提供中文重试指引并恢复表单、保留输入。离开登录页 MUST 取消未完成请求，迟到结果 MUST NOT 创建会话或触发跳转。
+
+#### Scenario: Login succeeds
+
+- **WHEN** IAM 返回有效登录成功响应
+- **THEN** 密码清除，令牌及过期时间保存为标签页会话，用户返回安全的原页面，目标缺失或无效时进入首页
+
+#### Scenario: Login fails
+
+- **WHEN** IAM 返回 401、429、服务故障，或请求网络故障、超过 15 秒或响应不符合契约
+- **THEN** 页面显示对应中文指引，不创建会话，恢复操作并保留输入供重试
+
+#### Scenario: Leave while pending
+
+- **WHEN** 用户在请求结束前离开登录页
+- **THEN** 请求被取消，迟到成功不写入会话，重新进入时不保留密码
+
+### Requirement: Tab session lifecycle
+
+登录会话 SHALL 仅保留在当前标签页，刷新页面可恢复。密码 MUST NOT 写入会话或日志。用户 SHALL 能通过工作台账户菜单使用鼠标或键盘退出，清除本地会话并回到登录页。损坏存储 MUST 回退为未登录，存储受限 MUST 不阻止当前内存会话使用。
+
+#### Scenario: Reload and local logout
+
+- **GIVEN** 用户已登录
+- **WHEN** 用户刷新页面后通过账户菜单退出
+- **THEN** 刷新时会话仍可用，退出后会话被清除并进入无密码的登录页
+
+### Requirement: On demand access token refresh
+
+访问令牌获取能力 SHALL 在距到期不足 30 秒时按需刷新，并合并并发刷新。刷新 MUST 仅提交 refresh_token，保持原 Refresh Token 与过期时间；任何刷新失败或 Refresh Token 到期 MUST 清除会话；发生于业务请求恢复流程时 MUST 跳转登录页。退出或新登录后的旧刷新 MUST NOT 覆盖当前状态。
+
+#### Scenario: Concurrent refresh
+
+- **WHEN** 多个调用同时请求即将到期的 Access Token
+- **THEN** 仅发送一次刷新请求，调用获得同一新 Access Token，Refresh Token 不轮换
+
+#### Scenario: Logout during refresh
+
+- **WHEN** 刷新尚未完成时用户退出
+- **THEN** 晚返回的刷新结果不恢复会话
+
+### Requirement: Automatic authenticated HTTP recovery
+
+HTTP 请求 SHALL 自动携带当前 Access Token。业务 401 MUST 刷新令牌并以新令牌重试原请求，最多一次；并发刷新 MUST 合并，登录和刷新接口 MUST 排除自动鉴权及重试。刷新失败或重试后仍 401 MUST 清除当前会话并跳转登录页。第三方 origin MUST NOT 自动接收本应用令牌。取消、退出或切换账号后的旧请求 MUST NOT 重放或破坏新会话。
+
+#### Scenario: Recover a business request
+
+- **WHEN** 业务请求携带的 Access Token 被服务端以 401 拒绝
+- **THEN** 发送一次刷新请求并用新 Access Token 重试原方法、URL、参数、请求体与业务 Header，成功后向调用方返回业务结果
+
+#### Scenario: Concurrent and delayed unauthorized responses
+
+- **WHEN** 同一会话多个请求返回 401，其中旧令牌的部分响应迟于刷新完成
+- **THEN** 并发请求共用一次刷新，迟到响应复用新令牌，每个业务请求最多重试一次
+
+#### Scenario: Refresh or retry fails
+
+- **WHEN** 刷新返回错误或异常响应、网络故障、超时，或业务重试仍返回 401
+- **THEN** 清除当前会话、终止恢复并跳转登录页，并发失败不重复清理或跳转
+
+#### Scenario: Excluded authentication endpoints
+
+- **WHEN** 登录或刷新接口返回 401
+- **THEN** 接口自身不触发再次刷新或自动重试，避免递归；登录错误仍显示在登录页供修正
+
+#### Scenario: Session changes or request is canceled
+
+- **WHEN** 恢复期间请求被取消，或用户退出／切换账号
+- **THEN** 旧请求不再重试，旧结果不恢复已退出会话或清除新会话

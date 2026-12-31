@@ -8,42 +8,45 @@
 
 ### Requirement: Addressable application pages
 
-应用 SHALL 提供 `/` 首页、`/examples` 组件示例、`/settings` 偏好设置和 `/login` 登录页面。每个页面 MUST 可通过导航及直接地址访问，文档标题包含当前页名称与应用标题；工作台导航 MUST 提供登录入口。
+应用 SHALL 仅提供 `/tenants` 租户管理业务页面及 `/login` 登录页面，根地址 `/` MUST 重定向至租户管理。主导航 MUST 仅包含租户管理，不再包含开发起点、组件示例、偏好设置或登录入口；文档标题包含当前页面与应用标题。
 
 #### Scenario: Direct visit to a known page
 
-- **GIVEN** 静态服务已按部署文档启用 SPA 回退
-- **WHEN** 用户直接访问或刷新 `/examples` 或 `/settings`
-- **THEN** 显示对应页面及文档标题，导航高亮与当前位置一致
+- **WHEN** 已登录用户访问 `/` 或刷新租户管理
+- **THEN** 显示 `/tenants` 租户管理与对应标题
+
+#### Scenario: Guest access
+
+- **WHEN** 未登录用户访问租户管理
+- **THEN** 跳转登录，成功后返回原租户地址并保留查询与锚点
 
 #### Scenario: Direct visit to login
 
-- **GIVEN** 静态服务已按部署文档启用 SPA 回退
-- **WHEN** 用户直接访问或刷新 `/login`
-- **THEN** 显示登录页面，文档标题包含“登录”与应用标题
+- **WHEN** 未登录用户直接访问 `/login`
+- **THEN** 显示独立登录页与登录标题；已有会话访问该地址时进入租户管理
 
 #### Scenario: Navigate to login from workspace
 
-- **WHEN** 用户从工作台导航选择登录入口
-- **THEN** 到达 `/login`，显示独立登录卡片，浏览器后退可返回之前的工作台页面
+- **WHEN** 用户在工作台通过账户菜单退出登录
+- **THEN** 清除本地会话并进入 `/login`；主导航不再提供独立登录入口
 
 ### Requirement: Shared navigation shell
 
-首页、组件示例、偏好设置及 404 页面 SHALL 使用一致的品牌区、导航和主内容区；当前页导航 MUST 同时具有可见选中状态与可识别的当前页面语义。登录页 SHALL 使用独立的品牌及主内容区，不显示工作台侧栏、顶部栏或移动导航抽屉。
+租户管理及 404 SHALL 使用一致的品牌区、唯一租户导航和主内容区，支持桌面侧栏及移动抽屉。登录页 MUST 使用独立布局。全局设置抽屉 SHALL 继续供租户页配置主题及框架外观。
 
 #### Scenario: Switch destination
 
-- **WHEN** 用户从首页导航至组件示例
-- **THEN** 主内容切换至组件示例，公共导航仍可访问，当前页状态随之更新
+- **WHEN** 用户打开桌面侧栏或移动导航
+- **THEN** 仅显示租户管理业务入口，键盘和折叠状态下仍可识别其名称
 
 #### Scenario: Standalone login layout
 
-- **WHEN** 用户打开登录页
-- **THEN** 页面只保留登录场景所需的品牌、简介和表单，不为工作台导航预留侧栏空间，并保留可聚焦的主内容与跳转链接
+- **WHEN** 用户访问登录页面
+- **THEN** 显示独立登录卡片而不显示工作台侧栏或导航
 
 ### Requirement: Collapsible workspace sidebar
 
-工作台在 `≥768px` 视口 SHALL 在侧栏底部提供贯穿整个侧栏宽度的收起与展开控制；侧栏内容 MUST 使用 Naive UI `NScrollbar` 滚动，并使用当前主题主色系滑块，内容溢出时底部控制 MUST 保持可见。默认展开宽度为 232px、收起宽度为 72px，并 SHALL 允许在设置抽屉中调整与开启“折叠后显示菜单名”。收起后 MUST 显示导航与切换图标，主内容区同步扩展且不遮挡内容；关闭菜单名时图标链接 MUST 保留可访问名称并在悬停时显示页面名称 tooltip，开启菜单名时 MUST 同时展示可见名称且不得依赖 tooltip。收起状态 SHALL 保存在本机，存储不可用时 MUST 不阻止切换并在当前会话生效。`<768px` 继续使用可关闭的移动导航抽屉。
+工作台在 `≥768px` 视口 SHALL 在侧栏底部提供贯穿整个侧栏宽度的收起与展开控制；侧栏内容 MUST 使用 Naive UI `NScrollbar` 滚动，并使用当前主题主色系滑块，内容溢出时底部控制 MUST 保持可见。默认展开宽度为 200px、收起宽度为 56px，设置抽屉 SHALL 提供展开宽度 180–280px、折叠宽度 56–96px 的调整及“折叠后显示菜单名”。收起后 MUST 显示导航与切换图标，主内容区同步扩展且不遮挡内容；关闭菜单名时图标链接 MUST 保留可访问名称并在悬停时显示页面名称 tooltip，开启菜单名时 MUST 同时展示可见名称且不得依赖 tooltip。收起状态 SHALL 保存在本机，存储不可用时 MUST 不阻止切换并在当前会话生效。`<768px` 继续使用可关闭的移动导航抽屉。
 
 #### Scenario: Collapse and restore desktop sidebar
 
@@ -61,29 +64,29 @@
 
 #### Scenario: Scroll long workspace content
 
-- **WHEN** 用户在组件示例页纵向滚动正文
+- **WHEN** 用户在租户管理页纵向滚动正文
 - **THEN** 顶部栏和侧栏保持原位，正文区显示主题统一的 Naive UI 滚动条
 
 #### Scenario: Navigate and return with content scroll
 
-- **GIVEN** 用户在偏好设置页将正文滚动到非顶部位置
-- **WHEN** 用户导航到组件示例页再使用浏览器后退返回
-- **THEN** 组件示例页正文从顶部开始，返回偏好设置页后恢复此前正文滚动位置
+- **GIVEN** 用户在租户管理页将正文滚动到非顶部位置
+- **WHEN** 用户导航到另一工作台页面再使用浏览器后退返回
+- **THEN** 新页面正文从顶部开始，返回租户管理页后恢复此前正文滚动位置
 
 ### Requirement: Workspace header structure
 
-工作台 Header SHALL 自左向右展示当前位置面包屑、预留搜索输入框、设置、语言切换与头像入口。面包屑 MUST 标明“工作空间”与当前页面，并 SHALL 支持在设置抽屉中隐藏或显示图标；搜索框 MUST 提供可访问名称与占位提示；右侧入口 MUST 按设置、语言切换、头像顺序排列，并具有可识别名称。设置入口 MUST 打开设置抽屉；搜索、语言切换与头像入口当前 SHALL 只呈现页面效果，不触发搜索、导航、菜单或其他业务行为。
+工作台 Header SHALL 自左向右展示当前位置面包屑、预留搜索输入框、设置、语言切换与头像入口。面包屑 MUST 标明“工作空间”与当前页面，并 SHALL 支持在设置抽屉中隐藏或显示图标；搜索框 MUST 提供可访问名称与占位提示；右侧入口 MUST 按设置、语言切换、头像顺序排列，并具有可识别名称。设置入口 MUST 打开设置抽屉；头像入口 SHALL 打开账户菜单并可通过“退出登录”清除会话；搜索与语言切换当前 SHALL 只呈现页面效果，不触发搜索或语言切换业务行为。
 
 #### Scenario: Desktop header arrangement
 
-- **GIVEN** 用户在桌面视口打开组件示例页
-- **THEN** Header 左侧显示“工作空间 / 组件示例”面包屑，中间显示预留搜索输入框，右侧按设置、语言切换、头像顺序排列
+- **GIVEN** 用户在桌面视口打开租户管理页
+- **THEN** Header 左侧显示“工作空间 / 租户管理”面包屑，中间显示预留搜索输入框，右侧按设置、语言切换、头像顺序排列
 
-#### Scenario: Header controls keep placeholders except settings
+#### Scenario: Header placeholders keep page state
 
-- **GIVEN** 用户位于组件示例页
-- **WHEN** 用户聚焦或输入预留搜索框，或点击语言切换、头像入口
-- **THEN** 页面地址、当前页面内容与导航状态保持不变，搜索与其他占位入口不触发业务功能
+- **GIVEN** 用户位于租户管理页
+- **WHEN** 用户聚焦或输入预留搜索框，或点击语言切换
+- **THEN** 页面地址、当前页面内容与导航状态保持不变，占位入口不触发业务功能
 
 #### Scenario: Settings opens the settings drawer
 
@@ -118,12 +121,12 @@
 
 ### Requirement: Recoverable unknown route
 
-应用 MUST 对未知路径显示 404 页面，提供可操作的返回首页入口，并保留公共导航。
+应用 MUST 对未知路径及已移除的 `/examples`、`/settings` 显示 404，保留登录保护和公共外壳，提供“返回租户管理”入口。
 
 #### Scenario: Unknown URL
 
-- **WHEN** 用户访问 `/unknown-page`
-- **THEN** 显示说明页面不存在的内容，用户可通过“返回首页”到达 `/`
+- **WHEN** 已登录用户访问旧页面或未知路径
+- **THEN** 显示页面不存在说明，并可返回 `/tenants`
 
 ### Requirement: Responsive layout
 
@@ -156,6 +159,44 @@
 
 #### Scenario: Return to previous position
 
-- **GIVEN** 用户在示例页滚动后切换至偏好设置
+- **GIVEN** 用户在租户管理页滚动后切换至另一工作台页面
 - **WHEN** 用户使用浏览器后退
-- **THEN** 返回示例页并恢复此前保存的滚动位置
+- **THEN** 返回租户管理页并恢复此前保存的滚动位置
+
+### Requirement: Authentication guard and return destination
+
+路由守卫 MUST 在首次页面挂载前生效，未登录用户 MUST NOT 看到工作台外壳。返回目标 MUST 保留路径、查询参数和锚点；登录成功 MUST 使用替换导航恢复该目标，缺失、不合法、指向外站或登录页自身的目标 MUST 回退到 `/tenants`。已有会话需要刷新时 SHALL 在导航前尝试刷新，失败 MUST 清除会话并进入保留目标的登录页。HTTP 认证失效跳转 SHALL 使用相同的返回参数规则。
+
+#### Scenario: Preserve complete destination
+
+- **WHEN** 未登录用户访问 `/tenants?status=active&page=2#tenant-list`，并在被引导的登录页成功登录
+- **THEN** 登录页和刷新保留返回目标，成功后页面地址为 `/tenants?status=active&page=2#tenant-list`
+
+#### Scenario: Avoid unsafe or cyclic redirection
+
+- **WHEN** 登录返回参数是外部 URL、协议相对地址、反斜杠路径、规范化后外跳路径、非法编码、重复数组或登录页自身
+- **THEN** 成功登录后回到 `/tenants`，不发生外部跳转或登录循环
+
+#### Scenario: Resolve session before navigation
+
+- **WHEN** Access Token 过期但 Refresh Token 仍可用
+- **THEN** 守卫先刷新，成功后进入目标页；刷新失败时清除会话并进入保留目标的登录页
+
+#### Scenario: Back after logout
+
+- **WHEN** 用户退出后通过浏览器后退到之前的工作台地址
+- **THEN** 守卫再次跳转登录页，不恢复未登录工作台内容
+
+### Requirement: Compact information workspace
+
+工作台 Content SHALL 聚焦筛选和信息展示，不显示独立大标题、眉题或介绍区。筛选与列表 MUST 保持两个独立卡片并铺满可用宽度；创建和刷新置于列表工具栏，分页紧邻数据。框架 SHALL 使用紧凑默认尺寸，保留既有自定义设置和必要的页面位置语义。
+
+#### Scenario: Open tenant management
+
+- **WHEN** 用户进入租户管理
+- **THEN** 内容从行内筛选开始，下面显示列表和操作，无独立可见页头；页面名称仍可由面包屑和辅助技术识别
+
+#### Scenario: Dense result display
+
+- **WHEN** 用户查看少量或较多租户记录
+- **THEN** 分页紧跟表格，长表自然滚动，窄屏仅在具名表格区域内横向滚动

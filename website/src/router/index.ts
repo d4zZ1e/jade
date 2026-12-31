@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { nextTick } from 'vue'
+import { DEFAULT_WORKSPACE_PATH } from '@/router/navigation'
 import { appTitle } from '@/config/env'
 import { prepareWorkspaceScroll } from '@/router/scroll-state'
 
@@ -8,21 +9,17 @@ const WORKSPACE_SCROLL_SELECTOR = '.workspace-scroll .n-scrollbar-container'
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', component: () => import('@/views/HomeView.vue'), meta: { title: '开发起点' } },
+    { path: '/', redirect: DEFAULT_WORKSPACE_PATH },
     {
       path: '/login',
+      name: 'login',
       component: () => import('@/views/LoginView.vue'),
       meta: { title: '登录', layout: 'auth' },
     },
     {
-      path: '/examples',
-      component: () => import('@/views/ExamplesView.vue'),
-      meta: { title: '组件示例' },
-    },
-    {
-      path: '/settings',
-      component: () => import('@/views/SettingsView.vue'),
-      meta: { title: '偏好设置' },
+      path: '/tenants',
+      component: () => import('@/views/TenantsView.vue'),
+      meta: { title: '租户管理', fullWidth: true },
     },
     {
       path: '/:pathMatch(.*)*',
