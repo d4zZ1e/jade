@@ -11,15 +11,27 @@ import {
 } from 'naive-ui'
 import { LazyMotion, MotionConfig, domAnimation } from 'motion-v'
 import { applyDocumentTheme, getThemeOverrides } from '@/theme/tokens'
-import type { ThemeVariant } from '@/theme/tokens'
+import type { ThemePalette, ThemeVariant } from '@/theme/tokens'
 
-const props = withDefaults(defineProps<{ dark?: boolean; variant?: ThemeVariant }>(), {
-  variant: 'workspace',
-})
+const props = withDefaults(
+  defineProps<{
+    dark?: boolean
+    variant?: ThemeVariant
+    palette?: ThemePalette
+    radius?: number
+  }>(),
+  {
+    variant: 'workspace',
+    palette: 'jade',
+    radius: 8,
+  },
+)
 const theme = computed(() => (props.dark && props.variant !== 'login' ? 'dark' : 'light'))
-const overrides = computed(() => getThemeOverrides(theme.value, props.variant))
+const overrides = computed(() =>
+  getThemeOverrides(theme.value, props.variant, props.palette, props.radius),
+)
 
-watchEffect(() => applyDocumentTheme(theme.value, props.variant))
+watchEffect(() => applyDocumentTheme(theme.value, props.variant, props.palette, props.radius))
 </script>
 
 <template>

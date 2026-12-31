@@ -142,7 +142,7 @@ const commands = [
   text-decoration: none;
   background: var(--color-primary);
   color: var(--color-on-primary);
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   transition: background-color 150ms;
 }
 .welcome-button:hover {
@@ -156,7 +156,7 @@ const commands = [
   width: 160px;
   height: 160px;
   border: 1px solid var(--color-divider);
-  border-radius: 8px;
+  border-radius: var(--radius-card, 8px);
   color: var(--color-primary);
   background: var(--color-surface);
 }
@@ -187,7 +187,7 @@ const commands = [
   padding: 20px;
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
-  border-radius: 8px;
+  border-radius: var(--radius-card, 8px);
 }
 .technology-top {
   display: flex;

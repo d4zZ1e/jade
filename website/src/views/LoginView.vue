@@ -314,7 +314,7 @@ import { appTitle } from '@/config/env'
   z-index: 100;
   transform: translateY(-180%);
   padding: 12px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }

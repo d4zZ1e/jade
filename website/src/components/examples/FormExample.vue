@@ -187,7 +187,7 @@ const resetForm = () => {
   padding: 16px;
   margin-bottom: 24px;
   border: 1px solid var(--color-danger);
-  border-radius: 8px;
+  border-radius: var(--radius-card, 8px);
   color: var(--color-danger);
 }
 .error-summary ul {

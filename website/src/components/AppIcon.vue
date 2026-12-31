@@ -1,21 +1,31 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import {
+  ArrowsHorizontal,
   ArrowRight,
+  BorderRadius,
   Building,
   Check,
   Code,
   Components,
+  DeviceDesktop,
   Diamond,
   Home,
   Language,
+  LayoutBottombar,
+  LayoutList,
+  LayoutNavbar,
+  LayoutSidebar,
   LayoutSidebarLeftCollapse,
   LayoutSidebarLeftExpand,
   Lock,
   Login,
   Menu2,
+  Moon,
+  Palette,
   Search,
   Settings,
+  Sun,
   User,
   X,
 } from '@vicons/tabler'
@@ -40,6 +50,16 @@ const icons: Record<string, Component> = {
   tenant: Building,
   user: User,
   lock: Lock,
+  sun: Sun,
+  moon: Moon,
+  system: DeviceDesktop,
+  palette: Palette,
+  radius: BorderRadius,
+  topbar: LayoutNavbar,
+  breadcrumb: LayoutList,
+  sidebar: LayoutSidebar,
+  footer: LayoutBottombar,
+  animation: ArrowsHorizontal,
 }
 </script>
 

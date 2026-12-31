@@ -82,7 +82,7 @@ const setTheme = (value: string | number) => {
   margin: 0;
   padding: 20px 16px;
   border: 1px solid var(--color-control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   align-items: flex-start;
   transition:
     background-color 150ms,

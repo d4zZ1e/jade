@@ -4,29 +4,38 @@ import { NTooltip } from 'naive-ui'
 import { navigation } from '@/router/navigation'
 import AppIcon from '@/components/AppIcon.vue'
 
-withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: false })
+withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel?: boolean }>(), {
+  collapsed: false,
+  showCollapsedLabel: false,
+})
 const emit = defineEmits<{ navigate: [] }>()
 </script>
 
 <template>
-  <nav aria-label="主导航" class="app-navigation" :class="{ 'is-collapsed': collapsed }">
+  <nav
+    aria-label="主导航"
+    class="app-navigation"
+    :class="{ 'is-collapsed': collapsed, 'show-labels': collapsed && showCollapsedLabel }"
+  >
     <NTooltip
       v-for="item in navigation"
       :key="item.path"
       placement="right"
       trigger="hover"
-      :disabled="!collapsed"
+      :disabled="!collapsed || showCollapsedLabel"
       :delay="100"
     >
       <template #trigger>
         <RouterLink
           :to="item.path"
           class="nav-link"
-          :aria-label="collapsed ? item.title : undefined"
+          :aria-label="collapsed && !showCollapsedLabel ? item.title : undefined"
           @click="emit('navigate')"
         >
           <AppIcon :name="item.icon" :size="collapsed ? 22 : 20" />
-          <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
+          <span v-if="!collapsed || showCollapsedLabel" class="nav-label">
+            {{ item.title }}
+          </span>
         </RouterLink>
       </template>
       {{ item.title }}
@@ -47,7 +56,7 @@ const emit = defineEmits<{ navigate: [] }>()
   padding: 12px 16px;
   color: var(--color-text-muted);
   text-decoration: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   border: 1px solid transparent;
   transition:
     background-color 150ms,
@@ -71,6 +80,25 @@ const emit = defineEmits<{ navigate: [] }>()
   height: 48px;
   padding: 0;
   justify-content: center;
+}
+.app-navigation.is-collapsed.show-labels {
+  gap: 6px;
+}
+.app-navigation.is-collapsed.show-labels .nav-link {
+  width: 100%;
+  height: auto;
+  min-height: 58px;
+  padding: 8px 2px;
+  flex-direction: column;
+  gap: 4px;
+}
+.app-navigation.is-collapsed.show-labels .nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
 }
 .nav-label {
   white-space: nowrap;

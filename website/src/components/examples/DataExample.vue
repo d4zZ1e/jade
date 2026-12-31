@@ -143,7 +143,7 @@ onMounted(() => {
 .table-region {
   overflow: auto;
   border: 1px solid var(--color-divider);
-  border-radius: 8px;
+  border-radius: var(--radius-card, 8px);
 }
 .empty-state {
   display: grid;

@@ -44,6 +44,17 @@ it('工作台与登录页使用同一套输入框边框与波纹覆盖', () => {
   })
 })
 
+it('工作台应用预设配色与圆角，登录页保持固定蓝白外观', () => {
+  const workspace = getThemeOverrides('light', 'workspace', 'emerald', 12)
+  expect(workspace.common?.primaryColor).toBe('#15803D')
+  expect(workspace.common?.borderRadius).toBe('12px')
+  expect(workspace.Input?.borderFocus).toBe('2px solid #15803D')
+
+  const login = getThemeOverrides('light', 'login', 'emerald', 12)
+  expect(login.common?.primaryColor).toBe(loginPalette.primary)
+  expect(login.common?.borderRadius).toBe('8px')
+})
+
 it('登录外观覆盖深色配置，返回时恢复原工作台主题', async () => {
   wrapper = mount(AppProviders, {
     props: { dark: true, variant: 'login' },

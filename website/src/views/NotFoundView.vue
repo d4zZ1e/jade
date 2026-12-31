@@ -23,7 +23,7 @@ import { RouterLink } from 'vue-router'
   align-items: center;
   min-height: 44px;
   padding: 8px 20px;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: var(--color-primary);
   color: var(--color-on-primary);
   text-decoration: none;

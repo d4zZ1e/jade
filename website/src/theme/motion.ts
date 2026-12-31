@@ -33,6 +33,11 @@ export const motionDistance = {
   lg: 16,
 } as const
 
+export const motionScale = {
+  zoom: 0.96,
+  exit: 0.985,
+} as const
+
 export const motionSpring = {
   stiffness: 260,
   damping: 30,

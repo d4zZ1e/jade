@@ -1,19 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { NAvatar, NDrawer, NDrawerContent, NInput, NScrollbar, NTooltip } from 'naive-ui'
 import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import SettingsDrawer from '@/components/SettingsDrawer.vue'
 import { rememberWorkspaceScroll } from '@/router/scroll-state'
+import { DEFAULT_WORKSPACE_SETTINGS, useWorkspaceSettingsStore } from '@/stores/settings'
 
 const route = useRoute()
+const settings = useWorkspaceSettingsStore()
 const menuOpen = ref(false)
 const menuTrigger = ref<HTMLButtonElement>()
+const settingsOpen = ref(false)
+const settingsTrigger = ref<HTMLButtonElement>()
+const settingsFallbackTrigger = ref<HTMLButtonElement>()
 const restoreTrigger = ref(true)
 const SIDEBAR_COLLAPSED_KEY = 'jade-scaffold:sidebar:v1'
 const headerSearchThemeOverrides = {
-  borderRadius: '14px',
+  borderRadius: 'calc(var(--radius-control, 8px) + 6px)',
   fontSizeMedium: '14px',
   color: 'color-mix(in srgb, var(--color-text-muted) 5%, var(--color-surface))',
   colorHover: 'color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface))',
@@ -44,6 +50,13 @@ const openMenu = () => {
   restoreTrigger.value = true
   menuOpen.value = true
 }
+const openSettings = () => {
+  settingsOpen.value = true
+}
+const afterSettingsLeave = () => {
+  const trigger = settingsTrigger.value ?? settingsFallbackTrigger.value
+  trigger?.focus()
+}
 const closeMenu = () => {
   menuOpen.value = false
 }
@@ -59,10 +72,28 @@ const handleWorkspaceScroll = (event: Event) => {
   const target = event.target
   if (target instanceof HTMLElement) rememberWorkspaceScroll(route.fullPath, target.scrollTop)
 }
+const shellStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {
+    '--topbar-height': `${settings.topbar.height}px`,
+    '--footer-height': `${settings.footer.height}px`,
+  }
+  if (settings.sidebar.width !== DEFAULT_WORKSPACE_SETTINGS.sidebar.width)
+    style['--sidebar-expanded-width'] = `${settings.sidebar.width}px`
+  if (settings.sidebar.collapsedWidth !== DEFAULT_WORKSPACE_SETTINGS.sidebar.collapsedWidth)
+    style['--sidebar-collapsed-width'] = `${settings.sidebar.collapsedWidth}px`
+  return style
+})
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
+  <div
+    class="app-shell"
+    :class="{
+      'sidebar-collapsed': sidebarCollapsed,
+      'has-fixed-footer': settings.footer.visible && settings.footer.fixed,
+    }"
+    :style="shellStyle"
+  >
     <a class="skip-link" href="#main-content">跳转到主内容</a>
     <aside class="sidebar" aria-label="工作空间侧栏">
       <NScrollbar
@@ -80,7 +111,11 @@ const handleWorkspaceScroll = (event: Event) => {
           </div>
         </div>
         <div class="navigation-heading">工作空间</div>
-        <AppNavigation id="sidebar-navigation" :collapsed="sidebarCollapsed" />
+        <AppNavigation
+          id="sidebar-navigation"
+          :collapsed="sidebarCollapsed"
+          :show-collapsed-label="settings.sidebar.showCollapsedLabel"
+        />
         <div class="sidebar-note">
           <span class="sidebar-note-line"></span>
           <p>
@@ -95,7 +130,12 @@ const handleWorkspaceScroll = (event: Event) => {
           <span>Jade · v0.1.0</span>
         </div>
       </NScrollbar>
-      <NTooltip placement="right" trigger="hover" :disabled="!sidebarCollapsed" :delay="100">
+      <NTooltip
+        placement="right"
+        trigger="hover"
+        :disabled="!sidebarCollapsed || settings.sidebar.showCollapsedLabel"
+        :delay="100"
+      >
         <template #trigger>
           <button
             class="sidebar-toggle control-ripple"
@@ -112,7 +152,7 @@ const handleWorkspaceScroll = (event: Event) => {
       </NTooltip>
     </aside>
     <div class="workspace">
-      <header class="topbar">
+      <header v-if="settings.topbar.visible" class="topbar">
         <div class="topbar-left">
           <button
             ref="menuTrigger"
@@ -123,7 +163,18 @@ const handleWorkspaceScroll = (event: Event) => {
           >
             <AppIcon name="menu" />
           </button>
-          <nav class="breadcrumb" aria-label="面包屑">
+          <nav
+            v-if="settings.breadcrumb.visible"
+            class="breadcrumb"
+            :class="{ 'has-icon': settings.breadcrumb.showIcon }"
+            aria-label="面包屑"
+          >
+            <AppIcon
+              v-if="settings.breadcrumb.showIcon"
+              class="breadcrumb-icon"
+              name="home"
+              :size="16"
+            />
             <span class="breadcrumb-root">工作空间</span>
             <span class="breadcrumb-divider" aria-hidden="true">/</span>
             <span class="breadcrumb-current" aria-current="page">{{ route.meta.title }}</span>
@@ -148,7 +199,15 @@ const handleWorkspaceScroll = (event: Event) => {
           </NInput>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="header-action control-ripple" aria-label="设置">
+          <button
+            ref="settingsTrigger"
+            type="button"
+            class="header-action control-ripple"
+            aria-label="设置"
+            aria-haspopup="dialog"
+            :aria-expanded="settingsOpen"
+            @click="openSettings"
+          >
             <AppIcon name="settings" />
           </button>
           <button
@@ -171,12 +230,30 @@ const handleWorkspaceScroll = (event: Event) => {
         @scroll="handleWorkspaceScroll"
       >
         <main id="main-content" tabindex="-1" class="main-content"><slot /></main>
-        <footer class="workspace-footer">
-          <span>{{ appTitle }}</span>
-          <span>为构建留出更多空间。</span>
+        <footer v-if="settings.footer.visible && !settings.footer.fixed" class="workspace-footer">
+          <span class="footer-copyright">{{ settings.footer.copyright }}</span>
+          <span class="footer-signature">{{ appTitle }}</span>
         </footer>
       </NScrollbar>
+      <footer
+        v-if="settings.footer.visible && settings.footer.fixed"
+        class="workspace-footer workspace-footer--fixed"
+      >
+        <span class="footer-copyright">{{ settings.footer.copyright }}</span>
+        <span class="footer-signature">{{ appTitle }}</span>
+      </footer>
     </div>
+    <button
+      v-if="!settings.topbar.visible"
+      ref="settingsFallbackTrigger"
+      type="button"
+      class="settings-fab control-ripple"
+      aria-label="打开设置"
+      aria-haspopup="dialog"
+      @click="openSettings"
+    >
+      <AppIcon name="settings" />
+    </button>
     <NDrawer
       v-model:show="menuOpen"
       :width="280"
@@ -197,12 +274,13 @@ const handleWorkspaceScroll = (event: Event) => {
         <AppNavigation @navigate="closeForNavigation" />
       </NDrawerContent>
     </NDrawer>
+    <SettingsDrawer v-model:show="settingsOpen" @after-leave="afterSettingsLeave" />
   </div>
 </template>
 
 <style scoped>
 .app-shell {
-  --sidebar-width: 232px;
+  --sidebar-width: var(--sidebar-expanded-width, 232px);
   height: 100dvh;
   overflow: hidden;
   background:
@@ -219,7 +297,7 @@ const handleWorkspaceScroll = (event: Event) => {
     var(--color-background);
 }
 .app-shell.sidebar-collapsed {
-  --sidebar-width: 72px;
+  --sidebar-width: var(--sidebar-collapsed-width, 72px);
 }
 .sidebar {
   --sidebar-inline-padding: 16px;
@@ -264,7 +342,7 @@ const handleWorkspaceScroll = (event: Event) => {
   width: 40px;
   height: 40px;
   flex: 0 0 auto;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-control, 8px) + 2px);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
@@ -352,13 +430,13 @@ const handleWorkspaceScroll = (event: Event) => {
   min-height: 100%;
 }
 .topbar {
-  min-height: 72px;
+  height: var(--topbar-height, 72px);
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 14px 24px;
+  padding: 0 24px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
 }
@@ -367,6 +445,10 @@ const handleWorkspaceScroll = (event: Event) => {
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+.breadcrumb-icon {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
 }
 .breadcrumb {
   display: flex;
@@ -390,7 +472,7 @@ const handleWorkspaceScroll = (event: Event) => {
 .topbar-search {
   width: clamp(220px, 24vw, 280px);
   max-width: 100%;
-  border-radius: 14px;
+  border-radius: calc(var(--radius-control, 8px) + 6px);
 }
 .header-search-input {
   width: 100%;
@@ -415,7 +497,7 @@ const handleWorkspaceScroll = (event: Event) => {
   height: 26px;
   padding: 0 7px;
   border: 1px solid color-mix(in srgb, var(--color-text-muted) 14%, var(--color-surface));
-  border-radius: 7px;
+  border-radius: calc(var(--radius-control, 8px) - 1px);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-family: inherit;
@@ -439,7 +521,7 @@ const handleWorkspaceScroll = (event: Event) => {
   height: 44px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 13px;
@@ -488,13 +570,39 @@ const handleWorkspaceScroll = (event: Event) => {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   max-width: 1200px;
   margin: 0;
-  padding: 20px 24px 24px;
+  height: var(--footer-height, 64px);
+  padding: 0 24px;
   font-size: 12px;
   color: var(--color-text-muted);
+}
+.workspace-footer::before {
+  content: '';
+  flex: 1 1 0;
+}
+.workspace-footer--fixed {
+  max-width: none;
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+.footer-copyright,
+.footer-signature {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.footer-copyright {
+  flex: 0 1 auto;
+  text-align: center;
+}
+.footer-signature {
+  flex: 1 1 0;
+  text-align: right;
 }
 .icon-button {
   display: inline-flex;
@@ -505,7 +613,7 @@ const handleWorkspaceScroll = (event: Event) => {
   padding: 0;
   flex: 0 0 auto;
   border: 1px solid var(--color-control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: var(--color-surface);
   color: var(--color-text);
   transition: background-color 150ms;
@@ -589,18 +697,41 @@ const handleWorkspaceScroll = (event: Event) => {
   padding: 12px 16px;
   background: var(--color-primary);
   color: var(--color-on-primary);
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   transform: translateY(-180%);
+}
+.settings-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+.settings-fab:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
+}
+.app-shell.has-fixed-footer .settings-fab {
+  bottom: calc(var(--footer-height, 64px) + 20px);
 }
 .skip-link:focus {
   transform: translateY(0);
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .app-shell {
-    --sidebar-width: 200px;
+    --sidebar-width: var(--sidebar-expanded-width, 200px);
   }
   .app-shell.sidebar-collapsed {
-    --sidebar-width: 72px;
+    --sidebar-width: var(--sidebar-collapsed-width, 72px);
   }
   .sidebar {
     --sidebar-inline-padding: 12px;
@@ -635,6 +766,9 @@ const handleWorkspaceScroll = (event: Event) => {
   .language-label {
     display: none;
   }
+  .breadcrumb.has-icon .breadcrumb-icon {
+    display: block;
+  }
   .language-switch {
     width: 44px;
     padding: 0;
@@ -656,6 +790,7 @@ const handleWorkspaceScroll = (event: Event) => {
       'left actions'
       'search search';
     gap: 12px 8px;
+    height: auto;
     min-height: 0;
     padding: 12px 16px;
   }
@@ -675,16 +810,28 @@ const handleWorkspaceScroll = (event: Event) => {
     padding: 24px 16px;
   }
   .workspace-footer {
-    padding: 24px 16px;
+    padding: 0 16px;
   }
   .breadcrumb-root,
   .breadcrumb-divider,
   .language-label {
     display: none;
   }
+  .breadcrumb.has-icon .breadcrumb-icon {
+    display: block;
+  }
   .language-switch {
     width: 44px;
     padding: 0;
+  }
+  .footer-signature {
+    display: none;
+  }
+  .workspace-footer::before {
+    display: none;
+  }
+  .footer-copyright {
+    flex: 1 1 auto;
   }
 }
 </style>

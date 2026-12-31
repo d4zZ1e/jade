@@ -104,6 +104,9 @@ test('工作台 Header 展示面包屑、预留搜索框与右侧入口', async 
 
   const currentUrl = page.url()
   await settings.click()
+  await expect(page.locator('.settings-drawer')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.settings-drawer')).toBeHidden()
   await language.click()
   await avatar.click()
   await expect(page).toHaveURL(currentUrl)

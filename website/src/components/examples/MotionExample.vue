@@ -100,7 +100,7 @@ const toggleDetails = () => {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--color-divider);
-  border-radius: 8px;
+  border-radius: var(--radius-card, 8px);
   background: var(--color-background);
 }
 .motion-preview-tag {
