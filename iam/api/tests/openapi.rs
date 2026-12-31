@@ -580,11 +580,13 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         object_keys(&login_response["properties"]),
         vec![
             "access_token",
-            "auth_context",
+            "defaultWorkspaceId",
             "expires_in",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
+            "user",
+            "workspaces",
         ]
     );
     assert_eq!(login_response["additionalProperties"], false);
@@ -601,44 +603,64 @@ fn openapi_authentication_contract_is_public_and_write_only() {
         serde_json::json!([1296000])
     );
     assert_eq!(
-        login_response["properties"]["auth_context"]["$ref"],
-        "#/components/schemas/AuthContext"
-    );
-
-    let auth_context = &schemas["AuthContext"];
-    assert_eq!(
-        object_keys(&auth_context["properties"]),
-        vec![
-            "current_tenant_id",
-            "display_name",
-            "is_platform_admin",
-            "tenants",
-            "user_id",
-            "username",
-        ]
-    );
-    assert_eq!(auth_context["additionalProperties"], false);
-    assert_eq!(
-        auth_context["required"],
+        login_response["required"],
         serde_json::json!([
-            "user_id",
-            "username",
-            "display_name",
-            "is_platform_admin",
-            "current_tenant_id",
-            "tenants"
+            "token_type",
+            "access_token",
+            "expires_in",
+            "refresh_token",
+            "refresh_expires_in",
+            "user",
+            "workspaces",
+            "defaultWorkspaceId"
         ])
     );
     assert_eq!(
-        auth_context["properties"]["tenants"]["items"]["$ref"],
-        "#/components/schemas/AuthTenant"
+        login_response["properties"]["user"]["$ref"],
+        "#/components/schemas/WorkspaceUser"
     );
-    let auth_tenant = &schemas["AuthTenant"];
     assert_eq!(
-        object_keys(&auth_tenant["properties"]),
-        vec!["code", "id", "name"]
+        login_response["properties"]["workspaces"]["items"]["$ref"],
+        "#/components/schemas/Workspace"
     );
-    assert_eq!(auth_tenant["additionalProperties"], false);
+    assert_eq!(
+        login_response["properties"]["defaultWorkspaceId"]["type"],
+        serde_json::json!(["string", "null"])
+    );
+
+    let workspace_user = &schemas["WorkspaceUser"];
+    assert_eq!(
+        object_keys(&workspace_user["properties"]),
+        vec!["id", "name"]
+    );
+    assert_eq!(
+        workspace_user["required"],
+        serde_json::json!(["id", "name"])
+    );
+    assert_eq!(workspace_user["additionalProperties"], false);
+    assert_eq!(
+        workspace_user["properties"]["id"]["$ref"],
+        "#/components/schemas/SnowflakeId"
+    );
+
+    let workspace = &schemas["Workspace"];
+    assert_eq!(
+        object_keys(&workspace["properties"]),
+        vec!["id", "name", "scope", "tenantId"]
+    );
+    assert_eq!(
+        workspace["required"],
+        serde_json::json!(["id", "scope", "name"])
+    );
+    assert_eq!(workspace["additionalProperties"], false);
+    assert_eq!(
+        workspace["properties"]["scope"]["enum"],
+        serde_json::json!(["PLATFORM", "TENANT"])
+    );
+    assert_eq!(
+        workspace["properties"]["tenantId"]["$ref"],
+        "#/components/schemas/SnowflakeId"
+    );
 
     assert_eq!(switch["x-route-policy"], "Authenticated");
     assert!(switch.get("x-permission").is_none());
@@ -1175,7 +1197,9 @@ fn openapi_documents_tenant_isolation_flow_and_header_semantics() {
     for phrase in [
         "租户作用域只来自 Access Token 声明",
         "统一登录仅接受 username 与密码并签发无租户作用域令牌",
-        "auth_context 列出全部 active 租户与 is_platform_admin",
+        "登录响应返回 Workspace 模型",
+        "active 平台角色产生 platform 工作区（PLATFORM）",
+        "active 租户成员关系产生按租户 ID 升序的 tenant:<id> 工作区（TENANT）",
         "/api/v1/auth/switch-tenant",
         "Platform 策略不依赖令牌的租户作用域",
         "缺少租户作用域且路由为 Tenant 策略时 401 AUTH.AUTHENTICATION_REQUIRED",

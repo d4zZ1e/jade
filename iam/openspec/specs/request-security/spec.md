@@ -72,15 +72,15 @@ CORS MUST 默认不允许跨域，仅允许显式配置的来源、方法和 Hea
 - **THEN** 缺少作用域时返回 401 `AUTH.AUTHENTICATION_REQUIRED`；其余门禁失败返回 403 `TENANT.ACCESS_DENIED`，均不构造 `TenantContext`
 
 ### Requirement: 统一登录与租户切换门禁
-统一登录 MUST 仅签发无租户作用域 Token，并返回包含全部 active 可切换租户与平台管理员标识的 `auth_context`。`POST /api/v1/auth/switch-tenant` MUST 使用 `Authenticated` 策略，重新确认 active User、active 目标租户与唯一 active 成员后签发带目标租户作用域的新 Token 对；任一目标条件不满足 MUST 返回 403 `TENANT.ACCESS_DENIED`。
+统一登录 MUST 仅签发无租户作用域 Token，并返回 user、workspaces 与 defaultWorkspaceId 组成的 Workspace 模型；platform（PLATFORM）仅来自 active 平台角色，tenant:<id>（TENANT）仅来自 active 租户成员关系。`POST /api/v1/auth/switch-tenant` MUST 使用 `Authenticated` 策略，重新确认 active User、active 目标租户与唯一 active 成员后签发带目标租户作用域的新 Token 对；任一目标条件不满足 MUST 返回 403 `TENANT.ACCESS_DENIED`。
 
 #### Scenario: 统一登录成功
 - **WHEN** active 用户通过统一登录凭据校验
-- **THEN** 返回无租户作用域 Token 与基于当前 active 关系的 `auth_context`，不自动绑定租户
+- **THEN** 返回无租户作用域 Token 与基于当前 active 关系的 Workspace 模型，不自动绑定租户
 
 #### Scenario: 租户切换成功
 - **WHEN** 已认证 active 用户选择具有唯一 active 成员关系的 active 目标租户
-- **THEN** 签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新 `auth_context`
+- **THEN** 签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新 Workspace 模型
 
 #### Scenario: 租户切换被拒绝
 - **WHEN** 目标租户不存在、非 active，或用户没有唯一 active 成员关系

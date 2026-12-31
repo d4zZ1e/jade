@@ -15,7 +15,7 @@ Access Token MUST 在声明中承载用户标识；租户作用域存在时 MUST
 
 #### Scenario: 统一登录签发无作用域令牌
 - **WHEN** 用户完成统一登录，不论其是否存在 active 租户成员关系
-- **THEN** Access Token 不含租户作用域，响应中的 `auth_context.tenants` 列出其全部 active 可切换租户（无则为空）；该令牌访问要求租户作用域的路由时被拒绝，访问 `Authenticated` 切换端点时允许继续校验目标成员关系
+- **THEN** Access Token 不含租户作用域，响应中的 `workspaces` 列出可见的 PLATFORM/TENANT 工作区（无则为空）；该令牌访问要求租户作用域的路由时被拒绝，访问 `Authenticated` 切换端点时允许继续校验目标成员关系
 
 ### Requirement: 令牌提取门禁
 Security 中间件 MUST 在验证令牌签名合法、用途正确且未过期之后，从令牌中提取用户标识与租户作用域，再进入后续校验。提取失败、声明缺失或格式非法 MUST 在用户、租户与成员校验之前拒绝，MUST NOT 构造任何主体或租户上下文。

@@ -116,16 +116,16 @@ OpenAPI 与错误契约 MUST 明确：Token 无效、过期或缺少租户作用
 - **WHEN** 重复授予同一权限、重复分配同一角色、重复撤销不存在的关系，或成功审计写入失败
 - **THEN** 幂等关系操作返回稳定成功且不重复写入/重复成功审计；审计失败时整个业务变更回滚并返回脱敏错误
 
-### Requirement: 统一登录、认证上下文与租户切换契约
-统一登录请求 DTO MUST 只接受 `username` 与 password 并拒绝未知字段，MUST NOT 接受 `tenant_id`。登录响应 MUST 在 Token 字段外返回 `auth_context`：包含 `user_id`、`username`、`display_name`、`is_platform_admin`、`current_tenant_id` 与 `tenants`（每项含 `id`、`code`、`name`）；租户与成员状态均为 `active` 的租户才列入，按 ID 升序且不重复。OpenAPI MUST 声明 `POST /api/v1/auth/switch-tenant` 为 `Authenticated` 路由，请求只接受 `tenant_id`，成功响应与登录响应同形并返回最新 `auth_context`。刷新请求 DTO MUST 只接受 `refresh_token`，MUST NOT 接受租户标识；刷新签发的 Access Token MUST 沿用 Refresh Token 携带的租户作用域。
+### Requirement: 统一登录、Workspace 模型与租户切换契约
+统一登录请求 DTO MUST 只接受 `username` 与 password 并拒绝未知字段，MUST NOT 接受 `tenant_id`。登录响应 MUST 在 Token 字段外返回 `user`（`id`、`name`）、`workspaces`（`id`、`scope`、可选 `tenantId`、`name`）与 `defaultWorkspaceId`；PLATFORM 工作区仅来自 active 平台角色，TENANT 工作区仅来自 active 租户成员关系并按租户 ID 升序。OpenAPI MUST 声明 `POST /api/v1/auth/switch-tenant` 为 `Authenticated` 路由，请求只接受 `tenant_id`，成功响应同形并返回最新 Workspace 模型。刷新请求 DTO MUST 只接受 `refresh_token`，MUST NOT 接受租户标识；刷新签发的 Access Token MUST 沿用 Refresh Token 携带的租户作用域。
 
 #### Scenario: 统一登录只接受用户名与密码
 - **WHEN** 客户端提交含 `username` 与 password 的登录请求
-- **THEN** 请求被接受并返回 Token 与 `auth_context`；提交 `tenant_id` 或其他未知字段时返回 400 `COMMON.BAD_REQUEST`
+- **THEN** 请求被接受并返回 Token 与 Workspace 模型；提交 `tenant_id` 或其他未知字段时返回 400 `COMMON.BAD_REQUEST`
 
 #### Scenario: 切换租户请求与响应
 - **WHEN** 已认证客户端提交 `{"tenant_id":"<snowflake-id>"}` 调用切换端点
-- **THEN** 合法且成员关系有效时返回新的 Token 对与最新 `auth_context`；`tenant_id` 格式非法或包含未知字段时返回 400 `COMMON.BAD_REQUEST`
+- **THEN** 合法且成员关系有效时返回新的 Token 对与最新 Workspace 模型；`tenant_id` 格式非法或包含未知字段时返回 400 `COMMON.BAD_REQUEST`
 
 #### Scenario: 刷新请求拒绝租户输入
 - **WHEN** 客户端在刷新请求体中提交 `tenant_id` 或其他未知字段

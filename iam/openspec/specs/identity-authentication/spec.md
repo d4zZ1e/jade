@@ -2,7 +2,7 @@
 
 ## Purpose
 
-为全局用户提供基于账号与 password 的统一登录、认证上下文、租户切换和 JWT Token 生命周期，使客户端能够取得短期 Access Token 与长期 Refresh Token、识别全部可切换租户与平台管理员标识，并在不信任客户端声明的前提下建立可信用户身份。
+为全局用户提供基于账号与 password 的统一登录、Workspace 模型、租户切换和 JWT Token 生命周期，使客户端能够取得短期 Access Token 与长期 Refresh Token、识别平台管理员与租户工作区及其菜单范围，并在不信任客户端声明的前提下建立可信用户身份。
 
 ## Requirements
 
@@ -28,12 +28,12 @@
 - **WHEN** 客户端分别以不存在账号、无凭据账号、错误 password 的账号及 disabled 账号执行同构登录请求
 - **THEN** 四者的 HTTP 状态、code、message 与 data 相同（仅 request_id 各自独立），均不签发 Token
 
-### Requirement: 登录签发一对 JWT 与认证上下文
-登录成功 MUST 在 HTTP 200 的统一响应信封 `{"code":200,"message":"success","data":...,"request_id":"<uuid-v7>"}` 中返回 `access_token`、`refresh_token`、`token_type: Bearer`、`expires_in: 86400`、`refresh_expires_in: 1296000` 与 `auth_context`。两个 Token MUST 为用途不同的 JWT，且不得包含 email、display_name 或 password。统一登录签发的两个 Token MUST 均不含 `tenant_id` 租户作用域，且 MUST NOT 自动选择或绑定任何租户。
+### Requirement: 登录签发一对 JWT 与 Workspace 模型
+登录成功 MUST 在 HTTP 200 的统一响应信封 `{"code":200,"message":"success","data":...,"request_id":"<uuid-v7>"}` 中返回 `access_token`、`refresh_token`、`token_type: Bearer`、`expires_in: 86400`、`refresh_expires_in: 1296000`、`user`、`workspaces` 与 `defaultWorkspaceId`。两个 Token MUST 为用途不同的 JWT，且不得包含 email、display_name 或 password。统一登录签发的两个 Token MUST 均不含 `tenant_id` 租户作用域。
 
 #### Scenario: 响应与有效期
 - **WHEN** active 用户凭正确 password 登录
-- **THEN** 返回 200、code 为 200、message 为 success 的统一信封，data 含两个不同的非空 Token 与 `auth_context`，Access Token 在 86400 秒后到期，Refresh Token 在 1296000 秒后到期
+- **THEN** 返回 200、code 为 200、message 为 success 的统一信封，data 含两个不同的非空 Token、user、workspaces 与 defaultWorkspaceId，Access Token 在 86400 秒后到期，Refresh Token 在 1296000 秒后到期
 
 #### Scenario: Token 响应可防护缓存
 - **WHEN** 服务返回登录或刷新成功响应
@@ -41,15 +41,15 @@
 
 #### Scenario: 统一登录不绑定租户
 - **WHEN** 用户在一个或多个租户下有 active 成员关系并执行统一登录
-- **THEN** 登录成功，签发的 Access Token 与 Refresh Token 均不含 `tenant_id` 租户作用域，`auth_context.current_tenant_id` 为 `null`
+- **THEN** 登录成功，签发的 Access Token 与 Refresh Token 均不含 `tenant_id` 租户作用域；defaultWorkspaceId 只是建议初始工作区，不改变令牌作用域
 
-#### Scenario: 登录返回认证上下文
+#### Scenario: 登录返回 Workspace 模型
 - **WHEN** active 用户登录成功
-- **THEN** `auth_context` 包含 `user_id`、`username`、`display_name`、`is_platform_admin`、`current_tenant_id` 与 `tenants`；`tenants` 只列出该用户具有 active 成员关系的 active 租户，按租户 ID 升序且不重复，每项包含 `id`、`code`、`name`
+- **THEN** `user` 包含字符串 `id` 与展示名称 `name`（优先 display_name，否则 username）；`workspaces` 与 `defaultWorkspaceId` 符合 Workspace 范围、排序和默认选择规则
 
-#### Scenario: 平台管理员标识不依赖租户成员
+#### Scenario: 平台管理员工作区不依赖租户成员
 - **WHEN** 具有 active 平台角色但没有租户成员关系的用户登录
-- **THEN** 登录成功，`auth_context.is_platform_admin` 为 `true`，`auth_context.tenants` 可为空，两个 Token 均不含租户作用域
+- **THEN** 登录成功，`workspaces` 只包含 `id: platform`、`scope: PLATFORM`、`name: 平台管理中心` 的项，`defaultWorkspaceId` 为 `platform`，两个 Token 均不含租户作用域
 
 ### Requirement: JWT 声明与用途隔离
 每个 JWT MUST 包含 `iss`、`aud`、`sub`、`jti`、`iat`、`exp` 和 `token_type`。`sub` MUST 是正 Snowflake ID 的十进制字符串，`jti` MUST 在单次签发内唯一。Access Token 的 `token_type` 为 `access` 且 `aud` 为 `iam-api`；Refresh Token 的 `token_type` 为 `refresh` 且 `aud` 为 `iam-refresh`。统一登录签发的两种 Token MUST NOT 携带 `tenant_id` 声明；租户切换成功后签发的两种 Token MUST 均携带目标租户的 `tenant_id` 声明，其值 MUST 是正 Snowflake ID 的十进制字符串且同一对 Token 一致。Refresh Token 携带该声明 MUST NOT 使其可用于受保护路由。
@@ -114,12 +114,12 @@ JWT Secret、Access Token、Refresh Token、原始 password 与凭据验证器 M
 - **WHEN** 使用唯一哨兵作为 JWT Secret、password 和 Token 覆盖登录成功、登录失败、刷新成功、刷新失败与受保护路由拒绝
 - **THEN** 除协议要求的成功 Token 响应字段外，日志、错误、审计和其余响应均不含哨兵
 
-### Requirement: 认证上下文与租户切换
-统一登录 MUST NOT 接受租户选择。登录成功后，前端 MUST 能依据 `auth_context.tenants` 与 `auth_context.is_platform_admin` 展示可切换租户与平台管理员标识。租户作用域 MUST 通过 `POST /api/v1/auth/switch-tenant` 选择：该路由 MUST 为 `Authenticated` 策略，只接受 `tenant_id` 并拒绝未知字段；服务端 MUST 重新确认全局 User 为 `active`、目标租户为 `active` 且该用户在该租户下存在唯一 `active` 成员关系，成功后签发携带目标租户作用域的 Access Token 与 Refresh Token，并返回最新 `auth_context`（`current_tenant_id` 为目标租户 ID）。
+### Requirement: Workspace 模型与租户切换
+统一登录 MUST NOT 接受租户选择。`workspaces` MUST 先列 active 平台管理员的 `platform`（`scope: PLATFORM`）工作区，再按租户 ID 升序列 active 租户成员的 `tenant:<id>`（`scope: TENANT`、`tenantId: <id>`）工作区且不重复；`scope` 只用于客户端区分菜单，不授予权限。`defaultWorkspaceId` MUST 在存在租户工作区时取首个 `tenant:<id>`，否则平台工作区 `platform`，均无时为 `null`。租户作用域 MUST 通过 `POST /api/v1/auth/switch-tenant` 选择，成功后返回最新 Workspace 模型。
 
 #### Scenario: 切换租户成功
 - **WHEN** 已认证的 active 用户提交其具有 active 成员关系的 active 目标 `tenant_id`
-- **THEN** 返回 200，签发均携带目标租户 `tenant_id` 声明的新 Access Token 与 Refresh Token，`auth_context.current_tenant_id` 为目标租户 ID，`auth_context.tenants` 仍列出全部可切换租户；原 Token 不被撤销但作用域不变
+- **THEN** 返回 200，签发均携带目标租户 `tenant_id` 声明的新 Access Token 与 Refresh Token，`defaultWorkspaceId` 为目标 `tenant:<id>`，`user` 与 `workspaces` 保持当前完整列表；原 Token 不被撤销但作用域不变
 
 #### Scenario: 切换租户目标不可用
 - **WHEN** 目标 `tenant_id` 不存在、已停用，或该用户的成员关系不存在、为 disabled 或 removed
@@ -131,4 +131,4 @@ JWT Secret、Access Token、Refresh Token、原始 password 与凭据验证器 M
 
 #### Scenario: 平台管理员无租户成员关系仍可登录
 - **WHEN** 具有 active 平台角色的用户没有任何租户成员关系并登录
-- **THEN** 登录成功，签发不含租户作用域的令牌且 `auth_context.is_platform_admin` 为 `true`，该令牌可按 `Platform` 策略校验平台资格
+- **THEN** 登录成功，签发不含租户作用域的令牌，Workspace 模型包含 `platform` 且无 TENANT 工作区，该令牌可按 `Platform` 策略校验平台资格

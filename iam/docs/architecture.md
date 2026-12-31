@@ -12,7 +12,7 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 
 业务测试位于 api/src 对应模块及 api/tests；基础设施测试位于各自 crate。数据库集成测试必须连接真实隔离 PostgreSQL，测试 fixture 不进入生产迁移。缺测试数据库不得伪报通过。
 
-原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。认证、用户、凭据、租户、成员、资源目录、角色与 Casbin 授权服务均按本文件边界实现。生产认证验证 Access Token 后提取令牌携带的可选租户作用域，再读取数据库确认全局 User 为 active；统一登录只接受用户名与密码，签发无租户作用域令牌并返回包含全部 active 可切换租户与平台管理员标识的 `auth_context`，`/api/v1/auth/switch-tenant` 在校验 active 成员关系后换发带目标租户作用域的新 Token 对；`Tenant` 策略要求令牌携带作用域并通过 active 租户与唯一 active 成员解析构造可信 `TenantContext`；`Platform` 策略通过 active 平台角色分配验证独立平台资格，不依赖令牌作用域。任一前置门禁或授权失败均不执行 Handler 或租户业务 SQL。
+原根 src/ 含用户未提交占位改动，暂保留原文件且不作为 Workspace 成员；原 main 占位内容已迁入 crates/cli/src/main.rs。认证、用户、凭据、租户、成员、资源目录、角色与 Casbin 授权服务均按本文件边界实现。生产认证验证 Access Token 后提取令牌携带的可选租户作用域，再读取数据库确认全局 User 为 active；统一登录只接受用户名与密码，签发无租户作用域令牌并返回 Workspace 模型（user、workspaces、defaultWorkspaceId），平台管理员获得 platform 工作区、活跃租户成员获得 tenant:<id> 工作区；`/api/v1/auth/switch-tenant` 在校验 active 成员关系后换发带目标租户作用域的新 Token 对；`Tenant` 策略要求令牌携带作用域并通过 active 租户与唯一 active 成员解析构造可信 `TenantContext`；`Platform` 策略通过 active 平台角色分配验证独立平台资格，不依赖令牌作用域。任一前置门禁或授权失败均不执行 Handler 或租户业务 SQL。
 
 ## 授权与资源归属契约
 
@@ -51,9 +51,9 @@ AppState 由 api 定义，cli 装配；请求主体与租户只在请求 Extensi
 `api/src/auth/` 采用同样的扁平布局，不新增数据库表或迁移：
 
 - `domain.rs` 与 `token.rs` 定义 Token 用途、声明和固定有效期（Access 86400 秒、Refresh 1296000 秒），调用 `jsonwebtoken` 完成 HS256 编码、签名、验签及标准时间/受众校验；不手写 JWT、Base64URL、HMAC、签名比较或过期判断。
-- 认证的跨模块编排位于 `application/authentication.rs`：`AuthService::login` 只接收规范化 username 与密码，验证 active 用户后通过只读查询构造 `AuthContext`（全部 active 租户与 active 成员关系，以及 active 平台角色分配得到的 `is_platform_admin`），并签发不含租户作用域的 Token 对。`AuthService::switch_tenant` 通过 `user::tx` 与 `member::tx` 重新确认 active 用户、active 目标租户和唯一 active 成员关系，再签发携带目标租户作用域的新 Token 对与最新上下文。`verify_access_token` 本身只做 JWT 验签并返回候选用户 ID，不查询数据库；受保护路由随后由 `JwtSecurityBackend::validate_user` 校验全局 User 状态。刷新重新确认用户为 active 并沿用 Refresh Token 携带的作用域。Token 无服务端撤销列表，状态变化只对后续请求生效，边界见 [身份认证](authentication.md)。
+- 认证的跨模块编排位于 `application/authentication.rs`：`AuthService::login` 只接收规范化 username 与密码，验证 active 用户后通过只读查询构造 `WorkspaceContext`（user、按可见范围构造的 platform/TENANT workspaces 与 defaultWorkspaceId），并签发不含租户作用域的 Token 对。`AuthService::switch_tenant` 通过 `user::tx` 与 `member::tx` 重新确认 active 用户、active 目标租户和唯一 active 成员关系，再签发携带目标租户作用域的新 Token 对与最新 Workspace 模型。`verify_access_token` 本身只做 JWT 验签并返回候选用户 ID，不查询数据库；受保护路由随后由 `JwtSecurityBackend::validate_user` 校验全局 User 状态。刷新重新确认用户为 active 并沿用 Refresh Token 携带的作用域。Token 无服务端撤销列表，状态变化只对后续请求生效，边界见 [身份认证](authentication.md)。
 - `limiter.rs` 持有进程内、有界的账号/IP 双维度固定窗口状态；容量来自 `http.rate_limit_capacity`，仅提供单实例额度，不承诺跨副本共享。
 - 生产 `JwtSecurityBackend` 在 Authentication 成功后先由 `validate_user` 通过 `UserService` 确认全局用户存在且为 `active`，失败时 `Tenant` 策略统一映射为 `TenantDenied`、其他策略透传 `Forbidden`；随后 `membership` 调用 `MemberService::resolve_active_membership`（只检查 active 租户与唯一 active 成员，不重复查 User）返回成员 ID；`MemberService::resolve_active` 保留“先查 active User 再委托”的完整服务语义供直接调用方使用。`platform_access` 通过 `RoleService::has_active_platform_role` 验证 active 平台角色分配；`authorize(&Principal, permission)` 位于可信上下文构造、主体限流之后与 Handler 之前，委托 `AuthorizationService` 在对应 Casbin 域执行精确权限决策。active 成员关系不等于管理权限，具体顺序与边界见 [HTTP 安全机制](http-security.md)。
-- `dto.rs`、`handler.rs`、`router.rs` 与 `error.rs` 维持 Public 登录/刷新接口、Authenticated `switch-tenant` 接口、`LoginResponse` 中的 `auth_context`、`Success<T>`/统一错误信封、敏感字段 `SecretString`、401 `WWW-Authenticate` 与 429 `Retry-After` 契约。
+- `dto.rs`、`handler.rs`、`router.rs` 与 `error.rs` 维持 Public 登录/刷新接口、Authenticated `switch-tenant` 接口、`LoginResponse` 中的 user/workspaces/defaultWorkspaceId、`Success<T>`/统一错误信封、敏感字段 `SecretString`、401 `WWW-Authenticate` 与 429 `Retry-After` 契约。
 
 `crates/config` 的 `auth.jwt_secret` 必须由环境变量 `APP_AUTH__JWT_SECRET` 或只读配置注入，`serve` 与 `config check` 在启动前要求原始长度至少 32 字节；CLI 只把 `SecretString` 移入 `Services::new`，不通过 `AppState` 或公开 DTO 暴露原值。密钥配置与生成见 [配置与命令](configuration.md)。认证成功与失败使用脱敏安全日志，不新增持久化认证审计或服务端 Token 状态。

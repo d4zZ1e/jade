@@ -91,25 +91,35 @@ impl TokenPair {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AccessibleTenant {
+pub(crate) struct WorkspaceUser {
     pub(crate) id: SnowflakeId,
-    pub(crate) code: String,
+    pub(crate) name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkspaceScope {
+    Platform,
+    Tenant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Workspace {
+    pub(crate) id: String,
+    pub(crate) scope: WorkspaceScope,
+    pub(crate) tenant_id: Option<SnowflakeId>,
     pub(crate) name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AuthContext {
-    pub(crate) user_id: SnowflakeId,
-    pub(crate) username: String,
-    pub(crate) display_name: Option<String>,
-    pub(crate) is_platform_admin: bool,
-    pub(crate) current_tenant_id: Option<SnowflakeId>,
-    pub(crate) tenants: Vec<AccessibleTenant>,
+pub(crate) struct WorkspaceContext {
+    pub(crate) user: WorkspaceUser,
+    pub(crate) workspaces: Vec<Workspace>,
+    pub(crate) default_workspace_id: Option<String>,
 }
 
 pub(crate) struct LoginSession {
     pub(crate) tokens: TokenPair,
-    pub(crate) context: AuthContext,
+    pub(crate) context: WorkspaceContext,
 }
 
 #[cfg(test)]

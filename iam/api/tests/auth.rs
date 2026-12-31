@@ -337,34 +337,23 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
         object_keys(data),
         vec![
             "access_token",
-            "auth_context",
+            "defaultWorkspaceId",
             "expires_in",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
+            "user",
+            "workspaces",
         ]
     );
     assert_eq!(data["token_type"], "Bearer");
     assert_eq!(data["expires_in"], 86_400);
     assert_eq!(data["refresh_expires_in"], 1_296_000);
-    let auth_context = &data["auth_context"];
-    assert_eq!(
-        object_keys(auth_context),
-        vec![
-            "current_tenant_id",
-            "display_name",
-            "is_platform_admin",
-            "tenants",
-            "user_id",
-            "username",
-        ]
-    );
-    assert_eq!(auth_context["user_id"], user.id.to_string());
-    assert_eq!(auth_context["username"], "contract.user");
-    assert!(auth_context["display_name"].is_null());
-    assert_eq!(auth_context["is_platform_admin"], false);
-    assert!(auth_context["current_tenant_id"].is_null());
-    assert_eq!(auth_context["tenants"], json!([]));
+    assert_eq!(object_keys(&data["user"]), vec!["id", "name"]);
+    assert_eq!(data["user"]["id"], user.id.to_string());
+    assert_eq!(data["user"]["name"], "contract.user");
+    assert_eq!(data["workspaces"], json!([]));
+    assert!(data["defaultWorkspaceId"].is_null());
     let access = data["access_token"].as_str().unwrap();
     let refresh = data["refresh_token"].as_str().unwrap();
     assert!(!access.is_empty());
@@ -833,7 +822,7 @@ async fn production_user_gate_precedes_tenant_selection_and_non_tenant_routes_ig
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-async fn unified_login_returns_active_tenants_and_tenant_switch_scopes_tokens(pool: PgPool) {
+async fn unified_login_returns_workspaces_and_tenant_switch_scopes_tokens(pool: PgPool) {
     let ids = common::ids();
     let state = common::state(pool, ids.clone());
     let user = create_user(&state, &ids, "scoped.http.user", Some(LOGIN_SECRET)).await;
@@ -935,19 +924,25 @@ async fn unified_login_returns_active_tenants_and_tenant_switch_scopes_tokens(po
     assert_eq!(login.status, StatusCode::OK);
     let login_body = login.json();
     let login_data = &login_body["data"];
-    let context = &login_data["auth_context"];
-    assert_eq!(context["user_id"], user.id.to_string());
-    assert_eq!(context["username"], "scoped.http.user");
-    assert_eq!(context["is_platform_admin"], false);
-    assert!(context["current_tenant_id"].is_null());
-    let tenants = context["tenants"].as_array().unwrap();
-    assert_eq!(tenants.len(), 2);
-    assert_eq!(tenants[0]["id"], first.id.to_string());
-    assert_eq!(tenants[0]["code"], "scoped-first");
-    assert_eq!(tenants[0]["name"], "Scoped First");
-    assert_eq!(object_keys(&tenants[0]), vec!["code", "id", "name"]);
-    assert_eq!(tenants[1]["id"], second.id.to_string());
-    assert_eq!(tenants[1]["code"], "scoped-second");
+    assert_eq!(login_data["user"]["id"], user.id.to_string());
+    assert_eq!(login_data["user"]["name"], "scoped.http.user");
+    assert_eq!(
+        login_data["defaultWorkspaceId"],
+        format!("tenant:{}", first.id)
+    );
+    let workspaces = login_data["workspaces"].as_array().unwrap();
+    assert_eq!(workspaces.len(), 2);
+    assert_eq!(workspaces[0]["id"], format!("tenant:{}", first.id));
+    assert_eq!(workspaces[0]["scope"], "TENANT");
+    assert_eq!(workspaces[0]["tenantId"], first.id.to_string());
+    assert_eq!(workspaces[0]["name"], "Scoped First");
+    assert_eq!(
+        object_keys(&workspaces[0]),
+        vec!["id", "name", "scope", "tenantId"]
+    );
+    assert_eq!(workspaces[1]["id"], format!("tenant:{}", second.id));
+    assert_eq!(workspaces[1]["scope"], "TENANT");
+    assert_eq!(workspaces[1]["tenantId"], second.id.to_string());
     let unscoped_access = login_data["access_token"].as_str().unwrap().to_owned();
     let unscoped_refresh = login_data["refresh_token"].as_str().unwrap().to_owned();
     let unscoped_claims = decode_token(&unscoped_access, "iam-api", common::TEST_JWT_SECRET);
@@ -1005,18 +1000,21 @@ async fn unified_login_returns_active_tenants_and_tenant_switch_scopes_tokens(po
         object_keys(switched),
         vec![
             "access_token",
-            "auth_context",
+            "defaultWorkspaceId",
             "expires_in",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
+            "user",
+            "workspaces",
         ]
     );
     assert_eq!(
-        switched["auth_context"]["current_tenant_id"],
-        first.id.to_string()
+        switched["defaultWorkspaceId"],
+        format!("tenant:{}", first.id)
     );
-    assert_eq!(switched["auth_context"]["tenants"], context["tenants"]);
+    assert_eq!(switched["user"], login_data["user"]);
+    assert_eq!(switched["workspaces"], login_data["workspaces"]);
     let scoped_access = switched["access_token"].as_str().unwrap().to_owned();
     let scoped_refresh = switched["refresh_token"].as_str().unwrap().to_owned();
     let scoped_claims = decode_token(&scoped_access, "iam-api", common::TEST_JWT_SECRET);
@@ -1062,9 +1060,10 @@ async fn unified_login_returns_active_tenants_and_tenant_switch_scopes_tokens(po
     assert_eq!(switched_chained.status, StatusCode::OK);
     let chained_body = switched_chained.json();
     assert_eq!(
-        chained_body["data"]["auth_context"]["current_tenant_id"],
-        second.id.to_string()
+        chained_body["data"]["defaultWorkspaceId"],
+        format!("tenant:{}", second.id)
     );
+    assert_eq!(chained_body["data"]["workspaces"], login_data["workspaces"]);
     let second_claims = decode_token(
         chained_body["data"]["access_token"].as_str().unwrap(),
         "iam-api",
@@ -1107,8 +1106,15 @@ async fn login_context_reports_active_platform_role_without_requiring_tenant_mem
     let login = login_request(&router, "context.platform", LOGIN_SECRET, &[]).await;
     assert_eq!(login.status, StatusCode::OK);
     let body = login.json();
-    assert_eq!(body["data"]["auth_context"]["is_platform_admin"], true);
-    assert_eq!(body["data"]["auth_context"]["tenants"], json!([]));
+    assert_eq!(
+        body["data"]["workspaces"],
+        json!([{
+            "id": "platform",
+            "scope": "PLATFORM",
+            "name": "平台管理中心"
+        }])
+    );
+    assert_eq!(body["data"]["defaultWorkspaceId"], "platform");
     let access = body["data"]["access_token"].as_str().unwrap();
     let access_claims = decode_token(access, "iam-api", common::TEST_JWT_SECRET);
     assert!(access_claims.tenant_id.is_none());
@@ -1121,10 +1127,9 @@ async fn login_context_reports_active_platform_role_without_requiring_tenant_mem
         .unwrap();
     let login_after_unassign = login_request(&router, "context.platform", LOGIN_SECRET, &[]).await;
     assert_eq!(login_after_unassign.status, StatusCode::OK);
-    assert_eq!(
-        login_after_unassign.json()["data"]["auth_context"]["is_platform_admin"],
-        false
-    );
+    let after_unassign = login_after_unassign.json();
+    assert_eq!(after_unassign["data"]["workspaces"], json!([]));
+    assert!(after_unassign["data"]["defaultWorkspaceId"].is_null());
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]

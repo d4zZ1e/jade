@@ -1,5 +1,5 @@
 use crate::auth::{
-    domain::{AccessibleTenant, AuthContext, LoginSession},
+    domain::{LoginSession, Workspace, WorkspaceContext, WorkspaceScope, WorkspaceUser},
     error::{AuthError, TokenError},
     limiter::LoginLimiter,
     token::JwtCodec,
@@ -13,6 +13,13 @@ use std::{
     hash::{Hash, Hasher},
     net::IpAddr,
 };
+
+const PLATFORM_WORKSPACE_ID: &str = "platform";
+const PLATFORM_WORKSPACE_NAME: &str = "平台管理中心";
+
+fn tenant_workspace_id(tenant_id: SnowflakeId) -> String {
+    format!("tenant:{tenant_id}")
+}
 
 #[derive(Clone)]
 pub(crate) struct AuthService {
@@ -117,7 +124,9 @@ impl AuthService {
             );
             AuthError::Unavailable
         })?;
-        let context = self.load_auth_context(&mut connection, &user, None).await?;
+        let context = self
+            .load_workspace_context(&mut connection, &user, None)
+            .await?;
         let session = self.issue_session(user.id, None, context)?;
         tracing::info!(
             event = "authentication.login_succeeded",
@@ -183,8 +192,17 @@ impl AuthService {
             return Err(AuthError::TenantAccessDenied);
         }
         let context = self
-            .load_auth_context(&mut connection, &user, Some(tenant_id))
+            .load_workspace_context(&mut connection, &user, Some(tenant_id))
             .await?;
+        let selected_workspace_id = tenant_workspace_id(tenant_id);
+        if context.default_workspace_id.as_deref() != Some(selected_workspace_id.as_str()) {
+            tracing::warn!(
+                event = "authentication.switch_tenant_failed",
+                reason = "tenant_access_denied",
+                "tenant switch rejected"
+            );
+            return Err(AuthError::TenantAccessDenied);
+        }
         let session = self.issue_session(user.id, Some(tenant_id), context)?;
         tracing::info!(
             event = "authentication.tenant_switched",
@@ -194,14 +212,14 @@ impl AuthService {
         Ok(session)
     }
 
-    async fn load_auth_context(
+    async fn load_workspace_context(
         &self,
         connection: &mut PgConnection,
         user: &User,
         current_tenant_id: Option<SnowflakeId>,
-    ) -> Result<AuthContext, AuthError> {
-        let rows: Vec<(i64, String, String)> = sqlx::query_as(
-            r#"SELECT t.id, t.code, t.name
+    ) -> Result<WorkspaceContext, AuthError> {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            r#"SELECT t.id, t.name
                FROM tenant_members tm
                JOIN tenants t ON t.id = tm.tenant_id
                WHERE tm.user_id = $1
@@ -220,14 +238,19 @@ impl AuthService {
             );
             AuthError::Unavailable
         })?;
-        let tenants = rows
+        let tenant_workspaces = rows
             .into_iter()
-            .map(|(id, code, name)| {
+            .map(|(id, name)| {
                 let id = SnowflakeId::try_from(id).map_err(|_| {
                     crate::error::internal("authentication.context.tenants");
                     AuthError::Unavailable
                 })?;
-                Ok(AccessibleTenant { id, code, name })
+                Ok(Workspace {
+                    id: tenant_workspace_id(id),
+                    scope: WorkspaceScope::Tenant,
+                    tenant_id: Some(id),
+                    name,
+                })
             })
             .collect::<Result<Vec<_>, AuthError>>()?;
         let is_platform_admin =
@@ -240,13 +263,42 @@ impl AuthService {
                     );
                     AuthError::Unavailable
                 })?;
-        Ok(AuthContext {
-            user_id: user.id,
-            username: user.username.clone(),
-            display_name: user.display_name.clone(),
-            is_platform_admin,
-            current_tenant_id,
-            tenants,
+        let mut workspaces =
+            Vec::with_capacity(tenant_workspaces.len() + usize::from(is_platform_admin));
+        if is_platform_admin {
+            workspaces.push(Workspace {
+                id: PLATFORM_WORKSPACE_ID.to_owned(),
+                scope: WorkspaceScope::Platform,
+                tenant_id: None,
+                name: PLATFORM_WORKSPACE_NAME.to_owned(),
+            });
+        }
+        workspaces.extend(tenant_workspaces);
+        let default_workspace_id = current_tenant_id
+            .and_then(|tenant_id| {
+                let selected = tenant_workspace_id(tenant_id);
+                workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == selected)
+                    .map(|workspace| workspace.id.clone())
+            })
+            .or_else(|| {
+                workspaces
+                    .iter()
+                    .find(|workspace| workspace.scope == WorkspaceScope::Tenant)
+                    .map(|workspace| workspace.id.clone())
+            })
+            .or_else(|| workspaces.first().map(|workspace| workspace.id.clone()));
+        Ok(WorkspaceContext {
+            user: WorkspaceUser {
+                id: user.id,
+                name: user
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| user.username.clone()),
+            },
+            workspaces,
+            default_workspace_id,
         })
     }
 
@@ -254,7 +306,7 @@ impl AuthService {
         &self,
         user_id: SnowflakeId,
         tenant_id: Option<SnowflakeId>,
-        context: AuthContext,
+        context: WorkspaceContext,
     ) -> Result<LoginSession, AuthError> {
         match self.codec.issue_pair(user_id, tenant_id) {
             Ok(tokens) => Ok(LoginSession { tokens, context }),
@@ -539,11 +591,10 @@ mod tests {
                 .unwrap(),
             (active.id, None)
         );
-        assert_eq!(session.context.user_id, active.id);
-        assert_eq!(session.context.username, "alice.login");
-        assert!(!session.context.is_platform_admin);
-        assert_eq!(session.context.current_tenant_id, None);
-        assert!(session.context.tenants.is_empty());
+        assert_eq!(session.context.user.id, active.id);
+        assert_eq!(session.context.user.name, "alice.login");
+        assert!(session.context.workspaces.is_empty());
+        assert_eq!(session.context.default_workspace_id, None);
         let issued_access = pair.access_secret().expose_secret().to_owned();
         let issued_refresh = pair.refresh_secret().expose_secret().to_owned();
 
@@ -714,7 +765,9 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
-    async fn unified_login_returns_context_and_tenant_switch_scopes_both_tokens(pool: PgPool) {
+    async fn unified_login_returns_workspace_context_and_tenant_switch_scopes_both_tokens(
+        pool: PgPool,
+    ) {
         let fixture = Fixture::new(pool);
         let user = fixture.user("scoped.login").await;
         fixture.set_password(&user).await;
@@ -741,13 +794,24 @@ mod tests {
                 .verify_refresh(login.tokens.refresh_secret().expose_secret()),
             Ok((user.id, None))
         );
-        assert_eq!(login.context.current_tenant_id, None);
-        assert_eq!(login.context.tenants.len(), 2);
-        assert_eq!(login.context.tenants[0].id, first.id);
-        assert_eq!(login.context.tenants[1].id, second.id);
-        assert_eq!(login.context.tenants[0].code, "scoped-first");
-        assert_eq!(login.context.tenants[1].code, "scoped-second");
-        assert!(!login.context.is_platform_admin);
+        assert_eq!(login.context.workspaces.len(), 2);
+        assert_eq!(
+            login.context.workspaces[0].id,
+            format!("tenant:{}", first.id)
+        );
+        assert_eq!(
+            login.context.workspaces[1].id,
+            format!("tenant:{}", second.id)
+        );
+        assert_eq!(login.context.workspaces[0].scope, WorkspaceScope::Tenant);
+        assert_eq!(login.context.workspaces[0].tenant_id, Some(first.id));
+        assert_eq!(login.context.workspaces[1].tenant_id, Some(second.id));
+        assert_eq!(login.context.workspaces[0].name, "scoped-first");
+        assert_eq!(login.context.workspaces[1].name, "scoped-second");
+        assert_eq!(
+            login.context.default_workspace_id.as_deref(),
+            Some(format!("tenant:{}", first.id).as_str())
+        );
 
         let switched = fixture
             .auth
@@ -767,8 +831,11 @@ mod tests {
                 .verify_refresh(switched.tokens.refresh_secret().expose_secret()),
             Ok((user.id, Some(second.id)))
         );
-        assert_eq!(switched.context.current_tenant_id, Some(second.id));
-        assert_eq!(switched.context.tenants, login.context.tenants);
+        assert_eq!(
+            switched.context.default_workspace_id,
+            Some(format!("tenant:{}", second.id))
+        );
+        assert_eq!(switched.context.workspaces, login.context.workspaces);
 
         let switched_again = fixture.auth.switch_tenant(user.id, first.id).await.unwrap();
         assert_eq!(
@@ -778,7 +845,10 @@ mod tests {
                 .unwrap(),
             (user.id, Some(first.id))
         );
-        assert_eq!(switched_again.context.current_tenant_id, Some(first.id));
+        assert_eq!(
+            switched_again.context.default_workspace_id,
+            Some(format!("tenant:{}", first.id))
+        );
     }
 
     #[sqlx::test(migrator = "iam_database::MIGRATOR")]
@@ -792,7 +862,8 @@ mod tests {
             .login(user.username.clone(), password(TEST_PASSWORD), ip())
             .await
             .unwrap();
-        assert!(login.context.tenants.is_empty());
+        assert!(login.context.workspaces.is_empty());
+        assert_eq!(login.context.default_workspace_id, None);
 
         let unknown_tenant = fixture.ids.next_id().unwrap();
         for tenant_id in [unknown_tenant, other.id] {
@@ -900,15 +971,71 @@ mod tests {
                 .unwrap(),
             (user.id, None)
         );
-        assert!(session.context.is_platform_admin);
-        assert!(session.context.tenants.is_empty());
-        assert_eq!(session.context.current_tenant_id, None);
+        assert_eq!(session.context.workspaces.len(), 1);
+        assert_eq!(session.context.workspaces[0].id, "platform");
+        assert_eq!(
+            session.context.workspaces[0].scope,
+            WorkspaceScope::Platform
+        );
+        assert_eq!(session.context.workspaces[0].tenant_id, None);
+        assert_eq!(session.context.workspaces[0].name, "平台管理中心");
+        assert_eq!(
+            session.context.default_workspace_id.as_deref(),
+            Some("platform")
+        );
         assert!(
             services
                 .role
                 .has_active_platform_role(user.id)
                 .await
                 .unwrap()
+        );
+
+        services
+            .user
+            .update(
+                user.id,
+                UserChanges {
+                    display_name: Some(Some("Platform User".into())),
+                    ..Default::default()
+                },
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        let tenant = services
+            .tenant
+            .create(
+                NewTenant {
+                    code: "platform-tenant".into(),
+                    name: "Platform Tenant".into(),
+                },
+                actor(&ids),
+            )
+            .await
+            .unwrap();
+        services
+            .member_commands
+            .add_trusted(tenant.id, NewMember { user_id: user.id }, actor(&ids))
+            .await
+            .unwrap();
+
+        let mixed = services
+            .auth
+            .login(user.username.clone(), password(TEST_PASSWORD), ip())
+            .await
+            .unwrap();
+        assert_eq!(mixed.context.user.name, "Platform User");
+        assert_eq!(mixed.context.workspaces.len(), 2);
+        assert_eq!(mixed.context.workspaces[0].id, "platform");
+        assert_eq!(
+            mixed.context.workspaces[1].id,
+            format!("tenant:{}", tenant.id)
+        );
+        assert_eq!(mixed.context.workspaces[1].name, "Platform Tenant");
+        assert_eq!(
+            mixed.context.default_workspace_id,
+            Some(format!("tenant:{}", tenant.id))
         );
     }
 

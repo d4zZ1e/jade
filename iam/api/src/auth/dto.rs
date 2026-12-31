@@ -1,4 +1,4 @@
-use super::domain::{AccessibleTenant, AuthContext, LoginSession};
+use super::domain::{LoginSession, Workspace, WorkspaceScope, WorkspaceUser};
 use iam_http::SnowflakeId;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,10 @@ pub(super) struct LoginResponse {
     pub expires_in: u64,
     pub refresh_token: String,
     pub refresh_expires_in: u64,
-    pub auth_context: AuthContextResponse,
+    pub user: WorkspaceUserResponse,
+    pub workspaces: Vec<WorkspaceResponse>,
+    #[serde(rename = "defaultWorkspaceId")]
+    pub default_workspace_id: Option<String>,
 }
 
 impl From<LoginSession> for LoginResponse {
@@ -41,51 +44,52 @@ impl From<LoginSession> for LoginResponse {
             expires_in: super::domain::ACCESS_TOKEN_TTL_SECS,
             refresh_token: refresh.expose_secret().to_owned(),
             refresh_expires_in: super::domain::REFRESH_TOKEN_TTL_SECS,
-            auth_context: AuthContextResponse::from(session.context),
-        }
-    }
-}
-
-#[derive(Serialize)]
-pub(super) struct AuthContextResponse {
-    pub user_id: SnowflakeId,
-    pub username: String,
-    pub display_name: Option<String>,
-    pub is_platform_admin: bool,
-    pub current_tenant_id: Option<SnowflakeId>,
-    pub tenants: Vec<AccessibleTenantResponse>,
-}
-
-impl From<AuthContext> for AuthContextResponse {
-    fn from(context: AuthContext) -> Self {
-        Self {
-            user_id: context.user_id,
-            username: context.username,
-            display_name: context.display_name,
-            is_platform_admin: context.is_platform_admin,
-            current_tenant_id: context.current_tenant_id,
-            tenants: context
-                .tenants
+            user: WorkspaceUserResponse::from(session.context.user),
+            workspaces: session
+                .context
+                .workspaces
                 .into_iter()
-                .map(AccessibleTenantResponse::from)
+                .map(WorkspaceResponse::from)
                 .collect(),
+            default_workspace_id: session.context.default_workspace_id,
         }
     }
 }
 
 #[derive(Serialize)]
-pub(super) struct AccessibleTenantResponse {
+pub(super) struct WorkspaceUserResponse {
     pub id: SnowflakeId,
-    pub code: String,
     pub name: String,
 }
 
-impl From<AccessibleTenant> for AccessibleTenantResponse {
-    fn from(tenant: AccessibleTenant) -> Self {
+impl From<WorkspaceUser> for WorkspaceUserResponse {
+    fn from(user: WorkspaceUser) -> Self {
         Self {
-            id: tenant.id,
-            code: tenant.code,
-            name: tenant.name,
+            id: user.id,
+            name: user.name,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct WorkspaceResponse {
+    pub id: String,
+    pub scope: &'static str,
+    #[serde(rename = "tenantId", skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<SnowflakeId>,
+    pub name: String,
+}
+
+impl From<Workspace> for WorkspaceResponse {
+    fn from(workspace: Workspace) -> Self {
+        Self {
+            id: workspace.id,
+            scope: match workspace.scope {
+                WorkspaceScope::Platform => "PLATFORM",
+                WorkspaceScope::Tenant => "TENANT",
+            },
+            tenant_id: workspace.tenant_id,
+            name: workspace.name,
         }
     }
 }
