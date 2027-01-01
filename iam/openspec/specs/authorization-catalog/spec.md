@@ -29,7 +29,7 @@ Permission MUST 由已注册 Resource 与一个 `action` 组成，`code` MUST �
 - **THEN** 目录校验失败，该候选权限不得被持久化或授予
 
 ### Requirement: 可信目录同步
-资源与权限目录 MUST 由版本化代码声明、版本化 SQL 数据迁移或可信 seed 流程维护，运行期租户管理员和普通业务请求 MUST NOT 创建、改名、改 scope 或删除安全权限。seed 同步 MUST 幂等、按稳定 code 更新描述与状态，并将代码中移除的定义停用而非复用 code。首次可信 SQL 数据源 MUST 包含与发布版本代码一致的 9 个资源/27 个权限，保留兼容既有定义的 ID，语义冲突或已停用定义 MUST 拒绝而非覆盖；已发布 SQL MUST NOT 随未来目录修改而重写。当后续代码下线某资源或权限时，seed 同步 MUST 将旧定义标记为 `disabled` 并从系统角色模板撤回对应授权，使运行期 active 目录与当前代码声明一致，同时保留旧定义的 ID 与历史审计。
+资源与权限目录 MUST 由版本化代码声明、版本化 SQL 数据迁移或可信 seed 流程维护，运行期租户管理员和普通业务请求 MUST NOT 创建、改名、改 scope 或删除安全权限。seed 同步 MUST 幂等、按稳定 code 更新描述与状态，并将代码中移除的定义停用而非复用 code。已发布 SQL MUST NOT 随未来目录修改而重写，后续目录变更 MUST 通过新增迁移或显式 seed 交付，使完整迁移后的 active 目录与当前代码声明一致。当后续代码下线某资源或权限时，seed MUST 将旧定义标记为 `disabled` 并从系统角色模板撤回授权，同时保留旧 ID 与历史审计。
 
 #### Scenario: 幂等同步与停用
 - **WHEN** 可信同步连续执行两次相同目录，随后目录移除某个权限并重新同步
@@ -41,7 +41,7 @@ Permission MUST 由已注册 Resource 与一个 `action` 组成，`code` MUST �
 
 #### Scenario: SQL 初始化目录经 seed 收敛到当前代码
 - **WHEN** 对未初始化的新数据库应用首次 SQL 数据迁移，再执行可信 seed 同步并检查当前 active 目录与系统角色模板
-- **THEN** 初始数据已包含当前 9 个资源/27 个权限；seed 后 active 资源 code/scope、权限 code/resource/action 与当前代码声明一致，无额外重复、停用定义或成功审计，重复 seed 保持幂等
+- **THEN** 完整迁移后 active 目录包含当前 10 个资源/28 个权限，`iam:overview:read` 保留新增时的冻结 ID；seed 后 active 资源 code/scope、权限 code/resource/action 与当前代码声明一致，无额外重复、停用定义或成功审计，重复 seed 保持幂等
 
 #### Scenario: 已发布快照保持不可变
 - **WHEN** 后续版本增删资源、权限或模板授权

@@ -18,6 +18,7 @@ pub struct Services {
     pub tenant: crate::TenantService,
     pub member: crate::MemberService,
     pub member_commands: crate::MemberUseCases,
+    pub overview: crate::OverviewService,
     pub catalog: crate::CatalogService,
     pub role: crate::RoleService,
     pub authorization: crate::AuthorizationService,
@@ -40,6 +41,7 @@ impl Services {
         let tenant = crate::TenantService::new(pool.clone(), ids.clone(), audit.clone());
         let member = crate::MemberService::new(pool.clone());
         let member_commands = crate::MemberUseCases::new(pool.clone(), ids.clone(), audit.clone());
+        let overview = crate::OverviewService::new(pool.clone());
         let catalog = crate::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
         let role = crate::RoleService::new(pool.clone(), ids.clone(), audit.clone());
         let authorization = crate::AuthorizationService::new(pool.clone());
@@ -57,6 +59,7 @@ impl Services {
             tenant,
             member,
             member_commands,
+            overview,
             catalog,
             role,
             authorization,

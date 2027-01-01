@@ -65,9 +65,9 @@ async fn initialization_is_single_atomic_and_irreversible(pool: PgPool) {
     b.unwrap();
     verify_schema(&pool).await.unwrap();
     let status = migration_status(&pool).await.unwrap();
-    assert_eq!(status.len(), 7);
+    assert_eq!(status.len(), 8);
     assert!(status.iter().all(|(_, done)| *done));
-    assert_eq!(status.last(), Some(&(202612310001, true)));
+    assert_eq!(status.last(), Some(&(202701010001, true)));
     let counts: (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM tenants), (SELECT count(*) FROM users),
          (SELECT count(*) FROM resources), (SELECT count(*) FROM permissions),
@@ -78,7 +78,7 @@ async fn initialization_is_single_atomic_and_irreversible(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(counts, (1, 1, 9, 27, 2, 27, 1, 0, 1, 1));
+    assert_eq!(counts, (1, 1, 10, 28, 2, 28, 1, 0, 1, 1));
     let subjects: (String,String,String,String,String,String) = sqlx::query_as(
         "SELECT t.code,t.name,t.status,u.username,u.email,u.status FROM tenants t CROSS JOIN users u"
     ).fetch_one(&pool).await.unwrap();
@@ -94,7 +94,7 @@ async fn initialization_is_single_atomic_and_irreversible(pool: PgPool) {
         )
     );
     let audits = snapshot(&pool).await;
-    assert_eq!(audits.len(), 71);
+    assert_eq!(audits.len(), 74);
     migrate_up(&pool).await.unwrap();
     for steps in [1, 7] {
         assert_eq!(migrate_down(&pool, steps).await, Err(DbError::Migration));
@@ -110,6 +110,127 @@ async fn initialization_is_single_atomic_and_irreversible(pool: PgPool) {
     let bad_audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE actor_type <> 'system' OR actor_id IS NOT NULL OR result <> 'success' OR before_data IS NOT NULL OR after_data::text LIKE '%@%' OR EXISTS (SELECT 1 FROM jsonb_object_keys(after_data) k WHERE k NOT IN ('code','name','status','version'))")
         .fetch_one(&pool).await.unwrap();
     assert_eq!(bad_audits, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn overview_permission_migration_grants_every_existing_tenant_admin(pool: PgPool) {
+    historical(&pool).await;
+    sqlx::raw_sql(
+        "INSERT INTO tenants (id, code, name) VALUES (5001, 'existing', 'Existing Tenant');
+         INSERT INTO roles (id, tenant_id, domain, code, name, is_system)
+         VALUES (5002, 5001, 'tenant:5001', 'tenant_admin', 'Tenant Administrator', true);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    migrate_up(&pool).await.unwrap();
+    verify_schema(&pool).await.unwrap();
+
+    let catalog: (i64, i64, String, String, String) = sqlx::query_as(
+        "SELECT r.id, p.id, r.name, r.scope, p.code
+         FROM permissions p JOIN resources r ON r.id = p.resource_id
+         WHERE p.code = 'iam:overview:read'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        catalog,
+        (
+            132421436785549312,
+            132421436785549313,
+            "Tenant Overview".into(),
+            "tenant".into(),
+            "iam:overview:read".into()
+        )
+    );
+
+    let grants: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT r.tenant_id, r.id, rp.id, p.id
+         FROM role_permissions rp
+         JOIN roles r ON r.domain = rp.domain AND r.id = rp.role_id
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE r.code = 'tenant_admin' AND r.is_system AND p.code = 'iam:overview:read'
+         ORDER BY r.tenant_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let default_tenant: i64 = sqlx::query_scalar("SELECT id FROM tenants WHERE code = 'default'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        grants,
+        vec![
+            (5001, 5002, 132421436789743616, 132421436785549313),
+            (
+                default_tenant,
+                132036530616135758,
+                132421436789743617,
+                132421436785549313
+            )
+        ]
+    );
+
+    let grant_audits: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT id, tenant_id, resource_id, request_id::text
+         FROM audit_events
+         WHERE action = 'role.permission.grant'
+           AND actor_type = 'system' AND actor_id IS NULL
+           AND result = 'success'
+           AND after_data->>'code' = 'iam:overview:read'
+         ORDER BY tenant_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        grant_audits,
+        vec![
+            (
+                132421436793937920,
+                5001,
+                5002,
+                "01a2d0ad-0972-7081-aae0-000000000001".into()
+            ),
+            (
+                132421436793937921,
+                default_tenant,
+                132036530616135758,
+                "01a2d0ad-0972-7081-aae0-000000000002".into()
+            )
+        ]
+    );
+    let catalog_audits: Vec<(i64, String, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT id, action, tenant_id, resource_id
+         FROM audit_events
+         WHERE action IN ('catalog.resource.sync', 'catalog.permission.sync')
+           AND id >= 132421436785549314
+         ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        catalog_audits,
+        vec![
+            (
+                132421436785549314,
+                "catalog.resource.sync".into(),
+                None,
+                132421436785549312
+            ),
+            (
+                132421436785549315,
+                "catalog.permission.sync".into(),
+                None,
+                132421436785549313
+            )
+        ]
+    );
+    assert_eq!(snapshot(&pool).await.len(), 75);
 }
 
 #[sqlx::test(migrations = false)]
@@ -130,7 +251,7 @@ async fn initialization_conflicts_preserve_previous_data(pool: PgPool) {
         assert_eq!(snapshot(&pool).await.len(), 0);
         assert_eq!(
             migration_status(&pool).await.unwrap().last(),
-            Some(&(202612310001, false))
+            Some(&(202701010001, false))
         );
         // Remove only this test's occupied fixture, never production migration metadata.
         sqlx::raw_sql(
@@ -166,7 +287,7 @@ async fn compatible_old_catalog_keeps_real_ids_and_only_audits_inserts(pool: PgP
             1004
         )
     );
-    assert_eq!(snapshot(&pool).await.len(), 67);
+    assert_eq!(snapshot(&pool).await.len(), 70);
     let assigned_role: i64 = sqlx::query_scalar("SELECT role_id FROM platform_user_roles")
         .fetch_one(&pool)
         .await
@@ -187,7 +308,7 @@ async fn audit_or_relation_fault_rolls_back_entire_data_version_and_allows_retry
         assert_eq!(total, 0);
         assert_eq!(
             migration_status(&pool).await.unwrap().last(),
-            Some(&(202612310001, false))
+            Some(&(202701010001, false))
         );
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "DROP TRIGGER reject_initial ON {table}; DROP FUNCTION reject_initial_write();"
@@ -197,7 +318,7 @@ async fn audit_or_relation_fault_rolls_back_entire_data_version_and_allows_retry
         .unwrap();
     }
     migrate_up(&pool).await.unwrap();
-    assert_eq!(snapshot(&pool).await.len(), 71);
+    assert_eq!(snapshot(&pool).await.len(), 74);
 }
 
 #[sqlx::test(migrations = false)]
@@ -249,7 +370,7 @@ async fn legacy_202612290002_seed_is_upgraded_in_place_without_losing_credential
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(counts, (1, 1, 1, 0, 0, 0, 1, 1, 1));
+    assert_eq!(counts, (1, 1, 1, 1, 1, 1, 1, 1, 1));
     let member: (i64, i64, i64, String) = sqlx::query_as(
         "SELECT m.id, m.tenant_id, r.role_id, m.status
          FROM tenant_members m JOIN tenant_member_roles r ON r.member_id = m.id",
@@ -282,7 +403,7 @@ async fn legacy_202612290002_seed_is_upgraded_in_place_without_losing_credential
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(migrations, 8);
+    assert_eq!(migrations, 9);
     let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_events ORDER BY id")
         .fetch_all(&pool)
         .await
@@ -293,16 +414,19 @@ async fn legacy_202612290002_seed_is_upgraded_in_place_without_losing_credential
             "iam.initialize",
             "member.create",
             "role.assign",
-            "iam.initialize"
+            "iam.initialize",
+            "catalog.resource.sync",
+            "catalog.permission.sync",
+            "role.permission.grant"
         ]
     );
     let status = migration_status(&pool).await.unwrap();
-    assert_eq!(status.len(), 7);
+    assert_eq!(status.len(), 8);
     assert!(status.iter().all(|(_, applied)| *applied));
-    assert_eq!(status.last(), Some(&(202612310001, true)));
+    assert_eq!(status.last(), Some(&(202701010001, true)));
 
     migrate_up(&pool).await.unwrap();
-    assert_eq!(snapshot(&pool).await.len(), 4);
+    assert_eq!(snapshot(&pool).await.len(), 7);
     assert_eq!(migrate_down(&pool, 1).await, Err(DbError::Migration));
 }
 
@@ -338,7 +462,7 @@ async fn legacy_upgrade_rejects_obsolete_permission_used_by_custom_role(pool: Pg
     assert_eq!(remaining, 1);
     assert_eq!(
         migration_status(&pool).await.unwrap().last(),
-        Some(&(202612310001, false))
+        Some(&(202701010001, false))
     );
 }
 

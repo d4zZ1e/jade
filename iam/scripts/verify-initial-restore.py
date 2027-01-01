@@ -83,14 +83,14 @@ try:
         assert sql(restored, "SELECT count(*) FROM audit_events WHERE action='fixture.pre_initial'") == "1"
         assert sql(restored, "SELECT count(*) FROM _sqlx_migrations WHERE success") == "6"
         image_migrate(restored, "up")
-        assert sql(restored, "SELECT count(*) FROM _sqlx_migrations WHERE success") == "7"
-        assert sql(restored, "SELECT count(*) FROM audit_events") == "72"
+        assert sql(restored, "SELECT count(*) FROM _sqlx_migrations WHERE success") == "8"
+        assert sql(restored, "SELECT count(*) FROM audit_events") == "75"
         assert sql(restored, "SELECT count(*) FROM user_credentials") == "0"
         latest = sql(restored, metadata_sql)
         image_migrate(restored, "down", "--steps", "1", success=False)
         image_migrate(restored, "up")
         assert sql(restored, metadata_sql) == latest
-        assert sql(restored, "SELECT count(*) FROM audit_events") == "72"
+        assert sql(restored, "SELECT count(*) FROM audit_events") == "75"
         assert sql(source, metadata_sql) == metadata
         print("Pre-initialization backup/restore passed: historical metadata/owners/audit preserved; matching image applied data once, retained no credentials and rejected irreversible down.")
 finally:

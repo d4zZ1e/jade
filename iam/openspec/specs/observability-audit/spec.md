@@ -70,7 +70,11 @@
 
 #### Scenario: 初始化授权系统审计
 - **WHEN** SQL 数据迁移新增初始租户、用户、目录、系统角色、角色权限、初始平台管理员分配、`default` 成员及 `tenant_admin` 分配
-- **THEN** 实际新增关系（71 条，含 `iam.initialize`）具有稳定动作、system actor、准确目标 ID 与相应域，`default` 成员和租户域角色事件带目标 `tenant_id`；快照仅含批准字段，不包含凭据、完整 SQL 或占位邮箱
+- **THEN** 实际新增关系（`202612310001` 写入 71 条，含 `iam.initialize`）具有稳定动作、system actor、准确目标 ID 与相应域，`default` 成员和租户域角色事件带目标 `tenant_id`；快照仅含批准字段，不包含凭据、完整 SQL 或占位邮箱
+
+#### Scenario: 租户总览权限迁移审计
+- **WHEN** `202701010001` 新增 `iam:overview` 资源、`iam:overview:read` 权限并为既有 `tenant_admin` 系统角色补授该权限
+- **THEN** 写入 1 条 `catalog.resource.sync`、1 条 `catalog.permission.sync`（`tenant_id IS NULL`），并为每个既有 `tenant_admin` 写入 1 条带目标 `tenant_id` 与角色 `resource_id` 的 `role.permission.grant` system 成功事件；新库默认租户完整迁移共 74 条审计，payload 仅含批准标量键且不含描述或 SQL
 
 ### Requirement: 授权审计白名单
 授权审计的 `before_data`/`after_data` MUST 仅保留经批准的标量快照，例如 `code`、`name`、`status`、`version` 和权限编码；MUST NOT 保存完整请求体、扩展属性、权限目录备注中的自由文本、凭据、Token、Cookie 或原始 SQL 与约束错误。

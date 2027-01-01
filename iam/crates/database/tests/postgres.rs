@@ -7,7 +7,7 @@ use std::time::Duration;
 #[sqlx::test(migrations = false)]
 async fn migration_lifecycle(pool: PgPool) {
     historical_up(&pool).await.unwrap();
-    assert_eq!(migration_status(&pool).await.unwrap().len(), 7);
+    assert_eq!(migration_status(&pool).await.unwrap().len(), 8);
     assert_eq!(verify_schema(&pool).await, Err(DbError::Migration));
     let removed: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('public.snowflake_workers')::text")

@@ -15,7 +15,11 @@ API MUST 使用 `/api/v1/auth`、`/api/v1/users`、`/api/v1/tenants`、`/api/v1/
 
 #### Scenario: 仅开放已声明的平台管理范围
 - **WHEN** 检查当前版本实际路由与 OpenAPI paths
-- **THEN** 仅开放健康、认证、用户、凭据、租户生命周期、`/api/v1/tenant/members`、`/api/v1/tenant/roles`、`/api/v1/tenant/permissions`、租户角色权限与成员角色关系，以及 `/api/v1/platform/resources`、`/api/v1/platform/permissions`、`/api/v1/platform/roles` 与平台用户角色关系；`/api/v1/tenants/{tenant_id}/members...`、`/api/v1/platform/tenants/{tenant_id}/...` 不注册（404），`platform:member:*` 不在权限目录中；资源目录不提供运行期写路由，菜单与按钮不进入授权 API
+- **THEN** 仅开放健康、认证、用户、凭据、租户生命周期、`/api/v1/tenant/overview`、`/api/v1/tenant/members`、`/api/v1/tenant/roles`、`/api/v1/tenant/permissions`、租户角色权限与成员角色关系，以及 `/api/v1/platform/resources`、`/api/v1/platform/permissions`、`/api/v1/platform/roles` 与平台用户角色关系；`/api/v1/tenants/{tenant_id}/members...`、`/api/v1/platform/tenants/{tenant_id}/...` 不注册（404），`platform:member:*` 不在权限目录中；资源目录不提供运行期写路由，菜单与按钮不进入授权 API
+
+#### Scenario: 租户总览契约
+- **WHEN** 检查 OpenAPI 与真实路由中的 `GET /api/v1/tenant/overview`
+- **THEN** 该操作声明 `Tenant` 策略与 `iam:overview:read`，成功响应为统一成功信封与 19 字段 `TenantOverview` 白名单对象（含 `runtime_seconds`、成员/角色分项统计、可用权限数、成员角色分配数和角色权限授予数），不包含可写 `tenant_id` 或成员/角色明细数组，且 401/403/404/500 引用统一错误响应
 
 ### Requirement: 统一成功响应信封
 全部成功响应 MUST 使用 `application/json` 与统一信封 `{"code": 200, "message": "success", "data": ..., "request_id": "<uuid-v7>"}`，并将 HTTP 状态码固定为 200；`code` 为整数 200，`message` 固定为 `success`，`request_id` 为服务端生成的 UUID v7 且与 `x-request-id` Header 一致。创建类接口可保留 `Location`；无数据的成功操作 `data` 为 `null`；分页列表在顶层保留 `pagination` 字段。

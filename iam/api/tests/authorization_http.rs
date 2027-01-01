@@ -492,7 +492,7 @@ async fn tenant_authorization_http_contract_is_scoped_versioned_and_side_effect_
     .await;
     assert_eq!(catalog.status, StatusCode::OK);
     let catalog_body = catalog.json();
-    assert_eq!(catalog_body["pagination"]["total"], 10);
+    assert_eq!(catalog_body["pagination"]["total"], 11);
     assert!(
         catalog_body["data"]
             .as_array()
@@ -987,7 +987,7 @@ async fn platform_authorization_http_contract_keeps_tenant_internals_private(poo
     .await;
     assert_eq!(resources.status, StatusCode::OK);
     let resources_body = resources.json();
-    assert_eq!(resources_body["pagination"]["total"], 9);
+    assert_eq!(resources_body["pagination"]["total"], 10);
     assert!(
         resources_body["data"]
             .as_array()

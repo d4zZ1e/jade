@@ -26,6 +26,7 @@ pub fn build_router_with_security<B: SecurityBackend>(
     let business = crate::user::routes(business, state.clone(), security.clone());
     let business = crate::tenant::routes(business, state.clone(), security.clone());
     let business = crate::member::routes(business, state.clone(), security.clone());
+    let business = crate::overview::routes(business, state.clone(), security.clone());
     let business = crate::resource::routes(business, state.clone(), security.clone());
     let business = crate::role::routes(business, state.clone(), security.clone());
     let business = crate::credential::routes(business, state.clone(), security);
@@ -50,6 +51,7 @@ mod tests {
             crate::tenant::ROUTE_PERMISSIONS,
             crate::credential::ROUTE_PERMISSIONS,
             crate::member::ROUTE_PERMISSIONS,
+            crate::overview::ROUTE_PERMISSIONS,
             crate::resource::ROUTE_PERMISSIONS,
             crate::role::ROUTE_PERMISSIONS,
         ];

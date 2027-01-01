@@ -93,6 +93,12 @@ pub static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| Migrator {
             MigrationType::Simple,
             include_str!("../../../migrations/initial_data.sql"),
         ),
+        migration(
+            202701010001,
+            "tenant overview permission",
+            MigrationType::Simple,
+            include_str!("../../../migrations/202701010001_tenant_overview_permission.sql"),
+        ),
     ]),
     ignore_missing: true,
     ..Migrator::DEFAULT

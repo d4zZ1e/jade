@@ -425,7 +425,7 @@ mod tests {
                 .await
                 .unwrap()
                 .len(),
-            10
+            11
         );
         tx.rollback().await.unwrap();
     }

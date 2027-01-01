@@ -205,6 +205,13 @@ pub(crate) const PERMISSION_DEFINITIONS: &[PermissionDefinition] = &[
         resource_description: "Tenant role definitions and member role assignment.",
         action: "assign",
     },
+    PermissionDefinition {
+        resource_code: "iam:overview",
+        resource_name: "Tenant Overview",
+        scope: ResourceScope::Tenant,
+        resource_description: "Tenant workspace overview and aggregate statistics.",
+        action: "read",
+    },
 ];
 
 pub(crate) fn validate_definitions(
@@ -293,13 +300,13 @@ mod tests {
     #[test]
     fn static_catalog_is_complete_unique_valid_and_scoped() {
         validate_definitions(PERMISSION_DEFINITIONS).unwrap();
-        assert_eq!(PERMISSION_DEFINITIONS.len(), 27);
+        assert_eq!(PERMISSION_DEFINITIONS.len(), 28);
 
         let resource_codes: std::collections::BTreeSet<_> = PERMISSION_DEFINITIONS
             .iter()
             .map(|definition| definition.resource_code)
             .collect();
-        assert_eq!(resource_codes.len(), 9);
+        assert_eq!(resource_codes.len(), 10);
 
         let mut actual: Vec<(String, ResourceScope)> = PERMISSION_DEFINITIONS
             .iter()
@@ -310,6 +317,7 @@ mod tests {
         let mut expected = vec![
             ("iam:member:read", ResourceScope::Tenant),
             ("iam:member:write", ResourceScope::Tenant),
+            ("iam:overview:read", ResourceScope::Tenant),
             ("iam:permission:grant", ResourceScope::Tenant),
             ("iam:permission:read", ResourceScope::Tenant),
             ("iam:permission:revoke", ResourceScope::Tenant),

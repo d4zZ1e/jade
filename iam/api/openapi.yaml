@@ -1111,6 +1111,44 @@
         }
       }
     },
+    "/api/v1/tenant/overview": {
+      "get": {
+        "operationId": "tenant_overview",
+        "summary": "查询当前租户总览信息",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-route-policy": "Tenant",
+        "x-permission": "iam:overview:read",
+        "description": "返回当前可信租户的基础资料、自创建时间起的运行时长、成员状态统计、角色状态与系统/自定义统计、可用租户权限目录数量，以及成员角色分配和角色权限授予数量。所有统计在同一条 SQL 中按 TenantContext.tenant_id 限定，不接受客户端覆盖 tenant_id。",
+        "responses": {
+          "200": {
+            "description": "当前租户总览信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantOverviewSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
     "/api/v1/tenant/permissions": {
       "get": {
         "operationId": "tenant_permissions_list",
@@ -3160,6 +3198,142 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/Pagination"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "code": {
+            "type": "integer",
+            "const": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TenantOverview": {
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "code",
+          "name",
+          "status",
+          "created_at",
+          "updated_at",
+          "runtime_seconds",
+          "member_count",
+          "active_member_count",
+          "disabled_member_count",
+          "removed_member_count",
+          "role_count",
+          "active_role_count",
+          "disabled_role_count",
+          "system_role_count",
+          "custom_role_count",
+          "available_permission_count",
+          "member_role_assignment_count",
+          "role_permission_grant_count"
+        ],
+        "properties": {
+          "tenant_id": {
+            "$ref": "#/components/schemas/SnowflakeId"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runtime_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "自租户 created_at 起至数据库当前时间的整数秒数，不小于 0。"
+          },
+          "member_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "租户成员记录总数，包含 active、disabled 与 removed 历史记录。"
+          },
+          "active_member_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disabled_member_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "removed_member_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "role_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "租户角色总数，包含系统角色与自定义角色。"
+          },
+          "active_role_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disabled_role_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "system_role_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "custom_role_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "available_permission_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "当前 active 且 scope 为 tenant 的权限目录条目数量。"
+          },
+          "member_role_assignment_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "当前租户的成员角色分配关系总数。"
+          },
+          "role_permission_grant_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "当前租户角色权限授予关系总数。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TenantOverviewSuccess": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TenantOverview"
           },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"

@@ -63,7 +63,7 @@ async fn migration_cli_needs_no_worker_jwt_or_secret_and_repeated_up_keeps_audit
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(audits, 71);
+        assert_eq!(audits, 74);
     }
     let output = Command::new(env!("CARGO_BIN_EXE_api-server"))
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -486,7 +486,7 @@ async fn seed_is_idempotent_and_bootstrap_requires_active_user(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!((resources, permissions, roles, grants), (9, 27, 2, 27));
+    assert_eq!((resources, permissions, roles, grants), (10, 28, 2, 28));
     assert_eq!(assignments, 2);
     let success_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events \
@@ -682,7 +682,7 @@ async fn concurrent_seeds_with_distinct_workers_converge(pool: PgPool) {
             roles,
             grants
         ),
-        (9, 9, 27, 27, 1, 27)
+        (10, 10, 28, 28, 1, 28)
     );
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
         .fetch_one(&pool)

@@ -10,6 +10,7 @@ mod credential;
 mod error;
 mod health;
 mod member;
+mod overview;
 mod permission;
 mod resource;
 mod role;
@@ -31,6 +32,7 @@ pub use credential::{
 pub use member::{
     Member, MemberChanges, MemberError, MemberFilter, MemberService, MemberStatus, NewMember,
 };
+pub use overview::{OverviewError, OverviewService, TenantOverview};
 pub use permission::AuthorizationService;
 pub use permission::OwnershipRule;
 pub use resource::{

@@ -1172,6 +1172,7 @@ async fn auth_responses_carry_active_workspace_permission_codes(pool: PgPool) {
         vec![
             "iam:member:read",
             "iam:member:write",
+            "iam:overview:read",
             "iam:permission:grant",
             "iam:permission:read",
             "iam:permission:revoke",

@@ -43,7 +43,7 @@ Seed MUST 与结构迁移分离，显式执行并幂等；生产不得创建固�
 - **THEN** 依赖它的 API 不启动，运行账号没有额外获得结构修改权限
 
 ### Requirement: 版本化初始生产数据迁移
-首次 IAM 生产数据 MUST 以 `migrations/initial_data.sql`（迁移版本 `202612310001`）作为可信数据源交付，随 migrate up 在授权表结构就绪后自动执行，使用 SQLx 默认迁移锁、事务与 `_sqlx_migrations`，不维护第二套初始化记录。既有预发布版本 `202612290002` 的已应用记录 MAY 以原迁移校验和保留，并由 `202612310001` 按可信旧快照原地升级；其他未知或校验和不匹配的已应用版本 MUST 在迁移前拒绝。migrate MUST 不要求 JWT、worker_id、管理员密码或额外 bootstrap 命令；serve MUST 仍不执行迁移。
+首次 IAM 生产数据 MUST 以 `migrations/initial_data.sql`（迁移版本 `202612310001`）作为可信数据源交付，随 migrate up 在授权表结构就绪后自动执行，使用 SQLx 默认迁移锁、事务与 `_sqlx_migrations`，不维护第二套初始化记录。后续版本 `202701010001` MUST 作为独立的 up-only 数据迁移补齐租户总览目录权限、为全部既有 `tenant_admin` 系统角色授予 `iam:overview:read` 并写入相应 system 审计。既有预发布版本 `202612290002` 的已应用记录 MAY 以原迁移校验和保留，并由 `202612310001` 按可信旧快照原地升级；其他未知或校验和不匹配的已应用版本 MUST 在迁移前拒绝。migrate MUST 不要求 JWT、worker_id、管理员密码或额外 bootstrap 命令；serve MUST 仍不执行迁移。
 
 #### Scenario: 自动初始化与状态查询
 - **WHEN** 新数据库完成 migrate up 后查询 migrate status
@@ -66,14 +66,14 @@ seed MUST 继续同步当前目录和系统角色模板，停用后续代码下�
 
 #### Scenario: 初始数据内容完整
 - **WHEN** 新数据库完成可信初始数据 SQL
-- **THEN** 已写入当前 9 个资源、27 个权限、17/10 项系统角色授权、`default` 租户、`platform.admin`、初始平台角色分配，以及 `platform.admin` 在 `default` 的 active 成员关系和 `tenant_admin` 分配
+- **THEN** 完整迁移后已写入 10 个资源、28 个权限、17/11 项系统角色授权、`default` 租户、`platform.admin`、初始平台角色分配，以及 `platform.admin` 在 `default` 的 active 成员关系和 `tenant_admin` 分配
 
 #### Scenario: seed 维护与本地引导
 - **WHEN** 初始迁移完成后运行裸 seed，或对没有 active 成员的租户执行成对 bootstrap 参数
 - **THEN** 裸 seed 幂等同步目录与模板且不写凭据；bootstrap 在本地校验 active 租户与用户，幂等建立首个 active 成员与 `tenant_admin`，失败时记录固定原因的 system 审计
 
 ### Requirement: 初始数据版本不可自动撤销
-初始生产数据迁移 MUST 声明为无 down 文件的不可逆版本。自动 down MUST 在任何副作用前拒绝跨越该版本，不删除初始主体、共享目录、角色或审计，不修改迁移记录。文档 MUST 将迁移前备份恢复和经评审的前向修复作为恢复路径，不以清空迁移记录或伪造空 down 绕过边界。
+初始生产数据迁移 `202612310001` 与后续目录权限迁移 `202701010001` MUST 声明为无 down 文件的不可逆版本。自动 down MUST 在任何副作用前拒绝跨越这些版本，不删除初始主体、共享目录、租户总览权限、角色或审计，不修改迁移记录。文档 MUST 将迁移前备份恢复和经评审的前向修复作为恢复路径，不以清空迁移记录或伪造空 down 绕过边界。
 
 #### Scenario: down 触及初始化版本
 - **WHEN** 当前版本为初始化版本时执行 down --steps 1，或未来从更新版本申请跨越初始化版本的多步回滚

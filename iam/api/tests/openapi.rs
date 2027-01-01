@@ -140,6 +140,12 @@ fn openapi_matches_registered_routes_and_policies() {
             Some("iam:permission:read"),
         ),
         (
+            "/api/v1/tenant/overview",
+            "get",
+            "Tenant",
+            Some("iam:overview:read"),
+        ),
+        (
             "/api/v1/tenant/roles",
             "get",
             "Tenant",
@@ -288,7 +294,7 @@ fn openapi_matches_registered_routes_and_policies() {
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 28);
+    assert_eq!(paths.len(), 29);
     assert_eq!(operation_count, routes.len());
     for (path, method, policy, permission) in routes {
         let operation = &doc["paths"][path][method];
@@ -471,6 +477,7 @@ fn openapi_request_id_is_canonical_uuid_v7() {
         "CredentialMetadataSuccess",
         "TenantSuccess",
         "TenantListSuccess",
+        "TenantOverviewSuccess",
         "MemberSuccess",
         "MemberListSuccess",
         "ResourceSuccess",
@@ -490,6 +497,70 @@ fn openapi_request_id_is_canonical_uuid_v7() {
     assert_eq!(
         schemas["User"]["properties"]["id"]["$ref"],
         "#/components/schemas/SnowflakeId"
+    );
+}
+
+#[test]
+fn openapi_tenant_overview_contract_exposes_scoped_statistics() {
+    let doc = openapi();
+    let schemas = &doc["components"]["schemas"];
+    let overview = &schemas["TenantOverview"];
+    assert_eq!(
+        object_keys(&overview["properties"]),
+        vec![
+            "active_member_count",
+            "active_role_count",
+            "available_permission_count",
+            "code",
+            "created_at",
+            "custom_role_count",
+            "disabled_member_count",
+            "disabled_role_count",
+            "member_count",
+            "member_role_assignment_count",
+            "name",
+            "removed_member_count",
+            "role_count",
+            "role_permission_grant_count",
+            "runtime_seconds",
+            "status",
+            "system_role_count",
+            "tenant_id",
+            "updated_at",
+        ]
+    );
+    assert_eq!(overview["additionalProperties"], false);
+    assert_eq!(
+        overview["required"],
+        serde_json::json!([
+            "tenant_id",
+            "code",
+            "name",
+            "status",
+            "created_at",
+            "updated_at",
+            "runtime_seconds",
+            "member_count",
+            "active_member_count",
+            "disabled_member_count",
+            "removed_member_count",
+            "role_count",
+            "active_role_count",
+            "disabled_role_count",
+            "system_role_count",
+            "custom_role_count",
+            "available_permission_count",
+            "member_role_assignment_count",
+            "role_permission_grant_count"
+        ])
+    );
+    assert_eq!(
+        schemas["TenantOverviewSuccess"]["properties"]["data"]["$ref"],
+        "#/components/schemas/TenantOverview"
+    );
+    assert_eq!(
+        doc["paths"]["/api/v1/tenant/overview"]["get"]["x-permission"],
+        "iam:overview:read"
     );
 }
 

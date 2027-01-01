@@ -50,7 +50,7 @@ m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
 
 ## 资源与权限目录
 
-Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 Action 的组合。目录声明位于 `api/src/resource/catalog.rs`，当前登记 9 种 Resource、27 个 Permission：
+Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 Action 的组合。目录声明位于 `api/src/resource/catalog.rs`，当前登记 10 种 Resource、28 个 Permission：
 
 - 资源码使用稳定两段式 `<namespace>:<resource>`；权限码使用三段式 `<namespace>:<resource>:<action>`，例如 `iam:role:read`、`iam:role:create`、`iam:role:assign`、`iam:permission:grant`、`iam:permission:revoke`。
 - 平台权限使用独立 `platform:` 命名空间，例如 `platform:tenant:update`；租户 IAM 权限使用 `iam:` 命名空间。
@@ -64,7 +64,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 可信系统角色模板由 `api/src/role/system.rs` 声明，并由 `seed` 逐条同步明确权限码，不使用通配符：
 
 - 平台域 `platform_admin`：包含全部 17 个平台权限（用户、凭据、租户生命周期、资源/权限目录、平台权限、平台角色及平台用户角色分配）；不包含任何租户成员或租户角色管理权限。
-- 每个已存在租户的 `tenant_admin`：包含 10 个租户 IAM 权限（成员读写、权限目录读取与授权/撤销、角色读取/创建/更新/删除/分配）。
+- 每个已存在租户的 `tenant_admin`：包含 11 个租户 IAM 权限（租户总览读取、成员读写、权限目录读取与授权/撤销、角色读取/创建/更新/删除/分配）。
 - 系统角色由可信初始化/同步维护。普通角色管理接口尝试 PATCH、DELETE、授予或撤销系统角色权限均返回 409 `ROLE.SYSTEM_PROTECTED`；系统角色可按普通规则分配给 active 主体，分配只增加该主体的允许权限，不改变角色定义或跨租户生效。数据库另有 BEFORE DELETE trigger 拒绝删除 `is_system = true` 的角色。
 - 新租户创建后不会自动生成 `tenant_admin` 或任何成员，在显式重跑可信 `seed` 前保持默认拒绝；首个 active 成员与 `tenant_admin` 只能由 `seed --tenant-admin-tenant-id <id> --tenant-admin-user-id <id>` 初始化（租户与用户须为 active，幂等且不恢复 disabled/removed 成员），平台 HTTP 接口不能替租户添加成员或分配角色。
 
@@ -94,6 +94,7 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 
 | 方法 | 路径 | 权限码 |
 |---|---|---|
+| GET | `/api/v1/tenant/overview` | `iam:overview:read` |
 | GET | `/api/v1/tenant/permissions` | `iam:permission:read` |
 | GET | `/api/v1/tenant/roles` | `iam:role:read` |
 | POST | `/api/v1/tenant/roles` | `iam:role:create` |
@@ -166,8 +167,8 @@ Resource 表示资源类型而非业务记录；Permission 表示 Resource 与 A
 
 ## 可信 SQL 初始数据
 
-`migrations/initial_data.sql`（迁移版本 `202612310001`）是可信初始数据源：它固化当前 9 个资源、27 个权限、`platform_admin` 17 项平台授权、`default` 租户 `tenant_admin` 10 项租户授权、初始平台角色分配，以及 `platform.admin` 在 `default` 的 active 成员关系与 `tenant_admin` 分配；不增加权限或 HTTP 路由，也不写凭据。已应用预发布 `202612290002` 的旧卷会校验旧迁移校验和与可信主体后清理旧版 `platform:member` 目录与模板授权并补齐初始租户成员关系，保留已有凭据和业务数据。初始成员关系仅属于 `default`，是独立初始化事实，不由平台角色推导，也不使平台管理员获得其他租户的成员资格、租户域授权或跨租户 HTTP 管理能力。
+`migrations/initial_data.sql`（迁移版本 `202612310001`）是可信初始数据源：它固化其发布基线的 9 个资源、27 个权限、`platform_admin` 17 项平台授权、`default` 租户 `tenant_admin` 10 项租户授权、初始平台角色分配，以及 `platform.admin` 在 `default` 的 active 成员关系与 `tenant_admin` 分配；不写凭据。已应用预发布 `202612290002` 的旧卷会校验旧迁移校验和与可信主体后清理旧版 `platform:member` 目录与模板授权并补齐初始租户成员关系，保留已有凭据和业务数据。初始成员关系仅属于 `default`，是独立初始化事实，不由平台角色推导，也不使平台管理员获得其他租户的成员资格、租户域授权或跨租户 HTTP 管理能力。后续迁移 `202701010001` 追加 `iam:overview` 资源与 `iam:overview:read` 权限，并为每个既有 `tenant_admin` 系统角色补授该权限，使完整迁移后的当前目录为 10 个资源/28 个权限、`tenant_admin` 为 11 项租户授权。
 
-首次迁移复用语义一致的 active 目录/系统角色 ID 和资料，缺失则补齐；停用、安全语义冲突、普通角色占名或模板外授权均拒绝。已发布 SQL 不可随未来目录或模板修改而重写；后续变更通过运行可信 `seed` 同步交付（`CatalogService::sync` 停用已移除定义，`RoleService::sync_system_roles` 回收模板外授权），如需版本化 SQL 则只能新增后续迁移。新库完整迁移后 active 目录与两个系统角色模板已与当前代码一致，后续裸 `seed` 幂等且不追加成功审计；对 `default` 再执行租户管理员 bootstrap 也幂等。完整迁移测试同时核对目录、系统角色、默认成员和 71 条初始化审计；历史可逆 fixture 与完整迁移集成测试分开。
+首次迁移复用语义一致的 active 目录/系统角色 ID 和资料，缺失则补齐；停用、安全语义冲突、普通角色占名或模板外授权均拒绝。已发布 SQL 不可随未来目录或模板修改而重写；后续变更通过运行可信 `seed` 同步交付（`CatalogService::sync` 停用已移除定义，`RoleService::sync_system_roles` 回收模板外授权），如需版本化 SQL 则只能新增后续迁移。新库完整迁移（含 `202701010001`）后 active 目录与两个系统角色模板已与当前代码一致，后续裸 `seed` 幂等且不追加成功审计；对 `default` 再执行租户管理员 bootstrap 也幂等。完整迁移测试同时核对目录、系统角色、默认成员和 74 条初始化审计；历史可逆 fixture 与完整迁移集成测试分开。
 
 SQL 成功审计与实际写入原子提交，失败由迁移非零退出及脱敏部署日志记录；现有 API 与 seed 独立失败审计保持不变。重复 migrate 不修复运营状态，裸 seed 不写凭据，显式密码初始化不恢复平台角色分配或初始租户成员关系。

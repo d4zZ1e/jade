@@ -46,19 +46,20 @@ API 错误使用 application/json 与稳定 MODULE.ERROR_NAME code；Json/Query/
 
 未认证请求返回 401，全局 User 不可用、缺少 active 平台角色分配或主体缺少对应目录权限返回 403，且 Handler 不会执行、不会产生业务 SQL 或副作用；`Platform` 路由不依赖令牌租户作用域，伪造的身份 Header 不改变结果。用户资源不提供 DELETE 方法（405）；凭据 DELETE 为显式撤销，成功返回 200 统一成功信封（data 为 null）。凭据密码字段只写，响应只包含五项元数据，错误与 统一错误信封 均不回显密码或 credential_hash。
 
-## 租户内成员路由
+## 租户内路由
 
 租户内入口全部声明 `Tenant` 策略，要求有效 Access Token、active 全局 User、令牌携带的租户作用域、active 目标租户与唯一 active 成员；通过后构造可信 `TenantContext`，再执行主体限流与授权钩子。授权只在 `tenant:<tenant_id>` 域查询当前 active 成员所持 active 角色的权限，平台角色与平台权限不会进入该域：
 
 | 方法 | 路径 | 权限 |
 |---|---|---|
+| GET | `/api/v1/tenant/overview` | `iam:overview:read` |
 | GET | `/api/v1/tenant/members` | `iam:member:read` |
 | POST | `/api/v1/tenant/members` | `iam:member:write` |
 | GET | `/api/v1/tenant/members/{member_id}` | `iam:member:read` |
 | PATCH | `/api/v1/tenant/members/{member_id}` | `iam:member:write` |
 | POST | `/api/v1/tenant/members/{member_id}/restore` | `iam:member:write` |
 
-租户内列表、创建与更新 DTO 拒绝未知字段和客户端 `tenant_id`；restore 无请求体。成员读取、计数、更新与恢复始终同时绑定 `TenantContext.tenant_id` 与 `member_id`，其他租户的成员 ID 返回 404 `MEMBER.NOT_FOUND`。成员管理权限必须由当前租户 active 角色的显式授权提供，active 成员关系本身不授予管理权限，仅有平台角色也不能通过租户路由；上表即当前路由声明，与 Casbin 目录及 OpenAPI 保持一致。角色、权限目录与成员角色管理路由见 [统一授权体系](authorization.md)，其他错误契约见 [租户管理](tenants.md)、[成员管理](members.md) 与 `api/openapi.yaml`。
+租户总览在单条 SQL 中按可信 `TenantContext.tenant_id` 聚合租户资料、运行时长、成员与角色统计及授权关系统计，不接受客户端覆盖作用域，也不返回成员或角色明细列表。租户内列表、创建与更新 DTO 拒绝未知字段和客户端 `tenant_id`；restore 无请求体。成员读取、计数、更新与恢复始终同时绑定 `TenantContext.tenant_id` 与 `member_id`，其他租户的成员 ID 返回 404 `MEMBER.NOT_FOUND`。成员管理权限必须由当前租户 active 角色的显式授权提供，active 成员关系本身不授予管理权限，仅有平台角色也不能通过租户路由；上表即当前路由声明，与 Casbin 目录及 OpenAPI 保持一致。角色、权限目录与成员角色管理路由见 [统一授权体系](authorization.md)，其他错误契约见 [租户管理](tenants.md)、[成员管理](members.md) 与 `api/openapi.yaml`。
 
 生产 `build_router` 使用 `JwtSecurityBackend` 验证 Access Token、校验全局 User 状态、解析成员并接入 `AuthorizationService`；登录会向用户返回一对 JWT，但该身份本身不包含 Platform、Tenant 或具名权限，因此仅持登录 Access Token 访问上述租户路由时，缺少 active 成员返回 403 `TENANT.ACCESS_DENIED`，只有成员而无显式角色授权返回 403 `AUTH.PERMISSION_DENIED`。未携带、格式错误、签名错误、过期、issuer/audience 不符或使用 Refresh Token 时，在 User 状态校验、租户解析、主体限流、授权与 Handler 前返回 401 `AUTH.AUTHENTICATION_REQUIRED`。测试可通过 `build_router_with_security` 注入安全后端验证权限矩阵，并通过 `build_router` 与真实数据库验证生产 Casbin 链路。OpenAPI 中每个操作同时声明 `x-route-policy` 与 `x-permission`，与上表及 `api/tests/openapi.rs`、`api/tests/http_api.rs` 保持一致；认证接口契约见 [身份认证](authentication.md)。
 

@@ -38,6 +38,7 @@ pub(crate) const TENANT_ADMIN: SystemRoleTemplate = SystemRoleTemplate {
     permissions: &[
         "iam:member:read",
         "iam:member:write",
+        "iam:overview:read",
         "iam:permission:read",
         "iam:permission:grant",
         "iam:permission:revoke",
@@ -99,7 +100,7 @@ mod tests {
         validate_template(&PLATFORM_ADMIN).unwrap();
         validate_template(&TENANT_ADMIN).unwrap();
         assert_eq!(PLATFORM_ADMIN.permissions.len(), 17);
-        assert_eq!(TENANT_ADMIN.permissions.len(), 10);
+        assert_eq!(TENANT_ADMIN.permissions.len(), 11);
         for template in [PLATFORM_ADMIN, TENANT_ADMIN] {
             let unique: BTreeSet<_> = template.permissions.iter().copied().collect();
             assert_eq!(unique.len(), template.permissions.len());

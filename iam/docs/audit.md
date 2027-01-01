@@ -35,6 +35,8 @@ before_data/after_data 在入库前只保留 code/name/status/version 白名单�
 
 `202612310001`（数据源 `migrations/initial_data.sql`）在新库只对实际 INSERT RETURNING 的新增数据写 system 成功事件：tenant.create、user.create、catalog.resource.sync（9）、catalog.permission.sync（27）、role.create（2）、role.permission.grant（27）、平台域 role.assign（1）、default 租户 member.create（1）与租户域 role.assign（1），并以 iam.initialize 标记本版本成功，共 71 条。未变更的兼容旧对象不产生变更审计。已应用预发布 `202612290002` 的旧卷仅追加实际新增的 member.create、租户域 role.assign 与新的 iam.initialize，共 3 条，保留旧审计与凭据。使用冻结正 Snowflake ID 和 UUID v7、实际执行时间，目标 ID 与域准确；payload 只包含 code/name/status/version，不含占位邮箱、SQL、描述、密码或 PHC。
 
+`202701010001`（`migrations/202701010001_tenant_overview_permission.sql`）继续对实际新增数据写入 system 成功事件：`catalog.resource.sync`（`iam:overview`）、`catalog.permission.sync`（`iam:overview:read`）各 1 条且 `tenant_id IS NULL`；对迁移时每个既有的 `tenant_admin` 系统角色写入 1 条 `role.permission.grant`，带目标 `tenant_id`、`resource_id` 为角色 ID，`after_data` 为 `{"code":"iam:overview:read","name":"Tenant Administrator","status":"active","version":1}`。新库默认租户因此新增 3 条审计（完整迁移共 74 条）；多租户既有库按实际租户数每条租户管理员新增一条授权审计。所有事件使用冻结或按既有分配规则推导的正 Snowflake ID、UUID v7 Request ID、`actor_type = 'system'`、`actor_id IS NULL`、`result = 'success'`，不包含描述、SQL 或操作者凭据。
+
 数据与成功审计由 SQLx 同事务提交，故障整体回滚。SQL 失败通过迁移任务非零退出及固定脱敏部署错误记录，不在已回滚 SQL 事务外伪造独立失败审计。该例外仅限版本化 SQL，不改变服务/API/seed 的失败审计。
 
 显式带密码调用 seed 的 credential.set 使用 actor_type=system、actor_id=NULL；新增时成功审计与凭据同连接同事务，已有跳过时无成功事件，失败回滚后独立记录固定失败原因。独立审计也不可写时非零退出并发出脱敏 audit.persistence_failed，不能将日志当作已持久化审计。目录同步、角色同步与凭据阶段分别提交。

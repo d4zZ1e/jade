@@ -2347,7 +2347,7 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(frozen, (9, 27, 17, 10));
+        assert_eq!(frozen, (10, 28, 17, 11));
 
         let (catalog, roles) = services(pool.clone());
         catalog.sync().await.unwrap();
@@ -2583,7 +2583,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(remaining.len(), 9);
+        assert_eq!(remaining.len(), 10);
         assert!(!remaining.iter().any(|code| code == "iam:role:assign"));
 
         roles.sync_system_roles().await.unwrap();
@@ -2597,7 +2597,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(restored.len(), 10);
+        assert_eq!(restored.len(), 11);
         assert!(restored.iter().any(|code| code == "iam:role:assign"));
     }
 

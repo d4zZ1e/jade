@@ -12,7 +12,7 @@
 初始 `default` 租户由可信 SQL 数据源直接准备 active 成员与 `tenant_admin`；对 `default` 再次执行上述成对参数是幂等的，不新增成员、角色关系或成功审计。`serve` 不触发目录或系统角色同步。新建租户后需显式重跑可信 seed 才会出现 `tenant_admin`；首个 active 成员与 `tenant_admin` 只能由上述成对参数在本地初始化，平台 HTTP 接口不提供跨租户成员或角色管理，空窗期保持默认拒绝。两个并发 seed 进程必须分配不同 worker；命令可安全重跑，重复执行不产生重复目录、角色或授权关系。
 ## 显式初始化管理员凭据
 
-正式数据已由 `migrations/initial_data.sql`（迁移版本 `202612310001`）自动准备。已应用预发布版本 `202612290002` 的既有卷会先校验原迁移校验和与可信主体后原地升级，保留已有凭据与业务数据；新库直接应用 `202612310001`。先完成 `migrate up`，然后使用独立 `APP_SNOWFLAKE__WORKER_ID` 执行：
+正式数据已由 `migrations/initial_data.sql`（迁移版本 `202612310001`）与后续权限迁移 `migrations/202701010001_tenant_overview_permission.sql`（版本 `202701010001`）自动准备。已应用预发布版本 `202612290002` 的既有卷会先校验原迁移校验和与可信主体后原地升级，保留已有凭据与业务数据；新库直接应用 `202612310001` 后应用 `202701010001`。先完成 `migrate up`，然后使用独立 `APP_SNOWFLAKE__WORKER_ID` 执行：
 
 ```sh
 api-server seed --initial-admin-password "${INITIAL_ADMIN_PASSWORD:?临时提供初始密码}"
@@ -35,3 +35,5 @@ ordinal 对应：0 租户，1 用户，2–10 资源，11–37 权限，38–39 
 40–66 模板授权，67 平台角色分配，68 初始租户成员，69 初始租户成员角色分配。
 completion 字段用于 `iam.initialize`。
 兼容旧目录时，已有对象保留实际 ID；未插入对象的候选 ID 和审计 ID 不使用。
+
+`migrations/202701010001_tenant_overview_permission.sql` 不属于 `initial-iam-ids.json` 的一次性初始数据快照；它使用独立冻结 Snowflake 批次（worker 1022）写入 `iam:overview` 资源、`iam:overview:read` 权限及目录审计，并按稳定的角色 ID 顺序为迁移时所有既有 `tenant_admin` 系统角色生成授权与审计关系。已发布数据迁移文件不可重新生成或改写。
