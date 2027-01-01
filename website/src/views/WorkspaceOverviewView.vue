@@ -1,138 +1,632 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { NAlert, NButton, NSkeleton } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
+import { useTenantOverview } from '@/composables/useTenantOverview'
+import { navigationFor, TENANT_WORKSPACE_PATH } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
-const workspace = computed(() => auth.currentWorkspace)
-const tenantId = computed(() =>
-  workspace.value?.scope === 'TENANT' ? workspace.value.tenantId : '—',
+const { overview, loading, error, load } = useTenantOverview()
+const numberFormatter = new Intl.NumberFormat('zh-CN')
+const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+const workspaceKey = computed(() => {
+  const workspace = auth.currentWorkspace
+  return workspace?.scope === 'TENANT' ? `${workspace.id}:${workspace.tenantId}` : ''
+})
+
+watch(
+  workspaceKey,
+  (key) => {
+    if (key) void load()
+  },
+  { immediate: true },
 )
+
+const statusLabel = computed(() => (overview.value?.status === 'active' ? '已启用' : '已停用'))
+const statusAriaLabel = computed(
+  () => `租户状态：${overview.value?.status === 'active' ? '已启用' : '已停用'}`,
+)
+const runtimeLabel = computed(() => {
+  if (!overview.value) return '—'
+  const total = overview.value.runtime_seconds
+  if (total < 60) return '不足 1 分钟'
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`
+  if (hours > 0) return minutes > 0 ? `${hours} 小时 ${minutes} 分钟` : `${hours} 小时`
+  return `${minutes} 分钟`
+})
+const createdAt = computed(() =>
+  overview.value ? dateFormatter.format(new Date(overview.value.created_at)) : '—',
+)
+const updatedAt = computed(() =>
+  overview.value ? dateTimeFormatter.format(new Date(overview.value.updated_at)) : '—',
+)
+const quickLinks = computed(() =>
+  navigationFor('TENANT', auth.permissions).filter((item) => item.path !== TENANT_WORKSPACE_PATH),
+)
+const formatCount = (value: number) => numberFormatter.format(value)
 </script>
 
 <template>
-  <div class="workspace-overview">
-    <h1 class="sr-only">工作空间概览</h1>
-    <section class="panel overview-card" aria-labelledby="workspace-overview-title">
-      <div class="overview-head">
-        <span class="overview-mark"><AppIcon name="tenant" :size="22" /></span>
-        <div class="overview-copy">
-          <h2 id="workspace-overview-title">{{ workspace?.name ?? '工作空间' }}</h2>
-          <p>租户工作空间</p>
+  <div class="tenant-overview">
+    <h1 class="sr-only">租户总览</h1>
+
+    <div v-if="loading" class="overview-loading" role="status" aria-live="polite">
+      <span class="sr-only">正在加载租户总览…</span>
+      <div class="panel hero-card skeleton-hero" aria-hidden="true">
+        <NSkeleton circle :width="44" :height="44" />
+        <div class="skeleton-copy">
+          <NSkeleton text style="width: 180px" />
+          <NSkeleton text style="width: 230px" />
         </div>
-        <span class="overview-badge">已进入</span>
       </div>
-      <dl class="overview-details">
-        <div>
-          <dt>工作空间 ID</dt>
-          <dd>
-            <code>{{ workspace?.id ?? '—' }}</code>
-          </dd>
+      <div class="metric-grid" aria-hidden="true">
+        <div v-for="index in 4" :key="index" class="panel metric-card">
+          <NSkeleton text style="width: 72px" />
+          <NSkeleton text style="width: 96px; height: 30px; margin-top: 6px" />
+          <NSkeleton text style="width: 82%; margin-top: 8px" />
         </div>
-        <div>
-          <dt>租户 ID</dt>
-          <dd>
-            <code>{{ tenantId }}</code>
-          </dd>
+      </div>
+      <div class="panel skeleton-panel" aria-hidden="true">
+        <NSkeleton text style="width: 88px" />
+        <NSkeleton text :repeat="3" style="margin-top: 12px" />
+      </div>
+    </div>
+
+    <section v-else-if="error" class="panel overview-error-panel">
+      <NAlert type="error" title="租户总览加载失败" role="alert">
+        <div class="error-body">
+          <p>{{ error }}</p>
+          <NButton size="small" @click="load">重试</NButton>
         </div>
-        <div>
-          <dt>当前账号</dt>
-          <dd>{{ auth.displayName }}</dd>
-        </div>
-      </dl>
-      <p class="overview-note">可通过侧栏的工作空间选择器随时切换平台或租户工作空间。</p>
+      </NAlert>
     </section>
+
+    <template v-else-if="overview">
+      <section class="panel hero-card" aria-labelledby="tenant-overview-name">
+        <div class="hero-main">
+          <span class="tenant-mark"><AppIcon name="tenant" :size="23" /></span>
+          <div class="hero-copy">
+            <div class="hero-title-row">
+              <h2 id="tenant-overview-name" class="tenant-name">{{ overview.name }}</h2>
+              <span
+                class="status-badge"
+                :class="{ 'is-disabled': overview.status === 'disabled' }"
+                :aria-label="statusAriaLabel"
+              >
+                <span class="status-dot" aria-hidden="true"></span>
+                {{ statusLabel }}
+              </span>
+            </div>
+            <p class="hero-meta">
+              <code>{{ overview.code }}</code>
+              <span class="meta-divider" aria-hidden="true">·</span>
+              <span>已运行 {{ runtimeLabel }}</span>
+            </p>
+          </div>
+        </div>
+        <NButton size="small" :loading="loading" :disabled="loading" @click="load">刷新</NButton>
+      </section>
+
+      <section class="metric-grid" aria-label="租户关键指标">
+        <article class="panel metric-card">
+          <div class="metric-head">
+            <span class="metric-icon"><AppIcon name="member" :size="17" /></span>
+            <h3 class="metric-label">成员</h3>
+          </div>
+          <p class="metric-value">
+            {{ formatCount(overview.member_count) }}
+            <span class="metric-unit">人</span>
+          </p>
+          <div class="metric-bar" aria-hidden="true">
+            <span class="segment-active" :style="{ flexGrow: overview.active_member_count }"></span>
+            <span
+              class="segment-disabled"
+              :style="{ flexGrow: overview.disabled_member_count }"
+            ></span>
+            <span class="segment-muted" :style="{ flexGrow: overview.removed_member_count }"></span>
+          </div>
+          <div class="metric-breakdown">
+            <span class="breakdown-item">
+              <i class="breakdown-dot is-active" aria-hidden="true"></i>
+              启用
+              <b>{{ formatCount(overview.active_member_count) }}</b>
+            </span>
+            <span class="breakdown-item">
+              <i class="breakdown-dot is-disabled" aria-hidden="true"></i>
+              停用
+              <b>{{ formatCount(overview.disabled_member_count) }}</b>
+            </span>
+            <span class="breakdown-item">
+              <i class="breakdown-dot is-muted" aria-hidden="true"></i>
+              移除
+              <b>{{ formatCount(overview.removed_member_count) }}</b>
+            </span>
+          </div>
+        </article>
+
+        <article class="panel metric-card">
+          <div class="metric-head">
+            <span class="metric-icon"><AppIcon name="role" :size="17" /></span>
+            <h3 class="metric-label">角色</h3>
+          </div>
+          <p class="metric-value">
+            {{ formatCount(overview.role_count) }}
+            <span class="metric-unit">个</span>
+          </p>
+          <div class="metric-bar" aria-hidden="true">
+            <span class="segment-active" :style="{ flexGrow: overview.active_role_count }"></span>
+            <span
+              class="segment-disabled"
+              :style="{ flexGrow: overview.disabled_role_count }"
+            ></span>
+          </div>
+          <div class="metric-breakdown">
+            <span class="breakdown-item">
+              <i class="breakdown-dot is-active" aria-hidden="true"></i>
+              启用
+              <b>{{ formatCount(overview.active_role_count) }}</b>
+            </span>
+            <span class="breakdown-item">
+              <i class="breakdown-dot is-disabled" aria-hidden="true"></i>
+              停用
+              <b>{{ formatCount(overview.disabled_role_count) }}</b>
+            </span>
+          </div>
+          <p class="metric-foot">
+            系统
+            <b>{{ formatCount(overview.system_role_count) }}</b>
+            <span aria-hidden="true">·</span>
+            自定义
+            <b>{{ formatCount(overview.custom_role_count) }}</b>
+          </p>
+        </article>
+
+        <article class="panel metric-card">
+          <div class="metric-head">
+            <span class="metric-icon"><AppIcon name="lock" :size="17" /></span>
+            <h3 class="metric-label">可用权限</h3>
+          </div>
+          <p class="metric-value">
+            {{ formatCount(overview.available_permission_count) }}
+            <span class="metric-unit">项</span>
+          </p>
+          <p class="metric-foot">
+            已授予
+            <b>{{ formatCount(overview.role_permission_grant_count) }}</b>
+            项
+          </p>
+        </article>
+
+        <article class="panel metric-card">
+          <div class="metric-head">
+            <span class="metric-icon"><AppIcon name="check" :size="17" /></span>
+            <h3 class="metric-label">角色分配</h3>
+          </div>
+          <p class="metric-value">
+            {{ formatCount(overview.member_role_assignment_count) }}
+            <span class="metric-unit">项</span>
+          </p>
+          <p class="metric-foot">成员与角色关联</p>
+        </article>
+      </section>
+
+      <div class="overview-lower" :class="{ 'has-quick-links': quickLinks.length > 0 }">
+        <section class="panel info-card" aria-labelledby="tenant-info-title">
+          <h2 id="tenant-info-title" class="section-title">租户信息</h2>
+          <dl class="tenant-facts">
+            <div class="tenant-fact">
+              <dt>租户 ID</dt>
+              <dd>
+                <code>{{ overview.tenant_id }}</code>
+              </dd>
+            </div>
+            <div class="tenant-fact">
+              <dt>租户编码</dt>
+              <dd>
+                <code>{{ overview.code }}</code>
+              </dd>
+            </div>
+            <div class="tenant-fact">
+              <dt>创建时间</dt>
+              <dd>
+                <time :datetime="overview.created_at" title="按浏览器所在时区显示">
+                  {{ createdAt }}
+                </time>
+              </dd>
+            </div>
+            <div class="tenant-fact">
+              <dt>最近更新</dt>
+              <dd>
+                <time :datetime="overview.updated_at" title="按浏览器所在时区显示">
+                  {{ updatedAt }}
+                </time>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          v-if="quickLinks.length > 0"
+          class="panel quick-links-card"
+          aria-labelledby="tenant-quick-links-title"
+        >
+          <h2 id="tenant-quick-links-title" class="section-title">快捷入口</h2>
+          <nav class="quick-links" aria-label="租户快捷入口">
+            <RouterLink
+              v-for="item in quickLinks"
+              :key="item.path"
+              :to="item.path"
+              class="quick-link control-ripple"
+            >
+              <span class="quick-link-icon"><AppIcon :name="item.icon" :size="17" /></span>
+              <span class="quick-link-title">{{ item.title }}</span>
+              <AppIcon class="quick-link-arrow" name="arrow" :size="16" />
+            </RouterLink>
+          </nav>
+        </section>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.workspace-overview {
+.tenant-overview {
+  display: grid;
+  gap: var(--layout-gap, 12px);
+  min-width: 0;
+}
+.overview-loading {
   display: grid;
   gap: var(--layout-gap, 12px);
 }
-.overview-card {
-  display: grid;
+.hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 16px;
+  min-width: 0;
+  background: color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
 }
-.overview-head {
+.hero-main {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
-.overview-mark {
+.tenant-mark {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   flex: 0 0 auto;
   border-radius: calc(var(--radius-control, 8px) + 2px);
   background: color-mix(in srgb, var(--color-primary) 11%, var(--color-surface));
   color: var(--color-primary);
 }
-.overview-copy {
-  flex: 1;
+.hero-copy {
+  display: grid;
+  gap: 3px;
   min-width: 0;
 }
-.overview-copy h2 {
+.hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tenant-name {
+  font-size: 18px;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.overview-copy p {
-  margin-top: 2px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-.overview-badge {
+.status-badge {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 10px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
   flex: 0 0 auto;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
   color: var(--color-primary);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
-.overview-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 12px;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-control, 8px);
-  background: color-mix(in srgb, var(--color-primary) 3%, var(--color-surface));
+.status-badge.is-disabled {
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+  color: var(--color-danger);
 }
-.overview-details div {
+.status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hero-meta code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text-muted) 8%, var(--color-surface));
+  color: var(--color-text);
+  font-size: 12px;
+}
+.meta-divider {
+  opacity: 0.55;
+}
+.metric-grid {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--layout-gap, 12px);
+}
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
 }
-.overview-details dt {
+.metric-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.metric-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: calc(var(--radius-control, 8px) - 1px);
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-surface));
+  color: var(--color-primary);
+}
+.metric-label {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.metric-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--color-text);
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.metric-unit {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.metric-bar {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-text-muted) 12%, transparent);
+}
+.metric-bar span {
+  flex-basis: 0;
+  min-width: 0;
+}
+.segment-active {
+  background: var(--color-primary);
+}
+.segment-disabled {
+  background: color-mix(in srgb, var(--color-danger) 65%, var(--color-surface));
+}
+.segment-muted {
+  background: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-surface));
+}
+.metric-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.breakdown-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.breakdown-item b,
+.metric-foot b {
+  color: var(--color-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.breakdown-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.breakdown-dot.is-active {
+  background: var(--color-primary);
+}
+.breakdown-dot.is-disabled {
+  background: color-mix(in srgb, var(--color-danger) 65%, var(--color-surface));
+}
+.breakdown-dot.is-muted {
+  background: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-surface));
+}
+.metric-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.metric-breakdown + .metric-foot {
+  margin-top: 0;
+}
+.overview-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--layout-gap, 12px);
+}
+.overview-lower.has-quick-links {
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+}
+.section-title {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.tenant-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.tenant-fact {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control, 8px);
+  background: color-mix(in srgb, var(--color-primary) 2%, var(--color-surface));
+}
+.tenant-fact dt {
   color: var(--color-text-muted);
   font-size: 12px;
 }
-.overview-details dd {
+.tenant-fact dd {
   margin: 0;
+  min-width: 0;
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-.overview-details code {
+.tenant-fact code {
   font-size: 12px;
 }
-.overview-note {
-  color: var(--color-text-muted);
-  font-size: 13px;
-  line-height: 1.7;
+.quick-links {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
 }
-@media (max-width: 767px) {
-  .overview-head {
+.quick-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+.quick-link:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-divider));
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+}
+.quick-link-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: calc(var(--radius-control, 8px) - 1px);
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-surface));
+  color: var(--color-primary);
+}
+.quick-link-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+.quick-link-arrow {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+}
+.overview-error-panel :deep(.n-alert-body__content) {
+  display: grid;
+}
+.error-body {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.skeleton-hero {
+  min-height: 72px;
+}
+.skeleton-copy {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+}
+.skeleton-panel {
+  min-height: 126px;
+}
+@media (max-width: 1023px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .overview-lower.has-quick-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .hero-card {
     flex-wrap: wrap;
   }
-  .overview-badge {
-    margin-left: 54px;
+  .metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tenant-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  .quick-link {
+    min-height: 48px;
   }
 }
 </style>

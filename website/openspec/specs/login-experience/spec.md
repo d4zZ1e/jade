@@ -248,12 +248,12 @@
 #### Scenario: Scoped navigation menus
 
 - **WHEN** 当前工作空间为 `PLATFORM`
-- **THEN** 主导航展示租户管理、用户管理与角色管理，不展示租户工作空间概览
+- **THEN** 主导航展示租户管理、用户管理与角色管理，不展示租户总览
 
 #### Scenario: Tenant navigation and scope guard
 
 - **WHEN** 当前工作空间为 `TENANT`
-- **THEN** 主导航仅展示工作空间概览；直接访问平台页面时守卫回到当前租户工作空间首页，不从用户名或标识推断平台权限
+- **THEN** 主导航展示租户工作空间内当前权限可访问的入口；直接访问平台页面时守卫回到租户首个可访问页面，不从用户名或标识推断平台权限
 
 ### Requirement: Tab session lifecycle
 

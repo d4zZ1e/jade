@@ -73,10 +73,11 @@ export const workspacePages: readonly WorkspacePage[] = [
   {
     name: 'workspace-overview',
     path: TENANT_WORKSPACE_PATH,
-    title: '工作空间概览',
+    title: '租户总览',
     icon: 'workspace',
-    description: '当前租户工作空间信息',
+    description: '当前租户信息与关键指标',
     scope: 'TENANT',
+    permission: 'iam:overview:read',
     component: () => import('@/views/WorkspaceOverviewView.vue'),
   },
   {

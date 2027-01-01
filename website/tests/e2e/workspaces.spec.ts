@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { installTenantListMock, installUserListMock } from './fixtures'
+import { installTenantListMock, installTenantOverviewMock, installUserListMock } from './fixtures'
 
 const authSessionKey = 'jade-scaffold:auth:v1'
 const workspaceUser = { id: '9007199254740993', name: 'Jade' }
@@ -35,6 +35,7 @@ const openNavigationIfMobile = async (page: Page) => {
 
 test.beforeEach(async ({ page }) => {
   await installTenantListMock(page)
+  await installTenantOverviewMock(page)
   await installUserListMock(page)
 })
 
@@ -80,14 +81,15 @@ test('无工作空间账号进入选择页显示空状态并可退出', async ({
   expect(await page.evaluate((key) => sessionStorage.getItem(key), authSessionKey)).toBe(null)
 })
 
-test('租户工作空间只展示租户菜单，访问平台页面回到工作空间首页', async ({ page }) => {
+test('租户工作空间只展示租户菜单，访问平台页面回到租户总览', async ({ page }) => {
   await seedSession(page, sessionWith({ selectedWorkspaceId: 'tenant:1001' }))
   await page.goto('/workspace')
-  await expect(page.getByRole('main', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(page.getByRole('main', { name: '租户总览', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '测试租户', exact: true })).toBeVisible()
   await openNavigationIfMobile(page)
   const navigation = page.getByRole('navigation', { name: '主导航' })
   await expect(navigation.getByRole('link')).toHaveCount(3)
-  await expect(navigation.getByRole('link', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '租户总览', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '成员管理', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '角色管理', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveCount(0)

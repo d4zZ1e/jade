@@ -66,7 +66,7 @@ const makeRouter = (base = '/') =>
         path: '/workspace',
         name: 'workspace-home',
         component: {},
-        meta: { workspaceScope: 'TENANT' },
+        meta: { workspaceScope: 'TENANT', permission: 'iam:overview:read' },
       },
       {
         path: '/members',
@@ -362,7 +362,20 @@ describe('路由登录守卫', () => {
     expect(router.currentRoute.value.path).toBe('/tenants')
   })
 
-  it('租户工作空间不受平台权限码影响，租户权限码为空仍可访问概览', async () => {
+  it('租户工作空间按租户总览权限码放行，不受平台权限码影响', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': ['iam:overview:read'] },
+      }),
+    )
+    await router.push('/workspace')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+  })
+
+  it('租户空权限集合进入无访问权限页且不产生循环', async () => {
     const { router } = setup(
       session(undefined, undefined, {
         selectedWorkspaceId: 'tenant:1001',
@@ -370,9 +383,24 @@ describe('路由登录守卫', () => {
       }),
     )
     await router.push('/workspace')
-    expect(router.currentRoute.value.path).toBe('/workspace')
-    await router.push('/tenants')
-    expect(router.currentRoute.value.path).toBe('/workspace')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+    await router.push('/members')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+    await router.push('/')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+  })
+
+  it('仅有成员权限时租户首页进入成员管理', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': ['iam:member:read'] },
+      }),
+    )
+    await router.push('/workspace')
+    expect(router.currentRoute.value.path).toBe('/members')
+    await router.push('/tenant-roles')
+    expect(router.currentRoute.value.path).toBe('/members')
   })
 
   it('租户成员管理按租户域读权限放行，缺失时回到概览', async () => {
@@ -389,7 +417,7 @@ describe('路由登录守卫', () => {
     const denied = setup(
       session(undefined, undefined, {
         selectedWorkspaceId: 'tenant:1001',
-        permissions: { 'tenant:1001': [] },
+        permissions: { 'tenant:1001': ['iam:overview:read'] },
       }),
     ).router
     await denied.push('/members')
@@ -410,7 +438,7 @@ describe('路由登录守卫', () => {
     const denied = setup(
       session(undefined, undefined, {
         selectedWorkspaceId: 'tenant:1001',
-        permissions: { 'tenant:1001': ['iam:member:read'] },
+        permissions: { 'tenant:1001': ['iam:overview:read', 'iam:member:read'] },
       }),
     ).router
     await denied.push('/tenant-roles')
@@ -433,7 +461,10 @@ describe('路由登录守卫', () => {
     const { auth, router } = setup(
       session(undefined, undefined, {
         selectedWorkspaceId: 'tenant:1001',
-        permissions: { platform: ['platform:user:read'], 'tenant:1001': [] },
+        permissions: {
+          platform: ['platform:user:read'],
+          'tenant:1001': ['iam:overview:read'],
+        },
       }),
     )
     await router.push('/workspace')

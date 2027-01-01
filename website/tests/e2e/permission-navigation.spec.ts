@@ -51,7 +51,7 @@ test('平台空间无可访问菜单时进入无访问权限页', async ({ page 
   await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(0)
 })
 
-test('租户空间菜单不因空权限集合隐藏且仍拒绝平台地址', async ({ page }) => {
+test('租户空间空权限集合进入无访问权限页', async ({ page }) => {
   await seedSession(
     page,
     sessionWith({
@@ -60,12 +60,27 @@ test('租户空间菜单不因空权限集合隐藏且仍拒绝平台地址', as
     }),
   )
   await page.goto('/workspace')
+  await expect(page).toHaveURL('/forbidden')
+  await expect(page.getByRole('heading', { name: '当前账号没有访问该页面的权限' })).toBeVisible()
+  await openNavigationIfMobile(page)
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(0)
+})
+
+test('租户空间按总览读取权限展示租户总览并拒绝平台地址', async ({ page }) => {
+  await seedSession(
+    page,
+    sessionWith({
+      selectedWorkspaceId: 'tenant:1001',
+      permissions: { 'tenant:1001': ['iam:overview:read'] },
+    }),
+  )
+  await page.goto('/workspace')
   await expect(page).toHaveURL('/workspace')
-  await expect(page.getByRole('main', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(page.getByRole('main', { name: '租户总览', exact: true })).toBeVisible()
   await openNavigationIfMobile(page)
   const navigation = page.getByRole('navigation', { name: '主导航' })
   await expect(navigation.getByRole('link')).toHaveCount(1)
-  await expect(navigation.getByRole('link', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '租户总览', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '成员管理', exact: true })).toHaveCount(0)
   await page.goto('/tenants')
   await expect(page).toHaveURL('/workspace')
@@ -73,12 +88,25 @@ test('租户空间菜单不因空权限集合隐藏且仍拒绝平台地址', as
   await expect(page).toHaveURL('/workspace')
 })
 
-test('租户空间按成员读取权限展示成员管理并拦截未授权地址', async ({ page }) => {
+test('仅有成员读取权限时租户首页进入成员管理', async ({ page }) => {
   await seedSession(
     page,
     sessionWith({
       selectedWorkspaceId: 'tenant:1001',
       permissions: { 'tenant:1001': ['iam:member:read'] },
+    }),
+  )
+  await page.goto('/workspace')
+  await expect(page).toHaveURL('/members')
+  await expect(page.getByRole('main', { name: '成员管理', exact: true })).toBeVisible()
+})
+
+test('租户空间按成员读取权限展示成员管理并拦截未授权地址', async ({ page }) => {
+  await seedSession(
+    page,
+    sessionWith({
+      selectedWorkspaceId: 'tenant:1001',
+      permissions: { 'tenant:1001': ['iam:overview:read', 'iam:member:read'] },
     }),
   )
   await page.goto('/workspace')
@@ -96,7 +124,7 @@ test('租户空间按角色读取权限展示角色管理并拦截未授权地�
     page,
     sessionWith({
       selectedWorkspaceId: 'tenant:1001',
-      permissions: { 'tenant:1001': ['iam:role:read'] },
+      permissions: { 'tenant:1001': ['iam:overview:read', 'iam:role:read'] },
     }),
   )
   await page.goto('/workspace')

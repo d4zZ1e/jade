@@ -23,9 +23,9 @@ describe('主导航按工作空间范围过滤', () => {
     ])
   })
 
-  it('租户工作空间展示概览、成员与角色管理，概览不要求权限码', () => {
+  it('租户工作空间展示租户总览、成员与角色管理并声明各自权限码', () => {
     expect(navigationFor('TENANT').map((item) => [item.path, item.permission])).toEqual([
-      [TENANT_WORKSPACE_PATH, undefined],
+      [TENANT_WORKSPACE_PATH, 'iam:overview:read'],
       ['/members', 'iam:member:read'],
       [TENANT_ROLES_PATH, 'iam:role:read'],
     ])
@@ -62,15 +62,16 @@ describe('主导航按权限码过滤', () => {
     ).toEqual([])
   })
 
-  it('租户概览始终可见，成员与角色管理按读取权限展示', () => {
-    expect(navigationFor('TENANT', new Set()).map((item) => item.path)).toEqual([
-      TENANT_WORKSPACE_PATH,
-    ])
-    expect(navigationFor('TENANT', new Set(['platform:tenant:read']))).toHaveLength(1)
+  it('租户总览、成员与角色管理均按对应读取权限展示', () => {
+    expect(navigationFor('TENANT', new Set())).toEqual([])
+    expect(
+      navigationFor('TENANT', new Set(['iam:overview:read'])).map((item) => item.path),
+    ).toEqual([TENANT_WORKSPACE_PATH])
+    expect(navigationFor('TENANT', new Set(['platform:tenant:read']))).toEqual([])
     expect(
       navigationFor(
         'TENANT',
-        new Set(['iam:member:read', 'iam:role:read', 'platform:user:read']),
+        new Set(['iam:overview:read', 'iam:member:read', 'iam:role:read', 'platform:user:read']),
       ).map((item) => item.path),
     ).toEqual([TENANT_WORKSPACE_PATH, '/members', TENANT_ROLES_PATH])
   })

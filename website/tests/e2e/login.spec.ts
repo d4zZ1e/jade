@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { installAuthenticatedSession, installTenantListMock } from './fixtures'
+import {
+  installAuthenticatedSession,
+  installTenantListMock,
+  installTenantOverviewMock,
+} from './fixtures'
 
 const authSessionKey = 'jade-scaffold:auth:v1'
 const workspaceUser = { id: '9007199254740993', name: 'jade' }
@@ -58,6 +62,7 @@ const invalidCredentials = {
 
 test.beforeEach(async ({ page }) => {
   await installTenantListMock(page)
+  await installTenantOverviewMock(page)
   await page.route('**/api/v1/auth/login', (route) =>
     route.fulfill({ status: 401, json: invalidCredentials }),
   )
@@ -284,7 +289,7 @@ test('选择租户工作空间调用切换接口进入租户工作空间，侧�
     .getByRole('button', { name: '进入工作空间：团队租户（租户工作空间）', exact: true })
     .click()
   await expect(page).toHaveURL('/workspace')
-  await expect(page).toHaveTitle('工作空间概览 · Jade Scaffold')
+  await expect(page).toHaveTitle('租户总览 · Jade Scaffold')
   expect(body).toEqual({ tenant_id: '2001' })
   expect(authorization).toBe('Bearer e2e-access')
   const saved = JSON.parse(
@@ -302,7 +307,7 @@ test('选择租户工作空间调用切换接口进入租户工作空间，侧�
   ).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '主导航' })
   await expect(navigation.getByRole('link')).toHaveCount(3)
-  await expect(navigation.getByRole('link', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '租户总览', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '成员管理', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '角色管理', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveCount(0)

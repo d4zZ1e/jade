@@ -2,7 +2,7 @@
 
 ## 适用范围与来源
 
-面向开发者的通用 Web SPA 脚手架，覆盖平台工作空间的租户管理、用户管理、角色管理，租户工作空间概览、成员管理、成员角色分配与租户角色管理，以及统一登录、工作空间选择与 404。本文是全局唯一的视觉基线，统一收敛蓝白／深蓝配色、语义 token、`NScrollbar`、紧凑布局、控件边框波纹反馈与页面动效；页面级文档只记录布局或业务差异。当前采用已实现的紧凑信息管理布局，各类管理页面均仅保留状态筛选；后续管理页面沿用同一密度与内容结构。
+面向开发者的通用 Web SPA 脚手架，覆盖平台工作空间的租户管理、用户管理、角色管理，租户工作空间总览、成员管理、成员角色分配与租户角色管理，以及统一登录、工作空间选择与 404。本文是全局唯一的视觉基线，统一收敛蓝白／深蓝配色、语义 token、`NScrollbar`、紧凑布局、控件边框波纹反馈与页面动效；页面级文档只记录布局或业务差异。当前采用已实现的紧凑信息管理布局，各类管理页面均仅保留状态筛选；后续管理页面沿用同一密度与内容结构。
 
 工作台浅色与登录页共用蓝白语义色，深色工作台沿用蓝色主色。实际颜色统一由 `src/theme/tokens.ts` 提供 CSS 变量和 Naive UI overrides，控件外框波纹统一由 `src/styles/global.css` 的 `.control-ripple` 提供，页面动效的时长、缓动、距离与弹簧参数统一由 `src/theme/motion.ts` 提供；页面、组件与后续新增页面不得硬编码色值、复制波纹实现或散落动效参数。
 
@@ -19,6 +19,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 | [pages/users.md](pages/users.md)                             | 当前用户页的列、资料编辑、冲突关联、分页和弹窗差异                       |
 | [pages/roles.md](pages/roles.md)                             | 平台与租户角色页的列、权限树、系统角色只读、版本冲突恢复、分页和弹窗差异 |
 | [pages/members.md](pages/members.md)                         | 租户成员页的列、状态操作、编辑入口与编辑成员弹窗、恢复流程、分页差异     |
+| [pages/overview.md](pages/overview.md)                       | 租户总览的卡片层级、指标、快捷入口、异步状态与响应式差异                 |
 | [pages/login.md](pages/login.md)                             | 登录页独立布局、固定浅色和表单尺寸覆盖                                   |
 | [pages/workspaces.md](pages/workspaces.md)                   | 工作空间选择页复用登录双栏卡片、右栏替换与列表状态覆盖                   |
 | `src/theme/tokens.ts`、`src/styles/global.css`               | 语义 token、Naive UI overrides 与共享样式实现                            |
@@ -67,7 +68,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 
 ### 当前页面
 
-平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 平台角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间包含 `/workspace` 工作空间概览、`/members` 成员管理与 `/tenant-roles` 租户角色管理：概览展示当前工作空间、工作空间 ID、租户 ID 与账号信息，成员页管理当前租户的成员关系、成员信息与所属角色，差异见 [pages/members.md](pages/members.md)，租户角色页管理当前租户全部角色与权限绑定，差异见 [pages/roles.md](pages/roles.md)。主导航从 `src/router/navigation.ts` 的页面清单派生，先按 `workspace.scope` 区分，再按会话中该工作空间缓存的权限码过滤：登录响应缓存平台权限码，`switch-tenant` 响应缓存目标租户权限码，切回平台恢复平台缓存；平台三个入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码，成员管理要求 `iam:member:read`，租户角色管理要求 `iam:role:read`；成员页内的编辑入口与角色分配操作按 `iam:role:read`／`iam:role:assign` 权限快照控制，不新增成员页内导航项；当前空间没有缓存权限码时按范围展示全部入口。前端不从用户名或 Token 内容推断权限。根地址与单工作空间登录进入首个可访问首页：默认平台 `/tenants`、租户 `/workspace`。受限地址进入首个可访问首页，当前空间没有任何可访问页面时显示 `/forbidden` 无访问权限页。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
+平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 平台角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间包含 `/workspace` 租户总览、`/members` 成员管理与 `/tenant-roles` 租户角色管理：总览以卡片展示当前租户身份、成员与角色统计、权限与分配指标及快捷入口，差异见 [pages/overview.md](pages/overview.md)；成员页管理当前租户的成员关系、成员信息与所属角色，差异见 [pages/members.md](pages/members.md)；租户角色页管理当前租户全部角色与权限绑定，差异见 [pages/roles.md](pages/roles.md)。主导航从 `src/router/navigation.ts` 的页面清单派生，先按 `workspace.scope` 区分，再按会话中该工作空间缓存的权限码过滤：登录响应缓存平台权限码，`switch-tenant` 响应缓存目标租户权限码，切回平台恢复平台缓存；平台三个入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户总览要求 `iam:overview:read`，成员管理要求 `iam:member:read`，租户角色管理要求 `iam:role:read`；成员页内的编辑入口与角色分配操作按 `iam:role:read`／`iam:role:assign` 权限快照控制，不新增成员页内导航项；当前空间没有缓存权限码时按范围展示全部入口。前端不从用户名或 Token 内容推断权限。根地址与单工作空间登录进入首个可访问首页：默认平台 `/tenants`、租户 `/workspace`。受限地址进入首个可访问首页，当前空间没有任何可访问页面时显示 `/forbidden` 无访问权限页。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
 
 除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立固定蓝白浅色布局，只提供用户名与密码，不渲染工作台外壳，不改变已保存的工作台主题偏好，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 复用登录页固定浅色双栏卡片，在登录完成后以工作空间选择直接替换右栏登录表单，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
 
