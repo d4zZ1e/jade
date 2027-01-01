@@ -48,6 +48,15 @@ watch(
 )
 
 const roleSelectOpen = ref(false)
+const formatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+const formatTime = (value: string) => formatter.format(new Date(value))
 const roleOptions = computed(() =>
   availableRoles.value.map((role) => ({
     label: `${role.name}（${role.code}）`,
@@ -97,10 +106,10 @@ const handleShow = (value: boolean) => {
   <NModal
     :show="Boolean(member)"
     preset="card"
-    title="成员角色"
+    title="编辑成员"
     role="dialog"
     aria-modal="true"
-    aria-label="成员角色"
+    aria-label="编辑成员"
     class="member-role-modal"
     :style="{ width: 'min(600px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -121,17 +130,41 @@ const handleShow = (value: boolean) => {
         <AppIcon name="close" />
       </NButton>
     </template>
-    <p v-if="target" class="member-role-target">
-      <span>
-        用户
-        <code>{{ target.user_id }}</code>
-      </span>
-      <span>
-        成员
-        <code>{{ target.id }}</code>
-      </span>
-      <span class="member-role-status" :class="`is-${target.status}`">{{ statusText }}</span>
-    </p>
+    <section
+      v-if="target"
+      class="member-role-section member-role-info-section"
+      aria-labelledby="member-info-title"
+    >
+      <h3 id="member-info-title">成员信息</h3>
+      <dl class="member-role-info-grid">
+        <div class="member-role-info-item">
+          <dt>用户 ID</dt>
+          <dd>
+            <code>{{ target.user_id }}</code>
+          </dd>
+        </div>
+        <div class="member-role-info-item">
+          <dt>成员 ID</dt>
+          <dd>
+            <code>{{ target.id }}</code>
+          </dd>
+        </div>
+        <div class="member-role-info-item">
+          <dt>状态</dt>
+          <dd>
+            <span class="member-role-status" :class="`is-${target.status}`">{{ statusText }}</span>
+          </dd>
+        </div>
+        <div class="member-role-info-item">
+          <dt>创建时间</dt>
+          <dd>{{ formatTime(target.created_at) }}</dd>
+        </div>
+        <div class="member-role-info-item">
+          <dt>更新时间</dt>
+          <dd>{{ formatTime(target.updated_at) }}</dd>
+        </div>
+      </dl>
+    </section>
     <NAlert v-if="memberStatusNote" type="warning" class="member-role-note">
       {{ memberStatusNote }}
     </NAlert>
@@ -151,28 +184,28 @@ const handleShow = (value: boolean) => {
       :aria-busy="assignedLoading"
     >
       <div class="member-role-section-header">
-        <h3 id="assigned-roles-title">已分配角色</h3>
+        <h3 id="assigned-roles-title">所属角色</h3>
         <span class="muted">{{ assigned.length }} 项</span>
       </div>
       <div v-if="assignedLoading && !assigned.length" role="status" class="member-role-loading">
-        <p>正在加载已分配角色…</p>
+        <p>正在加载所属角色…</p>
         <NSkeleton text :repeat="2" />
       </div>
       <template v-else>
         <NAlert
           v-if="assignedError"
           type="error"
-          title="已分配角色加载失败"
+          title="所属角色加载失败"
           role="alert"
           class="member-role-error"
         >
           <p>{{ assignedError }}</p>
-          <NButton size="small" :disabled="saving" @click="retryAssigned">重试已分配角色</NButton>
+          <NButton size="small" :disabled="saving" @click="retryAssigned">重试所属角色</NButton>
         </NAlert>
         <div v-if="!assignedError && !assigned.length" class="member-role-empty">
-          <NEmpty description="暂无已分配角色" />
+          <NEmpty description="暂无所属角色" />
         </div>
-        <ul v-if="assigned.length" class="member-role-list" aria-label="已分配角色列表">
+        <ul v-if="assigned.length" class="member-role-list" aria-label="所属角色列表">
           <li v-for="role in assigned" :key="role.id" class="member-role-item">
             <div class="member-role-summary">
               <span class="member-role-name">{{ role.name }}</span>
@@ -284,16 +317,27 @@ const handleShow = (value: boolean) => {
 </template>
 
 <style scoped>
-.member-role-target {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 12px;
+.member-role-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.member-role-info-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.member-role-info-item dt {
   font-size: 12px;
   color: var(--color-text-muted);
 }
-.member-role-target code {
+.member-role-info-item dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.member-role-info-item code {
   font-size: 12px;
   overflow-wrap: anywhere;
 }

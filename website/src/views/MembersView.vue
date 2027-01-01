@@ -115,10 +115,10 @@ const columns: DataTableColumns<Member> = [
               text: true,
               type: 'primary',
               disabled: saving.value,
-              'aria-label': `管理成员角色 ${row.user_id}`,
+              'aria-label': `编辑成员 ${row.user_id}`,
               onClick: () => openRoles(row),
             },
-            { default: () => '角色' },
+            { default: () => '编辑' },
           )
         : null
       if (row.status === 'removed') {

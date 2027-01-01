@@ -74,7 +74,7 @@
 
 ### Requirement: Member status transitions and explicit restore
 
-页面 MUST 仅展示与当前状态匹配的状态操作：已启用成员可“停用”或“移除”，已停用成员可“启用”或“移除”，已移除成员只可“恢复”。启用、停用与移除 MUST 先显示目标成员和动作影响确认，确认后分别提交 `active`、`disabled`、`removed`；恢复 MUST 调用显式恢复接口并回到启用状态，沿用原成员 ID 与创建时间。取消 MUST 不发送请求；页面 MUST NOT 提供成员硬删除入口。操作成功后 SHALL 刷新当前筛选，若页码越界则回退至有效页。成员行角色入口与成员角色分配由 `member-role-management` 能力管理，不属于成员状态操作；停用或已移除成员仍可查看与取消既有角色。
+页面 MUST 仅展示与当前状态匹配的状态操作：已启用成员可“停用”或“移除”，已停用成员可“启用”或“移除”，已移除成员只可“恢复”。启用、停用与移除 MUST 先显示目标成员和动作影响确认，确认后分别提交 `active`、`disabled`、`removed`；恢复 MUST 调用显式恢复接口并回到启用状态，沿用原成员 ID 与创建时间。取消 MUST 不发送请求；页面 MUST NOT 提供成员硬删除入口。操作成功后 SHALL 刷新当前筛选，若页码越界则回退至有效页。成员行“编辑”入口、成员信息与所属角色编辑由 `member-role-management` 能力管理，不属于成员状态操作；停用或已移除成员仍可查看与取消既有角色。
 
 #### Scenario: Disable and enable
 

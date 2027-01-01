@@ -48,3 +48,13 @@
 ## 边界说明
 
 浏览器自动测试使用隔离的本地会话与模拟接口数据，不访问真实 IAM 读写接口；尚未在真实服务上验证成员角色列表、租户 active 角色目录多页加载、分配、取消分配、系统角色操作、停用／已移除成员限制、非法成员与角色、重复操作幂等、租户访问拒绝与 403 权限拒绝。验证期间未修改 IAM 后端或接口契约。
+
+## 后续调整：成员行编辑入口
+
+成员管理页行内入口由“角色”改为“编辑”，可访问名称改为“编辑成员 <用户 ID>”；弹窗标题与可访问名称改为“编辑成员”，并新增“成员信息”定义列表展示用户 ID、成员 ID、状态、创建时间与更新时间。原“已分配角色”区域更名为“所属角色”，对应加载、空状态、失败与重试文案同步调整；`iam:role:read`／`iam:role:assign` 权限快照控制与 `PUT`／`DELETE` 角色分配、取消分配行为保持不变。
+
+- `./node_modules/.bin/vue-tsc --noEmit -p tsconfig.json`、`./node_modules/.bin/eslint . --max-warnings 0`、`./node_modules/.bin/prettier . --check`：通过。
+- `./node_modules/.bin/vitest run`：27 个文件、541 项测试通过。
+- `./node_modules/.bin/vite build`：通过。
+- `openspec validate --specs --strict`：10 项通过、0 失败。
+- 使用本机 Google Chrome 运行 `tests/e2e/members.spec.ts` 与 `tests/e2e/permission-navigation.spec.ts`（桌面与移动项目）：37 项通过、1 项按项目设计跳过（移动项目跳过桌面专属视口矩阵）；覆盖成员信息展示、所属角色加载与编辑、权限隐藏与只读、失败重试、键盘焦点及响应式无横向溢出。

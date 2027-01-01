@@ -289,9 +289,9 @@ const openCreate = async (page: Page) => {
   await page.getByRole('button', { name: '添加成员', exact: true }).click()
   return page.getByRole('dialog', { name: '添加成员', exact: true })
 }
-const openMemberRoles = async (page: Page, userId: string) => {
-  await page.getByRole('button', { name: `管理成员角色 ${userId}`, exact: true }).click()
-  const modal = page.getByRole('dialog', { name: '成员角色', exact: true })
+const openMemberEditor = async (page: Page, userId: string) => {
+  await page.getByRole('button', { name: `编辑成员 ${userId}`, exact: true }).click()
+  const modal = page.getByRole('dialog', { name: '编辑成员', exact: true })
   await expect(modal).toBeVisible()
   return modal
 }
@@ -454,7 +454,7 @@ test('成员角色分配、取消与系统角色取消形成完整闭环', async
   await page.goto('/members')
   if (isMobile) {
     for (const control of [
-      page.getByRole('button', { name: '管理成员角色 2001', exact: true }),
+      page.getByRole('button', { name: '编辑成员 2001', exact: true }),
       page.getByRole('button', { name: '停用成员 2001', exact: true }),
       page.getByRole('button', { name: '移除成员 2001', exact: true }),
     ]) {
@@ -463,10 +463,16 @@ test('成员角色分配、取消与系统角色取消形成完整闭环', async
       expect(box!.width).toBeGreaterThanOrEqual(43.9)
     }
   }
-  const modal = await openMemberRoles(page, '2001')
-  await expect(modal).toContainText('用户 2001')
-  await expect(modal).toContainText('成员 4001')
-  const assignedList = modal.getByRole('list', { name: '已分配角色列表' })
+  const modal = await openMemberEditor(page, '2001')
+  const info = modal.getByRole('region', { name: '成员信息', exact: true })
+  await expect(info).toContainText('用户 ID')
+  await expect(info).toContainText('2001')
+  await expect(info).toContainText('成员 ID')
+  await expect(info).toContainText('4001')
+  await expect(info).toContainText('已启用')
+  await expect(info).toContainText('创建时间')
+  await expect(info).toContainText('更新时间')
+  const assignedList = modal.getByRole('list', { name: '所属角色列表' })
   await expect(assignedList).toContainText('租户管理员')
   await expect(assignedList).toContainText('tenant_admin')
   await expect(assignedList.getByText('系统角色', { exact: true })).toBeVisible()
@@ -538,9 +544,9 @@ test('停用与已移除成员可查看和取消角色但不能新增分配', as
     'iam:role:assign',
   ])
   await page.goto('/members')
-  const disabledModal = await openMemberRoles(page, '2002')
+  const disabledModal = await openMemberEditor(page, '2002')
   await expect(disabledModal).toContainText('该成员已停用，当前不能分配新角色')
-  await expect(disabledModal.getByRole('list', { name: '已分配角色列表' })).toContainText(
+  await expect(disabledModal.getByRole('list', { name: '所属角色列表' })).toContainText(
     '租户管理员',
   )
   await expect(disabledModal.getByRole('combobox', { name: '选择要分配的角色' })).toHaveCount(0)
@@ -557,9 +563,9 @@ test('停用与已移除成员可查看和取消角色但不能新增分配', as
   expect(state.writes).toEqual([{ method: 'DELETE', memberId: '4002', roleId: '5001', body: null }])
   await disabledModal.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(disabledModal).toBeHidden()
-  const removedModal = await openMemberRoles(page, '2003')
+  const removedModal = await openMemberEditor(page, '2003')
   await expect(removedModal).toContainText('该成员已移除，当前不能分配新角色')
-  await expect(removedModal.getByRole('list', { name: '已分配角色列表' })).toContainText('租户运营')
+  await expect(removedModal.getByRole('list', { name: '所属角色列表' })).toContainText('租户运营')
   await expect(removedModal.getByRole('combobox', { name: '选择要分配的角色' })).toHaveCount(0)
   await expect(
     removedModal.getByRole('button', { name: '取消分配角色 tenant_operator', exact: true }),
@@ -573,7 +579,7 @@ test('缺少角色读取权限时隐藏成员角色入口且不请求角色接�
   const state = await installMemberRoles(page)
   await seedTenantSession(page, ['iam:member:read', 'iam:member:write'])
   await page.goto('/members')
-  await expect(page.getByRole('button', { name: /^管理成员角色 / })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^编辑成员 / })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '停用成员 2001', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '启用成员 2002', exact: true })).toBeVisible()
   expect(state.catalogQueries).toHaveLength(0)
@@ -585,8 +591,8 @@ test('仅有角色读取权限时成员角色弹窗只读且不提供分配操�
   const state = await installMemberRoles(page, { '4001': ['5001'] })
   await seedTenantSession(page, ['iam:member:read', 'iam:role:read'])
   await page.goto('/members')
-  const modal = await openMemberRoles(page, '2001')
-  await expect(modal.getByRole('list', { name: '已分配角色列表' })).toContainText('租户管理员')
+  const modal = await openMemberEditor(page, '2001')
+  await expect(modal.getByRole('list', { name: '所属角色列表' })).toContainText('租户管理员')
   await expect(
     modal.getByText('当前账号仅可查看成员角色，分配或取消分配需要角色分配权限。'),
   ).toBeVisible()
@@ -605,8 +611,8 @@ test('权限快照缺失时展示角色入口并由后端 403 拒绝', async ({ 
   )
   await seedTenantSession(page, null)
   await page.goto('/members')
-  const modal = await openMemberRoles(page, '2001')
-  const assignedAlert = modal.getByRole('alert').filter({ hasText: '已分配角色加载失败' })
+  const modal = await openMemberEditor(page, '2001')
+  const assignedAlert = modal.getByRole('alert').filter({ hasText: '所属角色加载失败' })
   await expect(assignedAlert).toContainText('没有执行此操作的权限')
   await expect(assignedAlert).toContainText('member-role-test-request')
   await expect(modal.getByRole('alert').filter({ hasText: '可分配角色加载失败' })).toContainText(
@@ -624,14 +630,14 @@ test('成员角色加载与写入失败可分别重试', async ({ page }) => {
   )
   await seedTenantSession(page, ['iam:member:read', 'iam:role:read', 'iam:role:assign'])
   await page.goto('/members')
-  const modal = await openMemberRoles(page, '2001')
-  const assignedAlert = modal.getByRole('alert').filter({ hasText: '已分配角色加载失败' })
+  const modal = await openMemberEditor(page, '2001')
+  const assignedAlert = modal.getByRole('alert').filter({ hasText: '所属角色加载失败' })
   const catalogAlert = modal.getByRole('alert').filter({ hasText: '可分配角色加载失败' })
   await expect(assignedAlert).toContainText('角色服务暂不可用')
   await expect(catalogAlert).toContainText('角色服务暂不可用')
   state.assignedError = 0
-  await assignedAlert.getByRole('button', { name: '重试已分配角色', exact: true }).click()
-  await expect(modal.getByRole('list', { name: '已分配角色列表' })).toContainText('租户管理员')
+  await assignedAlert.getByRole('button', { name: '重试所属角色', exact: true }).click()
+  await expect(modal.getByRole('list', { name: '所属角色列表' })).toContainText('租户管理员')
   await expect(assignedAlert).toHaveCount(0)
   state.catalogError = 0
   await catalogAlert.getByRole('button', { name: '重试可选角色', exact: true }).click()
@@ -644,14 +650,14 @@ test('成员角色加载与写入失败可分别重试', async ({ page }) => {
   const mutationAlert = modal.getByRole('alert').filter({ hasText: '角色操作失败' })
   await expect(mutationAlert).toContainText('仅启用中的成员')
   await expect(mutationAlert).toContainText('member-role-test-request')
-  await expect(modal.getByRole('list', { name: '已分配角色列表' })).not.toContainText('租户运营')
+  await expect(modal.getByRole('list', { name: '所属角色列表' })).not.toContainText('租户运营')
   await expect(modal.locator('.member-role-select')).toContainText('租户运营（tenant_operator）')
   state.mutationError = 0
   await modal.getByRole('button', { name: '分配角色', exact: true }).click()
   await expect(
     modal.getByRole('status').filter({ hasText: '角色「租户运营（tenant_operator）」已分配。' }),
   ).toBeVisible()
-  await expect(modal.getByRole('list', { name: '已分配角色列表' })).toContainText('租户运营')
+  await expect(modal.getByRole('list', { name: '所属角色列表' })).toContainText('租户运营')
   expect(state.writes.filter((write) => write.method === 'PUT')).toHaveLength(2)
 })
 
@@ -660,10 +666,10 @@ test('键盘打开成员角色弹窗、关闭并恢复焦点', async ({ page }) 
   await installMemberRoles(page, { '4001': ['5001'] })
   await seedTenantSession(page, ['iam:member:read', 'iam:role:read', 'iam:role:assign'])
   await page.goto('/members')
-  const trigger = page.getByRole('button', { name: '管理成员角色 2001', exact: true })
+  const trigger = page.getByRole('button', { name: '编辑成员 2001', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
-  const modal = page.getByRole('dialog', { name: '成员角色', exact: true })
+  const modal = page.getByRole('dialog', { name: '编辑成员', exact: true })
   await expect(modal).toBeVisible()
   const select = modal.getByRole('combobox', { name: '选择要分配的角色' })
   await expect(select).toBeVisible()
@@ -775,7 +781,7 @@ test('各视口、浅深主题和减少动态效果下保持成员页双卡片�
       expect(box!.width).toBeLessThanOrEqual(viewport.width - 24)
       await modal.getByRole('button', { name: '取消', exact: true }).click()
       await expect(modal).toBeHidden()
-      const roleModal = await openMemberRoles(page, '2001')
+      const roleModal = await openMemberEditor(page, '2001')
       await expect(roleModal.getByRole('combobox', { name: '选择要分配的角色' })).toBeVisible()
       const roleBox = await roleModal.boundingBox()
       expect(roleBox!.x).toBeGreaterThanOrEqual(0)
