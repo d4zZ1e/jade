@@ -98,7 +98,7 @@
         "summary": "账号密码登录并签发 JWT",
         "security": [],
         "x-route-policy": "Public",
-        "description": "统一登录入口：按既有用户规则规范化 username 并验证 active 用户的独立密码凭据，只接受 username 与 password。字段缺失、未知（包括 tenant_id）或 JSON 格式错误返回 400；未知账号、停用账号、缺失凭据、错误密码或邮箱代替 username 统一返回 401 AUTH.INVALID_CREDENTIALS，不返回 422 凭据规则提示。成功签发无租户作用域 Token 并返回 Workspace 模型：user、按范围区分的 workspaces 与 defaultWorkspaceId；租户作用域通过 /api/v1/auth/switch-tenant 选择。不读取 Cookie 或 query Token。",
+        "description": "统一登录入口：按既有用户规则规范化 username 并验证 active 用户的独立密码凭据，只接受 username 与 password。字段缺失、未知（包括 tenant_id）或 JSON 格式错误返回 400；未知账号、停用账号、缺失凭据、错误密码或邮箱代替 username 统一返回 401 AUTH.INVALID_CREDENTIALS，不返回 422 凭据规则提示。成功签发无租户作用域 Token 并返回 Workspace 模型：user、按范围区分的 workspaces、defaultWorkspaceId，以及平台工作空间的有效权限码 permissions（没有 active 平台角色时为空数组）；租户作用域与租户权限码通过 /api/v1/auth/switch-tenant 选择获取。不读取 Cookie 或 query Token。",
         "requestBody": {
           "required": true,
           "content": {
@@ -111,7 +111,7 @@
         },
         "responses": {
           "200": {
-            "description": "登录成功，返回无租户作用域的 Access Token、Refresh Token、用户摘要、平台/租户 Workspace 列表与默认 Workspace",
+            "description": "登录成功，返回无租户作用域的 Access Token、Refresh Token、用户摘要、平台/租户 Workspace 列表、默认 Workspace 与平台工作空间权限码",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -214,7 +214,7 @@
           }
         ],
         "x-route-policy": "Authenticated",
-        "description": "需要有效 Access Token 且对应全局 User 为 active。只接受 tenant_id，服务端确认目标租户为 active 且该用户在目标租户下存在唯一 active 成员关系后，签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新的 Workspace 模型，其中 defaultWorkspaceId 为目标 tenant:<id>；不修改原 Token。未知、disabled、removed 成员或不存在/disabled 租户统一返回 403 TENANT.ACCESS_DENIED，不泄露原因。",
+        "description": "需要有效 Access Token 且对应全局 User 为 active。只接受 tenant_id，服务端确认目标租户为 active 且该用户在目标租户下存在唯一 active 成员关系后，签发携带目标租户作用域的新 Access Token 与 Refresh Token，并返回最新的 Workspace 模型与目标租户工作空间的有效权限码 permissions，其中 defaultWorkspaceId 为目标 tenant:<id>；不修改原 Token。未知、disabled、removed 成员或不存在/disabled 租户统一返回 403 TENANT.ACCESS_DENIED，不泄露原因。",
         "requestBody": {
           "required": true,
           "content": {
@@ -227,7 +227,7 @@
         },
         "responses": {
           "200": {
-            "description": "切换成功，返回目标租户作用域的新 Token 对与最新认证上下文",
+            "description": "切换成功，返回目标租户作用域的新 Token 对、最新认证上下文与目标租户工作空间权限码",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -2503,7 +2503,8 @@
           "refresh_expires_in",
           "user",
           "workspaces",
-          "defaultWorkspaceId"
+          "defaultWorkspaceId",
+          "permissions"
         ],
         "properties": {
           "token_type": {
@@ -2548,6 +2549,13 @@
               "null"
             ],
             "description": "建议进入的 Workspace。登录时优先选择租户 ID 最小的 active 租户工作区；没有租户工作区时平台管理员选择 platform；没有任何工作区时为 null。切换租户成功后为本次目标 tenant:<id>。"
+          },
+          "permissions": {
+            "type": "array",
+            "description": "当前响应面向工作空间的有效权限码快照，按字典序去重返回。登录响应为平台工作空间的有效权限码（没有 active 平台角色时为空数组）；切换租户响应为目标租户工作空间的有效权限码，不包含平台域权限；没有授权时为空数组。该列表只用于客户端菜单与页面直达提示，每次受保护请求仍由服务端实时授权。",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false

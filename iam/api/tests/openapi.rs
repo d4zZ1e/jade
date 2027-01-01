@@ -582,6 +582,7 @@ fn openapi_authentication_contract_is_public_and_write_only() {
             "access_token",
             "defaultWorkspaceId",
             "expires_in",
+            "permissions",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
@@ -612,8 +613,17 @@ fn openapi_authentication_contract_is_public_and_write_only() {
             "refresh_expires_in",
             "user",
             "workspaces",
-            "defaultWorkspaceId"
+            "defaultWorkspaceId",
+            "permissions"
         ])
+    );
+    assert_eq!(
+        login_response["properties"]["permissions"]["type"],
+        serde_json::json!("array")
+    );
+    assert_eq!(
+        login_response["properties"]["permissions"]["items"]["type"],
+        serde_json::json!("string")
     );
     assert_eq!(
         login_response["properties"]["user"]["$ref"],

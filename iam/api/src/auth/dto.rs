@@ -33,6 +33,7 @@ pub(super) struct LoginResponse {
     pub workspaces: Vec<WorkspaceResponse>,
     #[serde(rename = "defaultWorkspaceId")]
     pub default_workspace_id: Option<String>,
+    pub permissions: Vec<String>,
 }
 
 impl From<LoginSession> for LoginResponse {
@@ -52,6 +53,7 @@ impl From<LoginSession> for LoginResponse {
                 .map(WorkspaceResponse::from)
                 .collect(),
             default_workspace_id: session.context.default_workspace_id,
+            permissions: session.permissions,
         }
     }
 }

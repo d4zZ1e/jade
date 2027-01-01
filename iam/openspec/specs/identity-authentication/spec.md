@@ -29,7 +29,7 @@
 - **THEN** 四者的 HTTP 状态、code、message 与 data 相同（仅 request_id 各自独立），均不签发 Token
 
 ### Requirement: 登录签发一对 JWT 与 Workspace 模型
-登录成功 MUST 在 HTTP 200 的统一响应信封 `{"code":200,"message":"success","data":...,"request_id":"<uuid-v7>"}` 中返回 `access_token`、`refresh_token`、`token_type: Bearer`、`expires_in: 86400`、`refresh_expires_in: 1296000`、`user`、`workspaces` 与 `defaultWorkspaceId`。两个 Token MUST 为用途不同的 JWT，且不得包含 email、display_name 或 password。统一登录签发的两个 Token MUST 均不含 `tenant_id` 租户作用域。
+登录成功 MUST 在 HTTP 200 的统一响应信封 `{"code":200,"message":"success","data":...,"request_id":"<uuid-v7>"}` 中返回 `access_token`、`refresh_token`、`token_type: Bearer`、`expires_in: 86400`、`refresh_expires_in: 1296000`、`user`、`workspaces`、`defaultWorkspaceId` 与 `permissions`。两个 Token MUST 为用途不同的 JWT，且不得包含 email、display_name 或 password。统一登录签发的两个 Token MUST 均不含 `tenant_id` 租户作用域。
 
 #### Scenario: 响应与有效期
 - **WHEN** active 用户凭正确 password 登录
@@ -50,6 +50,22 @@
 #### Scenario: 平台管理员工作区不依赖租户成员
 - **WHEN** 具有 active 平台角色但没有租户成员关系的用户登录
 - **THEN** 登录成功，`workspaces` 只包含 `id: platform`、`scope: PLATFORM`、`name: 平台管理中心` 的项，`defaultWorkspaceId` 为 `platform`，两个 Token 均不含租户作用域
+
+### Requirement: 登录与租户切换返回工作空间权限码快照
+登录与 `switch-tenant` 成功响应 MUST 返回字符串数组 `permissions`，按字典序去重给出当前响应面向工作空间的有效权限码：登录响应 MUST 为平台工作空间的有效平台域权限码，没有 active 平台角色时为空数组；`switch-tenant` 响应 MUST 为目标租户工作空间的有效租户域权限码，MUST NOT 包含 `platform:*`。权限码 MUST 仅来源于 active 角色分配、active 角色、active `role_permissions` 授权、active 权限与 active 资源，且资源 scope MUST 与工作空间一致；停用或跨域授权 MUST NOT 出现在结果中。`permissions` 只是响应时点的菜单提示快照，MUST NOT 作为授权依据。
+
+#### Scenario: 平台工作空间权限码
+- **WHEN** active 用户通过一个 active 平台角色获得 `platform:tenant:read` 与 `platform:user:read` 授权并登录
+- **THEN** 登录响应 `data.permissions` 为 `["platform:tenant:read","platform:user:read"]`
+
+#### Scenario: 租户工作空间权限码
+- **GIVEN** 用户是某 active 租户的 active 成员且被分配该租户的 `tenant_admin` 角色
+- **WHEN** 用户成功调用 `switch-tenant` 切换到该租户
+- **THEN** 响应 `data.permissions` 为该租户 active 租户域权限码的字典序列表，且不包含任何 `platform:` 权限码
+
+#### Scenario: 没有授权或授权失效
+- **WHEN** 用户没有任何 active 角色、平台角色被停用，或角色未绑定任何有效权限
+- **THEN** 对应响应的 `data.permissions` 为空数组，不返回错误
 
 ### Requirement: JWT 声明与用途隔离
 每个 JWT MUST 包含 `iss`、`aud`、`sub`、`jti`、`iat`、`exp` 和 `token_type`。`sub` MUST 是正 Snowflake ID 的十进制字符串，`jti` MUST 在单次签发内唯一。Access Token 的 `token_type` 为 `access` 且 `aud` 为 `iam-api`；Refresh Token 的 `token_type` 为 `refresh` 且 `aud` 为 `iam-refresh`。统一登录签发的两种 Token MUST NOT 携带 `tenant_id` 声明；租户切换成功后签发的两种 Token MUST 均携带目标租户的 `tenant_id` 声明，其值 MUST 是正 Snowflake ID 的十进制字符串且同一对 Token 一致。Refresh Token 携带该声明 MUST NOT 使其可用于受保护路由。

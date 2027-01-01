@@ -127,7 +127,8 @@ impl AuthService {
         let context = self
             .load_workspace_context(&mut connection, &user, None)
             .await?;
-        let session = self.issue_session(user.id, None, context)?;
+        let permissions = load_platform_permissions(&mut connection, user.id).await?;
+        let session = self.issue_session(user.id, None, context, permissions)?;
         tracing::info!(
             event = "authentication.login_succeeded",
             user_id = %user.id,
@@ -183,14 +184,14 @@ impl AuthService {
                 return Err(AuthError::Unavailable);
             }
         };
-        if membership.is_none() {
+        let Some(member_id) = membership else {
             tracing::warn!(
                 event = "authentication.switch_tenant_failed",
                 reason = "tenant_access_denied",
                 "tenant switch rejected"
             );
             return Err(AuthError::TenantAccessDenied);
-        }
+        };
         let context = self
             .load_workspace_context(&mut connection, &user, Some(tenant_id))
             .await?;
@@ -203,7 +204,8 @@ impl AuthService {
             );
             return Err(AuthError::TenantAccessDenied);
         }
-        let session = self.issue_session(user.id, Some(tenant_id), context)?;
+        let permissions = load_tenant_permissions(&mut connection, tenant_id, member_id).await?;
+        let session = self.issue_session(user.id, Some(tenant_id), context, permissions)?;
         tracing::info!(
             event = "authentication.tenant_switched",
             user_id = %user.id,
@@ -307,9 +309,14 @@ impl AuthService {
         user_id: SnowflakeId,
         tenant_id: Option<SnowflakeId>,
         context: WorkspaceContext,
+        permissions: Vec<String>,
     ) -> Result<LoginSession, AuthError> {
         match self.codec.issue_pair(user_id, tenant_id) {
-            Ok(tokens) => Ok(LoginSession { tokens, context }),
+            Ok(tokens) => Ok(LoginSession {
+                tokens,
+                context,
+                permissions,
+            }),
             Err(TokenError::Signing | TokenError::Invalid) => {
                 crate::error::internal("authentication.token_issue");
                 tracing::error!(
@@ -392,6 +399,39 @@ impl AuthService {
     ) -> Result<(SnowflakeId, Option<SnowflakeId>), TokenError> {
         self.codec.verify_access(token)
     }
+}
+
+async fn load_platform_permissions(
+    connection: &mut PgConnection,
+    user_id: SnowflakeId,
+) -> Result<Vec<String>, AuthError> {
+    crate::permission::platform_permission_codes(connection, user_id)
+        .await
+        .map_err(|error| {
+            crate::error::sql_error("authentication.permissions.platform", error);
+            tracing::error!(
+                event = "authentication.permission_lookup_failed",
+                "authentication platform permission lookup failed"
+            );
+            AuthError::Unavailable
+        })
+}
+
+async fn load_tenant_permissions(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+    member_id: SnowflakeId,
+) -> Result<Vec<String>, AuthError> {
+    crate::permission::tenant_permission_codes(connection, tenant_id, member_id)
+        .await
+        .map_err(|error| {
+            crate::error::sql_error("authentication.permissions.tenant", error);
+            tracing::error!(
+                event = "authentication.permission_lookup_failed",
+                "authentication tenant permission lookup failed"
+            );
+            AuthError::Unavailable
+        })
 }
 
 fn invalid_username_key(raw_username: &str) -> String {

@@ -1,6 +1,6 @@
 # 身份认证
 
-身份认证提供统一账号 password 登录、Workspace 模型、租户切换、JWT 签发、Refresh Token 换取 Access Token，以及受保护路由的 Bearer Access Token 验证。认证只使用全局用户的规范化 `username`，不使用 email；凭据验证继续由 `user_credentials` 中的独立 Argon2 验证器完成。
+身份认证提供统一账号 password 登录、Workspace 模型与工作空间权限码快照、租户切换、JWT 签发、Refresh Token 换取 Access Token，以及受保护路由的 Bearer Access Token 验证。认证只使用全局用户的规范化 `username`，不使用 email；凭据验证继续由 `user_credentials` 中的独立 Argon2 验证器完成。
 
 ## 登录
 
@@ -15,9 +15,10 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/login \
 统一登录规则：
 
 - 登录成功后签发不含租户作用域的 Access Token 与 Refresh Token，不自动选择、查询或绑定任何租户；凭据正确的用户即使属于多个租户也只完成一次登录。
-- 登录响应在 Token 字段外返回 Workspace 模型：`user`、`workspaces` 与 `defaultWorkspaceId`。`user` 提供字符串 `id` 和展示用 `name`；`name` 优先使用 `display_name`，未设置时回退到规范化 `username`，不返回邮箱或凭据信息。
+- 登录响应在 Token 字段外返回 Workspace 模型：`user`、`workspaces`、`defaultWorkspaceId` 与 `permissions`。`user` 提供字符串 `id` 和展示用 `name`；`name` 优先使用 `display_name`，未设置时回退到规范化 `username`，不返回邮箱或凭据信息。
 - `workspaces` 是当前用户可见的工作区列表。存在 active 平台角色分配时，首项包含 `{"id":"platform","scope":"PLATFORM","name":"平台管理中心"}`，不携带 `tenantId`；每个具有 active 成员关系的 active 租户生成 `{"id":"tenant:<id>","scope":"TENANT","tenantId":"<id>","name":"<租户名称>"}`，按租户 ID 升序且不重复。普通租户用户不包含 `PLATFORM` 工作区。
 - `defaultWorkspaceId` 是登录时建议进入的默认工作区：有租户工作区时取租户 ID 最小的 `tenant:<id>`；没有租户工作区但具有平台资格时为 `platform`；没有任何可见工作区时为 `null`。切换租户成功后，该字段为本次目标 `tenant:<id>`。
+- `permissions` 是当前响应面向工作空间的有效权限码快照（字符串数组，按字典序去重）：登录响应为平台工作空间的有效平台域权限码，没有 active 平台角色时为空数组；`switch-tenant` 响应为目标租户工作空间的有效租户域权限码，不包含 `platform:*`。它只用于客户端菜单与页面直达提示，不是授权凭证：权限变更在下一次登录或 `switch-tenant` 时反映，受保护请求始终实时重新授权。
 - Workspace 的 `scope` 用于客户端区分平台管理菜单与租户菜单，不替代后端授权。平台工作区来自 active 平台角色分配，租户工作区来自 active 租户成员关系；每次访问受保护路由仍会实时重新校验资格与权限，Workspace 上下文本身不授予任何权限。
 - 登录请求拒绝未知字段；提交 `tenant_id` 会返回 400 `COMMON.BAD_REQUEST`，不再支持在登录时选择租户。
 
@@ -47,7 +48,8 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/login \
         "name": "Default"
       }
     ],
-    "defaultWorkspaceId": "tenant:<tenant-snowflake-id>"
+    "defaultWorkspaceId": "tenant:<tenant-snowflake-id>",
+    "permissions": []
   },
   "request_id": "<uuid-v7>"
 }
@@ -67,10 +69,12 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/auth/switch-tenant \
 `POST /api/v1/auth/switch-tenant` 是 `Authenticated` 路由，需要有效 Access Token 且对应全局 User 为 `active`；请求体只接受 `tenant_id` 并拒绝未知字段：
 
 - 服务端重新确认目标租户为 `active` 且当前用户在该租户下存在唯一 `active` 成员关系，然后签发携带目标租户作用域的新 Access Token 与 Refresh Token；两者携带相同作用域。
-- 成功响应与登录响应同形：返回新的 Token 信息与最新 Workspace 模型，其中 `defaultWorkspaceId` 为目标 `tenant:<id>`，`user` 与 `workspaces` 仍反映当前用户及其全部可见工作区。
+- 成功响应与登录响应同形：返回新的 Token 信息、最新 Workspace 模型与目标租户工作空间的有效权限码，其中 `defaultWorkspaceId` 为目标 `tenant:<id>`，`permissions` 为该租户的 active 租户域权限码（不包含平台域权限，没有授权时为空数组），`user` 与 `workspaces` 仍反映当前用户及其全部可见工作区。
 - 目标租户不存在、已停用，或成员关系为 `disabled`/`removed`/不存在时，统一返回 403 `TENANT.ACCESS_DENIED`，不泄露具体原因；切换路由本身不依赖原 Token 的租户作用域，因此可从统一登录的无作用域令牌直接调用，也可继续切换到其他租户。
 - 缺少或无效 Access Token 返回 401 `AUTH.AUTHENTICATION_REQUIRED`；`tenant_id` 格式非法返回 400 `COMMON.BAD_REQUEST`。
 - 切换不会撤销原 Token；原 Token 在自身到期前仍按原作用域有效。前端应在切换成功后原子替换本地保存的 Access Token、Refresh Token、到期时间与 Workspace 上下文。
+
+权限码快照与受保护路由的授权求值使用相同口径：只统计 active 角色分配（平台域取 `platform_user_roles`，租户域取 `tenant_member_roles`）、active 角色、active `role_permissions` 授权、active 权限与 active 资源，且资源 scope 必须与工作空间一致（平台 `platform`、租户 `tenant`）。未分配角色、停用角色、停用权限、停用资源或跨域授权都不会产生权限码。刷新 Access Token 只返回新的令牌，不重新下发权限码；权限变更后由下一次登录或 `switch-tenant` 获取最新快照。
 
 租户作用域一旦签发即固定在该令牌上；跨租户访问通过 `switch-tenant` 换发令牌，或在客户端重新执行统一登录。
 

@@ -28,6 +28,7 @@ m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
 - `obj` 为资源码（例如 `iam:role`），`act` 为动作（例如 `read`）。`p` 仅装载 active 角色、active 权限、active Resource 且 scope 匹配的授予。
 - 每个授权请求在 `REPEATABLE READ READ ONLY` 事务中由 `permission` 模块自己的只读授权查询模型读取一致快照（active 权限定义、当前域 active 角色分配与 `role_permissions`），不调用其他模块 Service 或跨模块事务接口；随后构造请求局部 `casbin::Enforcer` + `MemoryAdapter` 并调用 `enforce`。允许决定只来自 `casbin-rs` 返回值，加载失败、未注册权限、停用权限、域不匹配或没有显式 allow 均失败关闭。
 - 不做进程内策略缓存；角色禁用、权限撤销、目录停用或主体状态变化在后续请求立即生效，不存在跨实例旧副本，也不承诺中断已经执行中的并发请求。
+- 同一 active 口径也用于 `/api/v1/auth/login` 与 `/api/v1/auth/switch-tenant` 响应的 `permissions` 权限码快照（平台域或租户域，按权限码字典序去重），供客户端展示菜单；快照只是响应时点提示，不参与也不替代上述逐请求授权。
 
 ## 强制门禁顺序
 

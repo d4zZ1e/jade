@@ -120,6 +120,8 @@ pub(crate) struct WorkspaceContext {
 pub(crate) struct LoginSession {
     pub(crate) tokens: TokenPair,
     pub(crate) context: WorkspaceContext,
+    /// 会话面向工作空间的有效权限码快照：登录为平台工作空间，租户切换为本次目标租户。
+    pub(crate) permissions: Vec<String>,
 }
 
 #[cfg(test)]

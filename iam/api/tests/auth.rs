@@ -339,6 +339,7 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
             "access_token",
             "defaultWorkspaceId",
             "expires_in",
+            "permissions",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
@@ -346,6 +347,7 @@ async fn public_auth_http_contract_and_refresh_flow(pool: PgPool) {
             "workspaces",
         ]
     );
+    assert_eq!(data["permissions"], json!([]));
     assert_eq!(data["token_type"], "Bearer");
     assert_eq!(data["expires_in"], 86_400);
     assert_eq!(data["refresh_expires_in"], 1_296_000);
@@ -924,6 +926,7 @@ async fn unified_login_returns_workspaces_and_tenant_switch_scopes_tokens(pool: 
     assert_eq!(login.status, StatusCode::OK);
     let login_body = login.json();
     let login_data = &login_body["data"];
+    assert_eq!(login_data["permissions"], json!([]));
     assert_eq!(login_data["user"]["id"], user.id.to_string());
     assert_eq!(login_data["user"]["name"], "scoped.http.user");
     assert_eq!(
@@ -1002,6 +1005,7 @@ async fn unified_login_returns_workspaces_and_tenant_switch_scopes_tokens(pool: 
             "access_token",
             "defaultWorkspaceId",
             "expires_in",
+            "permissions",
             "refresh_expires_in",
             "refresh_token",
             "token_type",
@@ -1009,6 +1013,8 @@ async fn unified_login_returns_workspaces_and_tenant_switch_scopes_tokens(pool: 
             "workspaces",
         ]
     );
+    assert_eq!(login_data["permissions"], json!([]));
+    assert_eq!(switched["permissions"], json!([]));
     assert_eq!(
         switched["defaultWorkspaceId"],
         format!("tenant:{}", first.id)
@@ -1076,6 +1082,137 @@ async fn unified_login_returns_workspaces_and_tenant_switch_scopes_tokens(pool: 
 }
 
 #[sqlx::test(migrator = "iam_database::MIGRATOR")]
+async fn auth_responses_carry_active_workspace_permission_codes(pool: PgPool) {
+    let ids = common::ids();
+    let state = common::state(pool, ids.clone());
+    let user = create_user(&state, &ids, "permission.codes", Some(LOGIN_SECRET)).await;
+    let role = state
+        .services
+        .role
+        .create_platform(
+            iam_api::NewRole {
+                code: "permission_snapshot".into(),
+                name: "Permission Snapshot".into(),
+                description: None,
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .role
+        .grant_permissions_for_platform(
+            role.id,
+            &["platform:user:read".into(), "platform:tenant:read".into()],
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .role
+        .assign_platform_user_role(user.id, role.id, actor(&ids))
+        .await
+        .unwrap();
+
+    let tenant = state
+        .services
+        .tenant
+        .create(
+            iam_api::NewTenant {
+                code: "permission-tenant".into(),
+                name: "Permission Tenant".into(),
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state
+        .services
+        .member_commands
+        .add_trusted(
+            tenant.id,
+            iam_api::NewMember { user_id: user.id },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    state.services.role.sync_system_roles().await.unwrap();
+    state
+        .services
+        .role
+        .bootstrap_tenant_admin(tenant.id, user.id)
+        .await
+        .unwrap();
+
+    let router = iam_api::build_router(state.clone(), HttpOptions::default()).unwrap();
+
+    let login = login_request(&router, "permission.codes", LOGIN_SECRET, &[]).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let login_body = login.json();
+    let login_data = &login_body["data"];
+    assert_eq!(
+        login_data["permissions"],
+        json!(["platform:tenant:read", "platform:user:read"])
+    );
+    let access = login_data["access_token"].as_str().unwrap().to_owned();
+
+    let switched = switch_tenant_request(&router, &access, &tenant.id.to_string()).await;
+    assert_eq!(switched.status, StatusCode::OK);
+    let switched_body = switched.json();
+    let tenant_codes = switched_body["data"]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|code| code.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tenant_codes,
+        vec![
+            "iam:member:read",
+            "iam:member:write",
+            "iam:permission:grant",
+            "iam:permission:read",
+            "iam:permission:revoke",
+            "iam:role:assign",
+            "iam:role:create",
+            "iam:role:delete",
+            "iam:role:read",
+            "iam:role:update",
+        ]
+    );
+
+    let loaded = state.services.role.get_platform(role.id).await.unwrap();
+    state
+        .services
+        .role
+        .update_platform(
+            role.id,
+            iam_api::RoleChanges {
+                name: None,
+                description: None,
+                status: Some(iam_api::RoleStatus::Disabled),
+                version: loaded.version,
+            },
+            actor(&ids),
+        )
+        .await
+        .unwrap();
+    let disabled_login = login_request(&router, "permission.codes", LOGIN_SECRET, &[]).await;
+    assert_eq!(disabled_login.status, StatusCode::OK);
+    let disabled_body = disabled_login.json();
+    assert_eq!(disabled_body["data"]["permissions"], json!([]));
+    assert_eq!(
+        disabled_body["data"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[sqlx::test(migrator = "iam_database::MIGRATOR")]
 async fn login_context_reports_active_platform_role_without_requiring_tenant_membership(
     pool: PgPool,
 ) {
@@ -1115,6 +1252,7 @@ async fn login_context_reports_active_platform_role_without_requiring_tenant_mem
         }])
     );
     assert_eq!(body["data"]["defaultWorkspaceId"], "platform");
+    assert_eq!(body["data"]["permissions"], json!([]));
     let access = body["data"]["access_token"].as_str().unwrap();
     let access_claims = decode_token(access, "iam-api", common::TEST_JWT_SECRET);
     assert!(access_claims.tenant_id.is_none());

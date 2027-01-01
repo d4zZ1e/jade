@@ -117,6 +117,70 @@ impl AuthorizationService {
     }
 }
 
+/// Effective permission codes of the platform workspace for an active user.
+/// Mirrors `AuthorizationService::evaluate`: only active role assignments,
+/// active roles, active granted permissions and active in-scope resources count.
+pub(crate) async fn platform_permission_codes(
+    connection: &mut PgConnection,
+    user_id: SnowflakeId,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT p.code \
+         FROM platform_user_roles pur \
+         JOIN users u ON u.id = pur.user_id \
+         JOIN roles ro ON ro.id = pur.role_id AND ro.domain = pur.domain \
+         JOIN role_permissions rp ON rp.domain = ro.domain AND rp.role_id = ro.id \
+         JOIN permissions p ON p.id = rp.permission_id \
+         JOIN resources r ON r.id = p.resource_id \
+         WHERE pur.user_id = $1 \
+           AND pur.domain = 'platform' \
+           AND u.status = 'active' \
+           AND ro.status = 'active' \
+           AND p.status = 'active' \
+           AND r.status = 'active' \
+           AND r.scope = 'platform' \
+         ORDER BY p.code",
+    )
+    .bind(user_id.get())
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows)
+}
+
+/// Effective permission codes of a tenant workspace for an active member.
+/// Platform-scope permissions never leak into the tenant domain.
+pub(crate) async fn tenant_permission_codes(
+    connection: &mut PgConnection,
+    tenant_id: SnowflakeId,
+    member_id: SnowflakeId,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT p.code \
+         FROM tenant_member_roles tmr \
+         JOIN tenant_members tm ON tm.id = tmr.member_id AND tm.tenant_id = tmr.tenant_id \
+         JOIN users u ON u.id = tm.user_id \
+         JOIN tenants t ON t.id = tm.tenant_id \
+         JOIN roles ro ON ro.id = tmr.role_id AND ro.domain = tmr.domain \
+         JOIN role_permissions rp ON rp.domain = ro.domain AND rp.role_id = ro.id \
+         JOIN permissions p ON p.id = rp.permission_id \
+         JOIN resources r ON r.id = p.resource_id \
+         WHERE tmr.tenant_id = $1 AND tmr.member_id = $2 \
+           AND tm.status = 'active' \
+           AND u.status = 'active' \
+           AND t.status = 'active' \
+           AND ro.status = 'active' \
+           AND p.status = 'active' \
+           AND r.status = 'active' \
+           AND r.scope = 'tenant' \
+         ORDER BY p.code",
+    )
+    .bind(tenant_id.get())
+    .bind(member_id.get())
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows)
+}
+
 #[derive(FromRow)]
 struct PermissionSnapshot {
     resource_code: String,
