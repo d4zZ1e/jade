@@ -2,8 +2,9 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { nextTick } from 'vue'
 import {
   DEFAULT_WORKSPACE_PATH,
-  TENANT_WORKSPACE_PATH,
+  FORBIDDEN_PATH,
   WORKSPACE_SELECTION_PATH,
+  workspaceRoutes,
 } from '@/router/navigation'
 import { appTitle } from '@/config/env'
 import { prepareWorkspaceScroll } from '@/router/scroll-state'
@@ -26,25 +27,12 @@ export const router = createRouter({
       component: () => import('@/views/WorkspacesView.vue'),
       meta: { title: '选择工作空间', layout: 'auth' },
     },
+    ...workspaceRoutes,
     {
-      path: '/tenants',
-      component: () => import('@/views/TenantsView.vue'),
-      meta: { title: '租户管理', fullWidth: true, workspaceScope: 'PLATFORM' },
-    },
-    {
-      path: '/users',
-      component: () => import('@/views/UsersView.vue'),
-      meta: { title: '用户管理', fullWidth: true, workspaceScope: 'PLATFORM' },
-    },
-    {
-      path: '/roles',
-      component: () => import('@/views/RolesView.vue'),
-      meta: { title: '角色管理', fullWidth: true, workspaceScope: 'PLATFORM' },
-    },
-    {
-      path: TENANT_WORKSPACE_PATH,
-      component: () => import('@/views/WorkspaceOverviewView.vue'),
-      meta: { title: '工作空间概览', workspaceScope: 'TENANT' },
+      path: FORBIDDEN_PATH,
+      name: 'forbidden',
+      component: () => import('@/views/ForbiddenView.vue'),
+      meta: { title: '无访问权限' },
     },
     {
       path: '/:pathMatch(.*)*',

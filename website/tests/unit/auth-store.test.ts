@@ -391,3 +391,137 @@ describe('工作空间选择与切换', () => {
     expect(auth.selectedWorkspaceId).toBe('tenant:2001')
   })
 })
+
+describe('工作空间权限码', () => {
+  it('响应未下发权限码时权限集合保持空缺', async () => {
+    const auth = await login(responseWith([platformWorkspace]))
+    expect(auth.permissions).toBe(null)
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.permissions).toEqual({})
+  })
+
+  it('登录响应下发的权限码归属平台工作空间，选择平台后生效', async () => {
+    const auth = await login(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['platform:tenant:read', 'platform:user:read'],
+      }),
+    )
+    expect(auth.permissions).toBe(null)
+    await auth.switchWorkspace('platform')
+    expect(auth.permissions).toEqual(new Set(['platform:tenant:read', 'platform:user:read']))
+  })
+
+  it('切换租户后使用租户响应的权限码，切回平台恢复登录时的平台权限码', async () => {
+    const auth = await login(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['platform:tenant:read'],
+      }),
+    )
+    await auth.switchWorkspace('platform')
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['iam:member:read'],
+      }),
+    )
+    await auth.switchWorkspace('tenant:2001')
+    expect(auth.permissions).toEqual(new Set(['iam:member:read']))
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.permissions).toEqual({
+      platform: ['platform:tenant:read'],
+      'tenant:2001': ['iam:member:read'],
+    })
+    await auth.switchWorkspace('platform')
+    expect(auth.permissions).toEqual(new Set(['platform:tenant:read']))
+  })
+
+  it('切换租户响应未携带权限码时清除该租户旧缓存并保留平台权限码', async () => {
+    const auth = await login(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['platform:tenant:read'],
+      }),
+    )
+    await auth.switchWorkspace('platform')
+    const switched = vi.spyOn(api, 'switchTenant')
+    switched.mockResolvedValueOnce(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['iam:member:read'],
+      }),
+    )
+    await auth.switchWorkspace('tenant:2001')
+    expect(auth.permissions).toEqual(new Set(['iam:member:read']))
+    switched.mockResolvedValueOnce(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    await auth.switchWorkspace('tenant:1001')
+    expect(auth.permissions).toBe(null)
+    switched.mockResolvedValueOnce(responseWith([platformWorkspace, ...multipleWorkspaces]))
+    await auth.switchWorkspace('tenant:2001')
+    expect(auth.permissions).toBe(null)
+    await auth.switchWorkspace('platform')
+    expect(auth.permissions).toEqual(new Set(['platform:tenant:read']))
+  })
+
+  it('切换租户响应移除的工作空间不再保留权限码缓存', async () => {
+    const auth = await login(
+      responseWith([platformWorkspace, ...multipleWorkspaces], {
+        permissions: ['platform:user:read'],
+      }),
+    )
+    vi.spyOn(api, 'switchTenant').mockResolvedValue(
+      responseWith([secondTenant], { permissions: ['iam:member:read'] }),
+    )
+    await auth.switchWorkspace('tenant:2001')
+    const saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!)
+    expect(saved.permissions).toEqual({ 'tenant:2001': ['iam:member:read'] })
+    setActivePinia(createPinia())
+    const restored = useAuthStore()
+    expect(restored.hasSession).toBe(true)
+    expect(restored.permissions).toEqual(new Set(['iam:member:read']))
+  })
+
+  it('会话恢复保留各工作空间权限码，工作空间归属必须在列表中', async () => {
+    const auth = await login(
+      responseWith([platformWorkspace], { permissions: ['platform:user:read'] }),
+    )
+    expect(auth.permissions).toEqual(new Set(['platform:user:read']))
+    setActivePinia(createPinia())
+    const restored = useAuthStore()
+    expect(restored.permissions).toEqual(new Set(['platform:user:read']))
+
+    sessionStorage.setItem(
+      AUTH_SESSION_KEY,
+      JSON.stringify({
+        ...JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY)!),
+        permissions: { 'tenant:9999': ['platform:user:read'] },
+      }),
+    )
+    setActivePinia(createPinia())
+    const invalid = useAuthStore()
+    expect(invalid.hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+
+  it.each([
+    { platform: 'platform:user:read' },
+    { platform: ['platform:user:read', ''] },
+    { platform: [' platform:user:read'] },
+    { platform: [1] },
+    ['platform:user:read'],
+  ])('拒绝非法权限缓存 %j 并清除会话', (permissions) => {
+    sessionStorage.setItem(
+      AUTH_SESSION_KEY,
+      JSON.stringify({
+        user: workspaceUser,
+        workspaces: [platformWorkspace],
+        defaultWorkspaceId: 'platform',
+        selectedWorkspaceId: 'platform',
+        accessToken: 'test-access',
+        refreshToken: 'test-refresh',
+        accessExpiresAt: Date.now() + 3600000,
+        refreshExpiresAt: Date.now() + 1296000000,
+        permissions,
+      }),
+    )
+    const invalid = useAuthStore()
+    expect(invalid.hasSession).toBe(false)
+    expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toBe(null)
+  })
+})

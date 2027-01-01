@@ -82,7 +82,7 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 页面范围
 
-平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览。主导航按当前工作空间范围过滤：平台工作空间显示三个平台管理入口，租户工作空间仅显示工作空间概览。根地址 `/` 以及单工作空间登录按当前工作空间进入对应首页；有效的原页面查询与锚点仍会保留。
+平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览。主导航由 `src/router/navigation.ts` 的 `workspacePages` 清单同时派生路由记录与导航项：先按当前工作空间范围过滤，平台工作空间包含三个平台管理入口，租户工作空间仅包含工作空间概览；服务端下发权限码时再按权限码过滤（平台入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码）。未下发权限码时保持按范围展示全部入口。根地址 `/` 以及单工作空间登录按当前工作空间进入首个可访问首页；有效的原页面查询与锚点仍会保留。受限地址由守卫转到首个可访问首页，当前空间没有任何可访问页面时进入 `/forbidden` 无访问权限页。
 
 `/login` 是独立登录页，`/workspaces` 是多个工作空间时的选择页，复用同一双栏卡片并在登录完成后以工作空间选择直接替换右栏登录表单；两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
@@ -94,19 +94,19 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）。请求拦截器设置 JSON 与中文语言请求头；实例统一读取 API 地址、设置 15 秒超时，使用 Axios Fetch 适配器禁用 Cookie 和缓存。响应拦截器校验 IAM 成功信封，将业务数据放入 `AxiosResponse.data` 并保留 HTTP 状态及顶层分页 `pagination` 等元信息；错误统一转为中文提示及状态码、错误码、请求 ID、Retry-After，不携带含凭据的原始 Axios 请求配置。主动取消保留 Axios 取消语义。`postJson` 是返回业务数据的薄封装，登录和刷新均经过这两个拦截器。
 
-登录按 `../iam/api/openapi.yaml` 调用 `POST /api/v1/auth/login`，仅提交 `username` 与 `password`，不发送 `tenant_id` 或 `X-Tenant-ID`。成功响应必须同时通过 Token 字段与 Workspace 模型校验：`user.id` 为合法 Snowflake 字符串且 `user.name` 非空；`workspaces` 的 `id` 唯一，`PLATFORM` 必须为 `id = "platform"` 且不携带 `tenantId`，`TENANT` 必须为 `id = "tenant:<tenantId>"` 且 `tenantId` 为合法 Snowflake；`defaultWorkspaceId` 必须为 `null` 或属于 `workspaces`。任一无效均按异常响应处理。成功后清除密码：多个工作空间进入 `/workspaces` 由用户明确选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动调用 `switch-tenant` 换发带租户作用域的令牌并进入租户首页；没有工作空间时进入选择页空状态。安全返回目标属于当前工作空间可用页面时恢复并保留查询与锚点，否则进入目标工作空间首页。401 凭据错误、429 限流、服务故障、15 秒超时及网络故障均提供中文提示，保留输入供重试。离开页面会取消请求，迟到响应不能创建会话。
+登录按 `../iam/api/openapi.yaml` 调用 `POST /api/v1/auth/login`，仅提交 `username` 与 `password`，不发送 `tenant_id` 或 `X-Tenant-ID`。成功响应必须同时通过 Token 字段与 Workspace 模型校验：`user.id` 为合法 Snowflake 字符串且 `user.name` 非空；`workspaces` 的 `id` 唯一，`PLATFORM` 必须为 `id = "platform"` 且不携带 `tenantId`，`TENANT` 必须为 `id = "tenant:<tenantId>"` 且 `tenantId` 为合法 Snowflake；`defaultWorkspaceId` 必须为 `null` 或属于 `workspaces`；`permissions` 必须为由非空、无首尾空白字符串组成的数组（无授权时为空数组），重复项在解析时去重，兼容旧服务端或隔离测试未下发该字段的情况。任一无效均按异常响应处理。成功后清除密码：多个工作空间进入 `/workspaces` 由用户明确选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动调用 `switch-tenant` 换发带租户作用域的令牌并进入租户首页；没有工作空间时进入选择页空状态。IAM 登录响应携带平台工作空间的权限码，`switch-tenant` 响应携带目标租户工作空间的权限码。安全返回目标属于当前工作空间可用页面时恢复并保留查询与锚点，否则进入目标工作空间首页。401 凭据错误、429 限流、服务故障、15 秒超时及网络故障均提供中文提示，保留输入供重试。离开页面会取消请求，迟到响应不能创建会话。
 
-令牌、过期时间与 Workspace 模型（`user`、`workspaces`、`defaultWorkspaceId`）以及本地 `selectedWorkspaceId` 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。旧版仅含 `auth_context` 或 `selectedWorkspaceId` 不属于列表的存储会安全清除。`isPlatformAdmin` 由是否存在 `PLATFORM` 工作空间推导，`tenantWorkspaces` 提供全部可见租户工作空间，前端不从用户名或 Token 内容推断资格。`defaultWorkspaceId` 作为服务端默认建议保留；存在多个工作空间时仍由用户在 `/workspaces` 明确选择。
+令牌、过期时间与 Workspace 模型（`user`、`workspaces`、`defaultWorkspaceId`）、按工作空间缓存的权限码（`permissions`，工作空间 ID 到权限码数组的映射）以及本地 `selectedWorkspaceId` 由 Pinia 管理，仅保存在当前标签页的 `sessionStorage`（`jade-scaffold:auth:v1`），不保存密码；刷新页面可恢复，存储受限时只保留内存会话。登录响应的权限码归属平台工作空间，`switch-tenant` 响应归属目标租户；切回平台不请求接口，直接恢复登录时缓存的平台权限码，切换租户时若响应未携带权限码则清除该租户旧缓存，响应移除的工作空间也会从缓存中剔除。当前选中工作空间有缓存权限码时菜单与守卫按该集合过滤，没有缓存时退回按范围展示。旧版仅含 `auth_context`、`permissions` 为旧单工作空间结构或 `selectedWorkspaceId`／缓存键不属于列表的存储会安全清除。`isPlatformAdmin` 由是否存在 `PLATFORM` 工作空间推导，`tenantWorkspaces` 提供全部可见租户工作空间，前端不从用户名或 Token 内容推断资格。`defaultWorkspaceId` 作为服务端默认建议保留；存在多个工作空间时仍由用户在 `/workspaces` 明确选择。
 
-工作台在桌面侧栏品牌标题下方和移动导航抽屉标题下方显示 Workspace 选择器。存在多个工作空间时使用下拉菜单并按响应顺序展示名称、平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示；侧栏收起后仍保留可访问名称与 tooltip，开启“折叠后显示菜单名”时显示可见名称。选择平台工作空间只更新本地 `selectedWorkspaceId`，不请求切换接口；选择租户工作空间调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`，成功后以新 Access Token、Refresh Token、到期时间和最新 Workspace 模型原子替换会话并进入目标工作空间首页，失败时保留原会话、当前选择并显示中文提示。平台与租户工作空间显示不同主导航，实际权限始终由后端判定。`/workspaces` 选择页复用登录双栏卡片并在右栏展示用户问候、全部工作空间、平台／租户范围及租户 ID，提供进入中状态、失败提示、空状态与退出登录。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
+工作台在桌面侧栏品牌标题下方和移动导航抽屉标题下方显示 Workspace 选择器。存在多个工作空间时使用下拉菜单并按响应顺序展示名称、平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示；侧栏收起后仍保留可访问名称与 tooltip，开启“折叠后显示菜单名”时显示可见名称。选择平台工作空间只更新本地 `selectedWorkspaceId`，不请求切换接口；选择租户工作空间调用 `POST /api/v1/auth/switch-tenant`，仅提交字符串 `tenant_id`，成功后以新 Access Token、Refresh Token、到期时间和最新 Workspace 模型原子替换会话并进入目标工作空间首页，失败时保留原会话、当前选择并显示中文提示。主导航按当前工作空间范围与该工作空间缓存的权限码过滤，当前工作空间没有缓存权限码时保持按范围展示；实际权限始终由后端判定。`/workspaces` 选择页复用登录双栏卡片并在右栏展示用户问候、全部工作空间、平台／租户范围及租户 ID，提供进入中状态、失败提示、空状态与退出登录。头像菜单提供“退出登录”，清除本地会话后返回登录页；后端没有登出接口，因此这不会撤销已经签发的 JWT。
 
 受保护 API 直接通过 `httpClient` 发起请求，请求拦截器会自动设置 `Authorization: Bearer <Access Token>`；距到期不足 30 秒时先合并刷新。业务响应为 401 时强制刷新并以新令牌重试原请求，最多重试一次；并发 401 共用刷新，迟到的旧令牌 401 复用已经刷新的令牌。刷新只提交原 Refresh Token，不轮换或延长其有效期，并保留 Workspace 模型与当前选择。
 
 登录和刷新接口不自动附带令牌、不触发 401 重试；第三方 origin 不自动携带本应用令牌。刷新失败（含网络、超时、服务故障或异常响应）、会话不可用或重试后仍为 401 时，清除会话并跳转 `/login`；403 按权限错误返回。已取消请求不重试，退出或切换账号后的旧请求不覆盖新会话。HTTP 模块通过 `src/app/configure-http-auth.ts` 在应用初始化时连接 Pinia 和 Router。
 
-除 `/login` 外的页面（包括 `/workspaces` 与 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数、登录页自身及选择页自身回退默认首页。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。多工作空间未选择时进入 `/workspaces?redirect=<原 fullPath>`，选择后恢复原目标；若目标页面不属于当前工作空间范围，则回到该工作空间首页。单工作空间会话尚未选中时守卫负责补选。HTTP 401 恢复失败也保留当前页供重新登录后返回。
+除 `/login` 外的页面（包括 `/workspaces`、`/forbidden` 与 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数、登录页自身及选择页自身回退默认首页。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。多工作空间未选择时进入 `/workspaces?redirect=<原 fullPath>`，选择后恢复原目标；若目标页面不属于当前工作空间范围，则回到该工作空间首页。单工作空间会话尚未选中时守卫负责补选。当前工作空间已缓存权限码时，目标页面要求的权限码不在集合内则转到首个可访问首页；连首页也不可访问时进入 `/forbidden`，避免重定向循环。HTTP 401 恢复失败也保留当前页供重新登录后返回。
 
-守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。未增加 RBAC，实际权限始终由后端判定。Workspace 登录与切换记录见 [Workspace 登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
+守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。前端不实现角色或权限分配，只消费 IAM 登录与切换租户响应下发的权限码快照控制菜单可见性与受限页面的直接访问；未缓存权限码时保持按范围展示，实际权限始终由后端逐请求实时判定。Workspace 登录与切换记录见 [Workspace 登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
 
 ## 紧凑的信息管理界面
 
@@ -154,9 +154,9 @@ pnpm preview --port 4173
 ## 新增页面与导航
 
 1. 在 `src/views/` 新增 Vue SFC，使用 `<script setup lang="ts">`。
-2. 在 `src/router/index.ts` 的 catch-all 之前添加懒加载路由、`meta.title` 与适用时的 `meta.workspaceScope`（`PLATFORM` 或 `TENANT`）；新增非登录页默认受登录守卫保护。
-3. 需要主导航入口时，在 `src/router/navigation.ts` 添加 path、title、icon、说明与所属 `scope`，导航按当前工作空间范围过滤。
-4. 对照完整设计基线及存在的页面覆盖；信息管理页添加 `meta.fullWidth: true` 并沿用紧凑双卡片，实现并验证直达、刷新、活动导航和键盘焦点。
+2. 在 `src/router/navigation.ts` 的 `workspacePages` 清单中添加页面：`name`、`path`、`title`、`icon`、说明、所属 `scope`（`PLATFORM` 或 `TENANT`）、可选的 `permission` 权限码、`fullWidth` 与懒加载 `component`。`workspaceRoutes` 与主导航自动从该清单派生，不再在 `src/router/index.ts` 重复声明工作空间页面路由；新增工作空间页面默认受登录守卫保护并按当前范围过滤。
+3. 页面需要权限码时使用 IAM 权限目录中的编码；未声明 `permission` 的页面对当前范围的全部成员可见。路由 `meta.title`、`meta.workspaceScope` 与 `meta.permission` 由清单生成，无需手写。
+4. 对照完整设计基线及存在的页面覆盖；信息管理页设置 `fullWidth: true` 并沿用紧凑双卡片，实现并验证直达、刷新、活动导航和键盘焦点。
 
 ```ts
 // routes 中的一项；页面通过动态导入分割。

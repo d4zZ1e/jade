@@ -44,12 +44,17 @@ export const isWorkspace = (value: unknown): value is Workspace => {
   return false
 }
 
+export const isPermissionCodes = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.every((code) => typeof code === 'string' && code.trim().length > 0 && code === code.trim())
+
 export const isWorkspaceContext = (value: unknown): value is WorkspaceContext => {
   if (
     !isRecord(value) ||
     !isWorkspaceUser(value.user) ||
     !Array.isArray(value.workspaces) ||
-    !value.workspaces.every(isWorkspace)
+    !value.workspaces.every(isWorkspace) ||
+    (value.permissions !== undefined && !isPermissionCodes(value.permissions))
   )
     return false
   const ids = new Set(value.workspaces.map((workspace) => workspace.id))
@@ -82,6 +87,7 @@ const parseLoginResponse = (data: unknown): LoginResponse => {
     user: data.user,
     workspaces: data.workspaces,
     defaultWorkspaceId: data.defaultWorkspaceId,
+    ...(data.permissions ? { permissions: [...new Set(data.permissions)] } : {}),
   }
 }
 

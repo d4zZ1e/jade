@@ -1,10 +1,17 @@
 import { computed, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { isWorkspaceContext, refreshAccessToken, submitLogin, switchTenant } from '@/api/auth'
+import {
+  isPermissionCodes,
+  isWorkspaceContext,
+  refreshAccessToken,
+  submitLogin,
+  switchTenant,
+} from '@/api/auth'
 import { isRecord } from '@/api/client'
 import type { LoginCredentials, LoginResponse, Workspace, WorkspaceUser } from '@/types/login'
 
 export const AUTH_SESSION_KEY = 'jade-scaffold:auth:v1'
+type WorkspacePermissionMap = Record<string, string[]>
 interface AuthSession {
   user: WorkspaceUser
   workspaces: Workspace[]
@@ -14,14 +21,54 @@ interface AuthSession {
   refreshToken: string
   accessExpiresAt: number
   refreshExpiresAt: number
+  permissions: WorkspacePermissionMap
 }
 
 const EMPTY_WORKSPACES: Workspace[] = []
+const PLATFORM_WORKSPACE_ID = 'platform'
+
+const isValidStoredPermissions = (value: unknown, workspaces: readonly Workspace[]): boolean => {
+  if (value === undefined || value === null) return true
+  if (!isRecord(value)) return false
+  return Object.entries(value).every(
+    ([workspaceId, codes]) =>
+      workspaces.some((workspace) => workspace.id === workspaceId) && isPermissionCodes(codes),
+  )
+}
+
+const readStoredPermissions = (value: unknown): WorkspacePermissionMap => {
+  const permissions: WorkspacePermissionMap = {}
+  if (!isRecord(value)) return permissions
+  for (const [workspaceId, codes] of Object.entries(value)) {
+    if (isPermissionCodes(codes)) permissions[workspaceId] = [...codes]
+  }
+  return permissions
+}
+
+// 权限码按工作空间缓存：登录响应归属平台工作空间，switch-tenant 响应归属目标租户。
+const assignWorkspacePermissions = (
+  current: WorkspacePermissionMap,
+  workspaces: readonly Workspace[],
+  ownerId: string | null,
+  codes: string[] | undefined,
+): WorkspacePermissionMap => {
+  const visible = new Set(workspaces.map((workspace) => workspace.id))
+  const next: WorkspacePermissionMap = {}
+  for (const [workspaceId, granted] of Object.entries(current)) {
+    if (visible.has(workspaceId)) next[workspaceId] = granted
+  }
+  if (ownerId && visible.has(ownerId)) {
+    if (codes === undefined) delete next[ownerId]
+    else next[ownerId] = [...codes]
+  }
+  return next
+}
 
 const createSession = (
   result: LoginResponse,
   selectedWorkspaceId: string | null,
   startedAt: number,
+  permissions: WorkspacePermissionMap,
 ): AuthSession => ({
   user: result.user,
   workspaces: result.workspaces,
@@ -31,6 +78,7 @@ const createSession = (
   refreshToken: result.refresh_token,
   accessExpiresAt: startedAt + result.expires_in * 1000,
   refreshExpiresAt: startedAt + result.refresh_expires_in * 1000,
+  permissions,
 })
 
 const readSession = (): AuthSession | null => {
@@ -48,6 +96,7 @@ const readSession = (): AuthSession | null => {
         (selectedWorkspaceId === null ||
           (typeof selectedWorkspaceId === 'string' &&
             context.workspaces.some((workspace) => workspace.id === selectedWorkspaceId))) &&
+        isValidStoredPermissions(value.permissions, context.workspaces) &&
         typeof value.accessToken === 'string' &&
         value.accessToken &&
         typeof value.refreshToken === 'string' &&
@@ -67,6 +116,7 @@ const readSession = (): AuthSession | null => {
           refreshToken: value.refreshToken,
           accessExpiresAt: value.accessExpiresAt,
           refreshExpiresAt: value.refreshExpiresAt,
+          permissions: readStoredPermissions(value.permissions),
         }
       }
     }
@@ -97,6 +147,11 @@ export const useAuthStore = defineStore('auth', () => {
   const currentWorkspace = computed(
     () => workspaces.value.find((workspace) => workspace.id === selectedWorkspaceId.value) ?? null,
   )
+  const permissions = computed<ReadonlySet<string> | null>(() => {
+    const current = currentWorkspace.value
+    const codes = current ? session.value?.permissions[current.id] : undefined
+    return codes ? new Set(codes) : null
+  })
   const hasSession = computed(() => session.value !== null)
   const needsWorkspaceSelection = computed(
     () => hasSession.value && currentWorkspace.value === null,
@@ -129,12 +184,20 @@ export const useAuthStore = defineStore('auth', () => {
     const startedAt = Date.now()
     const result = await submitLogin(credentials, signal)
     if (signal.aborted || current !== revision) return false
+    const permissions = assignWorkspacePermissions(
+      {},
+      result.workspaces,
+      result.workspaces.some((workspace) => workspace.id === PLATFORM_WORKSPACE_ID)
+        ? PLATFORM_WORKSPACE_ID
+        : null,
+      result.permissions,
+    )
     const only = result.workspaces.length === 1 ? result.workspaces[0]! : null
     if (only?.scope === 'PLATFORM') {
-      saveSession(createSession(result, only.id, startedAt))
+      saveSession(createSession(result, only.id, startedAt, permissions))
       return true
     }
-    saveSession(createSession(result, null, startedAt))
+    saveSession(createSession(result, null, startedAt, permissions))
     if (!only) return true
     try {
       const switched = await switchTenant(only.tenantId, signal)
@@ -146,7 +209,19 @@ export const useAuthStore = defineStore('auth', () => {
         throw new Error('目标工作空间已不可用，请重新登录后再试。')
       revision += 1
       refreshing = undefined
-      saveSession(createSession(switched, only.id, startedAt))
+      saveSession(
+        createSession(
+          switched,
+          only.id,
+          startedAt,
+          assignWorkspacePermissions(
+            permissions,
+            switched.workspaces,
+            only.id,
+            switched.permissions,
+          ),
+        ),
+      )
       return true
     } catch (error) {
       if (current === revision) saveSession(null)
@@ -173,7 +248,19 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('目标工作空间已不可用，请重新登录后再试。')
     revision += 1
     refreshing = undefined
-    saveSession(createSession(result, target.id, startedAt))
+    saveSession(
+      createSession(
+        result,
+        target.id,
+        startedAt,
+        assignWorkspacePermissions(
+          snapshot.permissions,
+          result.workspaces,
+          target.id,
+          result.permissions,
+        ),
+      ),
+    )
     return true
   }
   const getSessionVersion = () => revision
@@ -237,6 +324,7 @@ export const useAuthStore = defineStore('auth', () => {
     defaultWorkspaceId,
     selectedWorkspaceId,
     currentWorkspace,
+    permissions,
     hasSession,
     needsWorkspaceSelection,
     login,

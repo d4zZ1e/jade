@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NTooltip } from 'naive-ui'
-import { navigationForScope } from '@/router/navigation'
+import { navigationFor } from '@/router/navigation'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -12,7 +12,7 @@ withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel?: boolean }>(
 })
 const emit = defineEmits<{ navigate: [] }>()
 const auth = useAuthStore()
-const items = computed(() => navigationForScope(auth.currentWorkspace?.scope))
+const items = computed(() => navigationFor(auth.currentWorkspace?.scope, auth.permissions))
 </script>
 
 <template>

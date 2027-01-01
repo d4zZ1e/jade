@@ -5,7 +5,7 @@ import { workspaceHomePath } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
-const homePath = computed(() => workspaceHomePath(auth.currentWorkspace?.scope))
+const homePath = computed(() => workspaceHomePath(auth.currentWorkspace?.scope, auth.permissions))
 const homeLabel = computed(() =>
   auth.currentWorkspace?.scope === 'TENANT' ? '返回工作空间' : '返回租户管理',
 )

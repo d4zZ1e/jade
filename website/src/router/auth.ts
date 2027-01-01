@@ -1,11 +1,14 @@
 import {
   DEFAULT_WORKSPACE_PATH,
+  FORBIDDEN_PATH,
   WORKSPACE_SELECTION_PATH,
   workspaceHomePath,
 } from '@/router/navigation'
 import type { Router } from 'vue-router'
 import type { useAuthStore } from '@/stores/auth'
-import type { Workspace, WorkspaceScope } from '@/types/login'
+import type { Workspace } from '@/types/login'
+
+type WorkspacePermissions = ReadonlySet<string> | null
 
 export const loginLocation = (redirect: string) => ({
   path: '/login',
@@ -51,11 +54,13 @@ export const resolveWorkspaceDestination = (
   value: unknown,
   workspace: Pick<Workspace, 'scope'>,
   router: Pick<Router, 'resolve'>,
+  permissions?: WorkspacePermissions,
 ): string => {
   const target = resolveLoginRedirect(value, router)
   const resolved = router.resolve(target)
-  const requiredScope = resolved.meta.workspaceScope as WorkspaceScope | undefined
-  if (requiredScope && requiredScope !== workspace.scope) return workspaceHomePath(workspace.scope)
+  const requiredScope = resolved.meta.workspaceScope
+  if (requiredScope && requiredScope !== workspace.scope)
+    return workspaceHomePath(workspace.scope, permissions)
   return target
 }
 
@@ -75,7 +80,7 @@ export const configureAuthGuard = (router: Router, auth: ReturnType<typeof useAu
     if (to.name === 'login') {
       if (!token) return true
       const landing = auth.currentWorkspace
-        ? workspaceHomePath(auth.currentWorkspace.scope)
+        ? workspaceHomePath(auth.currentWorkspace.scope, auth.permissions)
         : WORKSPACE_SELECTION_PATH
       return { path: landing, replace: true }
     }
@@ -96,14 +101,25 @@ export const configureAuthGuard = (router: Router, auth: ReturnType<typeof useAu
 
     if (to.name === 'workspaces') {
       return {
-        path: resolveWorkspaceDestination(to.query.redirect, current, router),
+        path: resolveWorkspaceDestination(to.query.redirect, current, router, auth.permissions),
         replace: true,
       }
     }
 
-    const requiredScope = to.meta.workspaceScope as WorkspaceScope | undefined
+    const requiredScope = to.meta.workspaceScope
     if (requiredScope && requiredScope !== current.scope) {
-      return { path: workspaceHomePath(current.scope), replace: true }
+      return { path: workspaceHomePath(current.scope, auth.permissions), replace: true }
+    }
+
+    // 服务端下发权限码后，直接输入地址也不能进入未授权的页面。
+    const requiredPermission = to.meta.permission
+    if (
+      requiredPermission !== undefined &&
+      auth.permissions !== null &&
+      !auth.permissions.has(requiredPermission)
+    ) {
+      const home = workspaceHomePath(current.scope, auth.permissions)
+      return { path: home === to.path ? FORBIDDEN_PATH : home, replace: true }
     }
     return true
   })

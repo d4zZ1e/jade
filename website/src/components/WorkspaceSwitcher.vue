@@ -50,7 +50,7 @@ const handleSelect = async (key: string | number) => {
     }
     const next = auth.currentWorkspace
     if (!next) return
-    await router.replace(workspaceHomePath(next.scope))
+    await router.replace(workspaceHomePath(next.scope, auth.permissions))
     emit('switched', next)
   } catch (error) {
     switchError.value = error instanceof Error ? error.message : '切换工作空间失败，请重试。'

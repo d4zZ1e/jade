@@ -47,6 +47,8 @@ export interface WorkspaceContext {
   user: WorkspaceUser
   workspaces: Workspace[]
   defaultWorkspaceId: string | null
+  // 当前响应所属工作空间可用的权限码；服务端未下发时省略，前端保持按 scope 展示菜单。
+  permissions?: string[]
 }
 
 export interface LoginResponse extends LoginTokens, WorkspaceContext {}

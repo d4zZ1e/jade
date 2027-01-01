@@ -47,9 +47,21 @@ const makeRouter = (base = '/') =>
         path: '/tenants',
         name: 'tenants',
         component: {},
-        meta: { workspaceScope: 'PLATFORM' },
+        meta: { workspaceScope: 'PLATFORM', permission: 'platform:tenant:read' },
       },
-      { path: '/users', name: 'users', component: {}, meta: { workspaceScope: 'PLATFORM' } },
+      {
+        path: '/users',
+        name: 'users',
+        component: {},
+        meta: { workspaceScope: 'PLATFORM', permission: 'platform:user:read' },
+      },
+      {
+        path: '/roles',
+        name: 'roles',
+        component: {},
+        meta: { workspaceScope: 'PLATFORM', permission: 'platform:role:read' },
+      },
+      { path: '/forbidden', name: 'forbidden', component: {} },
       {
         path: '/workspace',
         name: 'workspace-home',
@@ -294,6 +306,90 @@ describe('路由登录守卫', () => {
     expect(auth.displayName).toBe('other')
   })
 
+  it('已下发权限码时受限页面重定向到首个可访问页面', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        permissions: { platform: ['platform:user:read'] },
+      }),
+    )
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/users')
+    await router.push('/roles')
+    expect(router.currentRoute.value.path).toBe('/users')
+    await router.push('/users?page=2')
+    expect(router.currentRoute.value.fullPath).toBe('/users?page=2')
+  })
+
+  it('没有任何页面权限时进入无访问权限页', async () => {
+    const { router } = setup(session(undefined, undefined, { permissions: { platform: [] } }))
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+    await router.push('/users')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+    await router.push('/')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+  })
+
+  it('已登录访问登录页时进入首个有权访问的页面', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        permissions: { platform: ['platform:role:read'] },
+      }),
+    )
+    await router.push('/login')
+    expect(router.currentRoute.value.path).toBe('/roles')
+  })
+
+  it('权限归属其他工作空间时不参与当前菜单与守卫过滤', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        permissions: { 'tenant:1001': [] },
+      }),
+    )
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/tenants')
+  })
+
+  it('租户工作空间不受平台权限码影响，租户权限码为空仍可访问概览', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': [] },
+      }),
+    )
+    await router.push('/workspace')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+  })
+
+  it('选择页恢复的目标失去权限时转到可访问首页', async () => {
+    const { auth, router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: null,
+        permissions: { platform: ['platform:tenant:read'] },
+      }),
+    )
+    await auth.switchWorkspace('platform')
+    await router.push('/workspaces?redirect=/roles')
+    expect(router.currentRoute.value.path).toBe('/tenants')
+  })
+
+  it('从租户切回平台后按缓存的平台权限码过滤受限页面', async () => {
+    const { auth, router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { platform: ['platform:user:read'], 'tenant:1001': [] },
+      }),
+    )
+    await router.push('/workspace')
+    expect(router.currentRoute.value.path).toBe('/workspace')
+    await auth.switchWorkspace('platform')
+    expect(auth.permissions).toEqual(new Set(['platform:user:read']))
+    await router.push('/tenants')
+    expect(router.currentRoute.value.path).toBe('/users')
+  })
+
   it('子路径部署使用 Router 内部地址保存返回目标', async () => {
     const { router } = setup(undefined, '/jade/')
     await router.push('/tenants?tab=theme#palette')
@@ -349,6 +445,19 @@ describe('工作空间范围导航目标', () => {
     )
     expect(resolveWorkspaceDestination('/workspace?tab=1', tenantWorkspace, router)).toBe(
       '/workspace?tab=1',
+    )
+  })
+  it('平台目标不属于当前权限时回退首个可访问页面', () => {
+    expect(
+      resolveWorkspaceDestination(
+        '/workspace',
+        platformWorkspace,
+        router,
+        new Set(['platform:user:read']),
+      ),
+    ).toBe('/users')
+    expect(resolveWorkspaceDestination('/workspace', platformWorkspace, router, null)).toBe(
+      '/tenants',
     )
   })
 })

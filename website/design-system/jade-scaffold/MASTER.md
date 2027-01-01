@@ -66,7 +66,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 
 ### 当前页面
 
-平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间只显示 `/workspace` 工作空间概览，用于展示当前工作空间、工作空间 ID、租户 ID 与账号信息。主导航按 `workspace.scope` 区分，不从用户名或 Token 内容推断权限。根地址与单工作空间登录按范围进入对应首页：平台 `/tenants`、租户 `/workspace`。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
+平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间只显示 `/workspace` 工作空间概览，用于展示当前工作空间、工作空间 ID、租户 ID 与账号信息。主导航从 `src/router/navigation.ts` 的页面清单派生，先按 `workspace.scope` 区分，再按会话中该工作空间缓存的权限码过滤：登录响应缓存平台权限码，`switch-tenant` 响应缓存目标租户权限码，切回平台恢复平台缓存；平台三个入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码；当前空间没有缓存权限码时按范围展示全部入口。前端不从用户名或 Token 内容推断权限。根地址与单工作空间登录进入首个可访问首页：默认平台 `/tenants`、租户 `/workspace`。受限地址进入首个可访问首页，当前空间没有任何可访问页面时显示 `/forbidden` 无访问权限页。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
 
 除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立固定蓝白浅色布局，只提供用户名与密码，不渲染工作台外壳，不改变已保存的工作台主题偏好，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 复用登录页固定浅色双栏卡片，在登录完成后以工作空间选择直接替换右栏登录表单，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
 

@@ -97,6 +97,7 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
       ...tokens,
       access_token: 'switched-access',
       refresh_token: 'switched-refresh',
+      permissions: ['iam:member:read'],
       workspaces: [
         ...workspaces,
         {
@@ -114,6 +115,19 @@ describe('IAM 登录接口与 Axios 拦截器', () => {
     expect(adapter.mock.calls[0]![0].method).toBe('post')
     expect(JSON.parse(adapter.mock.calls[0]![0].data)).toEqual({
       tenant_id: '9223372036854775807',
+    })
+  })
+
+  it('登录响应携带权限码时去重透传，未携带时不伪造字段', async () => {
+    respond(
+      success({
+        ...tokens,
+        permissions: ['platform:tenant:read', 'platform:user:read', 'platform:tenant:read'],
+      }),
+    )
+    await expect(submitLogin(credentials, new AbortController().signal)).resolves.toEqual({
+      ...tokens,
+      permissions: ['platform:tenant:read', 'platform:user:read'],
     })
   })
 
@@ -265,6 +279,8 @@ describe('Workspace 模型校验', () => {
       }),
     ).toBe(true)
     expect(isWorkspaceContext({ ...context, workspaces: [], defaultWorkspaceId: null })).toBe(true)
+    expect(isWorkspaceContext({ ...context, permissions: ['platform:user:read'] })).toBe(true)
+    expect(isWorkspaceContext({ ...context, permissions: [] })).toBe(true)
   })
 
   it.each([
@@ -286,6 +302,10 @@ describe('Workspace 模型校验', () => {
     { ...context, workspaces: [{ ...workspaces[0], tenantId: '0' }] },
     { ...context, workspaces: [{ ...workspaces[0], id: 'tenant:1002' }] },
     { ...context, workspaces: [{ ...workspaces[0], name: '' }] },
+    { ...context, permissions: 'platform:user:read' },
+    { ...context, permissions: [''] },
+    { ...context, permissions: [1] },
+    { ...context, permissions: [' platform:user:read '] },
   ])('拒绝非法 Workspace 上下文 %j', (value) => {
     expect(isWorkspaceContext(value)).toBe(false)
   })
