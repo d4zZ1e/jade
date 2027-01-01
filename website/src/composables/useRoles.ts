@@ -1,17 +1,7 @@
 import { onScopeDispose, reactive, ref, watch } from 'vue'
 import axios from 'axios'
-import {
-  createRole,
-  deleteRole,
-  getRole,
-  grantRolePermissions,
-  listPlatformPermissions,
-  listRolePermissions,
-  listRoles,
-  revokeRolePermission,
-  roleErrorMessage,
-  updateRole,
-} from '@/api/roles'
+import * as platformRoleApi from '@/api/roles'
+import * as tenantRoleApi from '@/api/tenant-roles'
 import type { ApiError } from '@/api/client'
 import type {
   Pagination,
@@ -20,10 +10,34 @@ import type {
   Role,
   RoleInput,
   RoleQuery,
+  RoleScope,
   RoleStatus,
+  RoleUpdate,
 } from '@/types/role'
 
 type MutationKind = 'editor' | 'status' | 'delete'
+interface RoleService {
+  listRoles: (
+    query: RoleQuery,
+    signal?: AbortSignal,
+  ) => Promise<{ items: Role[]; pagination: Pagination }>
+  listPermissions: (signal?: AbortSignal) => Promise<Permission[]>
+  getRole: (id: string, signal?: AbortSignal) => Promise<Role>
+  createRole: (input: RoleInput, signal?: AbortSignal) => Promise<Role>
+  grantRolePermissions: (
+    id: string,
+    permissionCodes: readonly string[],
+    signal?: AbortSignal,
+  ) => Promise<Permission[]>
+  listRolePermissions: (id: string, signal?: AbortSignal) => Promise<Permission[]>
+  revokeRolePermission: (id: string, permissionId: string, signal?: AbortSignal) => Promise<void>
+  updateRole: (id: string, input: RoleUpdate, signal?: AbortSignal) => Promise<Role>
+  deleteRole: (id: string, version: number, signal?: AbortSignal) => Promise<void>
+  errorMessage: (error: unknown) => string
+}
+export interface UseRolesOptions {
+  scope?: RoleScope
+}
 interface PendingPermissionBinding {
   roleId: string
   codes: string[]
@@ -34,7 +48,38 @@ interface PendingPermissionSync {
   revokePermissions: Permission[]
 }
 
-export const useRoles = () => {
+const platformRoleService: RoleService = {
+  listRoles: (query, signal) => platformRoleApi.listRoles(query, signal),
+  listPermissions: (signal) => platformRoleApi.listPlatformPermissions(signal),
+  getRole: (id, signal) => platformRoleApi.getRole(id, signal),
+  createRole: (input, signal) => platformRoleApi.createRole(input, signal),
+  grantRolePermissions: (id, codes, signal) =>
+    platformRoleApi.grantRolePermissions(id, codes, signal),
+  listRolePermissions: (id, signal) => platformRoleApi.listRolePermissions(id, signal),
+  revokeRolePermission: (id, permissionId, signal) =>
+    platformRoleApi.revokeRolePermission(id, permissionId, signal),
+  updateRole: (id, input, signal) => platformRoleApi.updateRole(id, input, signal),
+  deleteRole: (id, version, signal) => platformRoleApi.deleteRole(id, version, signal),
+  errorMessage: (error) => platformRoleApi.roleErrorMessage(error),
+}
+
+const tenantRoleService: RoleService = {
+  listRoles: (query, signal) => tenantRoleApi.listTenantRoles(query, signal),
+  listPermissions: (signal) => tenantRoleApi.listTenantPermissions(signal),
+  getRole: (id, signal) => tenantRoleApi.getTenantRole(id, signal),
+  createRole: (input, signal) => tenantRoleApi.createTenantRole(input, signal),
+  grantRolePermissions: (id, codes, signal) =>
+    tenantRoleApi.grantTenantRolePermissions(id, codes, signal),
+  listRolePermissions: (id, signal) => tenantRoleApi.listTenantRolePermissions(id, signal),
+  revokeRolePermission: (id, permissionId, signal) =>
+    tenantRoleApi.revokeTenantRolePermission(id, permissionId, signal),
+  updateRole: (id, input, signal) => tenantRoleApi.updateTenantRole(id, input, signal),
+  deleteRole: (id, version, signal) => tenantRoleApi.deleteTenantRole(id, version, signal),
+  errorMessage: (error) => tenantRoleApi.tenantRoleErrorMessage(error),
+}
+
+export const useRoles = (options: UseRolesOptions = {}) => {
+  const service = options.scope === 'tenant' ? tenantRoleService : platformRoleService
   const query = reactive<RoleQuery>({ page: 1, page_size: 20, sort: '-created_at' })
   const items = ref<Role[]>([])
   const pagination = ref<Pagination | null>(null)
@@ -76,7 +121,7 @@ export const useRoles = () => {
     items.value = []
     pagination.value = null
     try {
-      const result = await listRoles({ ...query }, controller.signal)
+      const result = await service.listRoles({ ...query }, controller.signal)
       if (disposed || controller.signal.aborted) return
       const lastPage = Math.max(1, result.pagination.total_pages)
       if (query.page > lastPage) {
@@ -87,7 +132,7 @@ export const useRoles = () => {
       pagination.value = result.pagination
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
-        error.value = roleErrorMessage(cause)
+        error.value = service.errorMessage(cause)
       }
     } finally {
       if (!disposed && listController === controller) loading.value = false
@@ -131,11 +176,11 @@ export const useRoles = () => {
     detailError.value = ''
     editingRole.value = null
     try {
-      const role = await getRole(editingId.value, controller.signal)
+      const role = await service.getRole(editingId.value, controller.signal)
       if (!disposed && !controller.signal.aborted) editingRole.value = role
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause))
-        detailError.value = roleErrorMessage(cause)
+        detailError.value = service.errorMessage(cause)
     } finally {
       if (!disposed && detailController === controller) detailLoading.value = false
     }
@@ -148,12 +193,12 @@ export const useRoles = () => {
     permissionsError.value = ''
     permissions.value = []
     try {
-      const result = await listPlatformPermissions(controller.signal)
+      const result = await service.listPermissions(controller.signal)
       if (disposed || controller.signal.aborted) return
       permissions.value = result
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
-        permissionsError.value = roleErrorMessage(cause)
+        permissionsError.value = service.errorMessage(cause)
       }
     } finally {
       if (!disposed && permissionsController === controller) permissionsLoading.value = false
@@ -175,13 +220,13 @@ export const useRoles = () => {
     boundPermissionsError.value = ''
     boundPermissions.value = []
     try {
-      const result = await listRolePermissions(id, controller.signal)
+      const result = await service.listRolePermissions(id, controller.signal)
       if (!disposed && !controller.signal.aborted && editingId.value === id) {
         boundPermissions.value = result
       }
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
-        boundPermissionsError.value = roleErrorMessage(cause)
+        boundPermissionsError.value = service.errorMessage(cause)
       }
     } finally {
       if (!disposed && boundPermissionsController === controller) {
@@ -300,7 +345,7 @@ export const useRoles = () => {
           await load()
           if (!disposed) syncTargets()
         } else {
-          mutationError.value = describeError?.(cause) ?? roleErrorMessage(cause)
+          mutationError.value = describeError?.(cause) ?? service.errorMessage(cause)
         }
       }
       return false
@@ -343,7 +388,7 @@ export const useRoles = () => {
       async (signal) => {
         let binding = pendingPermissionBinding
         if (!binding) {
-          const created = await createRole(
+          const created = await service.createRole(
             { code: input.code, name: input.name, description: input.description },
             signal,
           )
@@ -353,7 +398,7 @@ export const useRoles = () => {
           setPermissionProgress(total)
         }
         const activeBinding = binding
-        await grantRolePermissions(activeBinding.roleId, activeBinding.codes, signal)
+        await service.grantRolePermissions(activeBinding.roleId, activeBinding.codes, signal)
         if (signal.aborted) return
         clearPendingPermissions()
       },
@@ -361,10 +406,10 @@ export const useRoles = () => {
       'editor',
       true,
       (cause) => {
-        if (!pendingPermissionBinding) return roleErrorMessage(cause)
+        if (!pendingPermissionBinding) return service.errorMessage(cause)
         const total = permissionProgress.value?.total
         const status = total ? `（共 ${total} 项）` : ''
-        return `角色已创建，但权限绑定未完成${status}。${roleErrorMessage(cause)}`
+        return `角色已创建，但权限绑定未完成${status}。${service.errorMessage(cause)}`
       },
     )
   }
@@ -374,14 +419,14 @@ export const useRoles = () => {
   ) => {
     let current = pending
     if (current.grantCodes.length) {
-      await grantRolePermissions(current.roleId, current.grantCodes, signal)
+      await service.grantRolePermissions(current.roleId, current.grantCodes, signal)
       if (signal.aborted) return
       current = { ...current, grantCodes: [] }
       pendingPermissionSync = current
       setPermissionProgress(pendingSyncTotal(current))
     }
     for (const permission of pending.revokePermissions) {
-      await revokeRolePermission(current.roleId, permission.id, signal)
+      await service.revokeRolePermission(current.roleId, permission.id, signal)
       if (signal.aborted) return
       current = {
         ...current,
@@ -444,7 +489,7 @@ export const useRoles = () => {
         if (!existing) {
           const detail = editingRole.value
           if (!detail) return
-          await updateRole(
+          await service.updateRole(
             id,
             {
               name: input.name,
@@ -465,8 +510,8 @@ export const useRoles = () => {
       false,
       (cause) => {
         const pending = pendingPermissionSync
-        if (!pending) return roleErrorMessage(cause)
-        return `角色信息已更新，但权限同步未完成（剩余 ${pendingSyncTotal(pending)} 项）。${roleErrorMessage(cause)}`
+        if (!pending) return service.errorMessage(cause)
+        return `角色信息已更新，但权限同步未完成（剩余 ${pendingSyncTotal(pending)} 项）。${service.errorMessage(cause)}`
       },
     )
   }
@@ -482,7 +527,7 @@ export const useRoles = () => {
     if (!role) return Promise.resolve(false)
     const status = role.status === 'active' ? 'disabled' : 'active'
     return mutate(
-      (signal) => updateRole(role.id, { status, version: role.version }, signal),
+      (signal) => service.updateRole(role.id, { status, version: role.version }, signal),
       status === 'active' ? '角色已启用。' : '角色已停用。',
       'status',
     )
@@ -490,7 +535,11 @@ export const useRoles = () => {
   const confirmDelete = () => {
     const role = deleteTarget.value
     if (!role) return Promise.resolve(false)
-    return mutate((signal) => deleteRole(role.id, role.version, signal), '角色已删除。', 'delete')
+    return mutate(
+      (signal) => service.deleteRole(role.id, role.version, signal),
+      '角色已删除。',
+      'delete',
+    )
   }
 
   onScopeDispose(() => {

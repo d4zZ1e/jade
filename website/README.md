@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览、成员管理与成员角色分配及全局外观配置。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览、成员管理、成员角色分配、租户角色与权限绑定管理及全局外观配置。
 
 ## 环境与首次运行
 
@@ -57,7 +57,7 @@ VITE_API_BASE_URL=
 ## 代码组织与约定
 
 - `src/config/`：类型化环境读取与默认值。
-- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新、租户、用户、平台角色、租户成员与成员角色接口。
+- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新、租户、用户、平台角色、租户成员、成员角色与租户角色接口。
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
 - `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
@@ -82,7 +82,7 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 页面范围
 
-平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览与 `/members` 成员管理。主导航由 `src/router/navigation.ts` 的 `workspacePages` 清单同时派生路由记录与导航项：先按当前工作空间范围过滤，平台工作空间包含三个平台管理入口，租户工作空间包含工作空间概览与成员管理；服务端下发权限码时再按权限码过滤（平台入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码，成员管理要求 `iam:member:read`）。未下发权限码时保持按范围展示全部入口。根地址 `/` 以及单工作空间登录按当前工作空间进入首个可访问首页；有效的原页面查询与锚点仍会保留。受限地址由守卫转到首个可访问首页，当前空间没有任何可访问页面时进入 `/forbidden` 无访问权限页。
+平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览、`/members` 成员管理与 `/tenant-roles` 角色管理。主导航由 `src/router/navigation.ts` 的 `workspacePages` 清单同时派生路由记录与导航项：先按当前工作空间范围过滤，平台工作空间包含三个平台管理入口，租户工作空间包含工作空间概览、成员管理与角色管理；服务端下发权限码时再按权限码过滤（平台入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码，成员管理要求 `iam:member:read`，租户角色管理要求 `iam:role:read`）。未下发权限码时保持按范围展示全部入口。根地址 `/` 以及单工作空间登录按当前工作空间进入首个可访问首页；有效的原页面查询与锚点仍会保留。受限地址由守卫转到首个可访问首页，当前空间没有任何可访问页面时进入 `/forbidden` 无访问权限页。
 
 `/login` 是独立登录页，`/workspaces` 是多个工作空间时的选择页，复用同一双栏卡片并在登录完成后以工作空间选择直接替换右栏登录表单；两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
@@ -106,7 +106,7 @@ HTTP 统一使用 `src/api/client.ts` 导出的 `httpClient`（Axios 1.23.0）�
 
 除 `/login` 外的页面（包括 `/workspaces`、`/forbidden` 与 404）均受路由守卫保护。未登录时使用 `/login?redirect=<原 fullPath>` 保存目标，包含查询参数和锚点；登录成功使用替换导航返回目标。返回参数仅允许安全的应用内路径，外站、协议相对路径、反斜杠、非法编码、重复参数、登录页自身及选择页自身回退默认首页。已有会话会在导航前检查 Access Token，必要时尝试刷新；失败转到登录页，仍保留目标。多工作空间未选择时进入 `/workspaces?redirect=<原 fullPath>`，选择后恢复原目标；若目标页面不属于当前工作空间范围，则回到该工作空间首页。单工作空间会话尚未选中时守卫负责补选。当前工作空间已缓存权限码时，目标页面要求的权限码不在集合内则转到首个可访问首页；连首页也不可访问时进入 `/forbidden`，避免重定向循环。HTTP 401 恢复失败也保留当前页供重新登录后返回。
 
-守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。前端不实现角色或权限分配，只消费 IAM 登录与切换租户响应下发的权限码快照控制菜单可见性与受限页面的直接访问；未缓存权限码时保持按范围展示，实际权限始终由后端逐请求实时判定。Workspace 登录与切换记录见 [Workspace 登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
+守卫在首次 Router 导航前注册，并在最终路由确认后应用主题、挂载页面，未登录时不插入工作台外壳。前端只消费 IAM 登录与切换租户响应下发的权限码快照控制菜单可见性与受限页面的直接访问，不通过账号名称推断权限；未缓存权限码时保持按范围展示，角色与权限绑定等写操作均调用 IAM 接口并由后端逐请求实时判定。Workspace 登录与切换记录见 [Workspace 登录验收记录](docs/unified-login-verification.md)，历史 IAM 联调过程保留在 [IAM 登录联调记录](docs/iam-login-verification.md)。
 
 ## 紧凑的信息管理界面
 
@@ -175,7 +175,7 @@ pnpm preview --port 4173
 
 ## 静态部署与子路径
 
-使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/login`、`/workspaces`、`/workspace`、`/members`、`/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/login`、`/workspaces`、`/workspace`、`/members`、`/tenant-roles`、`/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
 
 ```nginx
 server {
@@ -220,11 +220,11 @@ location /api/ {
 }
 ```
 
-Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`、`/jade/users`、`/jade/roles` 或 `/jade/members`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
+Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`、`/jade/users`、`/jade/roles`、`/jade/members` 或 `/jade/tenant-roles`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
 
 ## 验收记录
 
-当前页面清理范围及回归结果见 [工作台清理验收](docs/workspace-cleanup-verification.md)，Workspace 模型登录与切换结果见 [Workspace 登录验收](docs/unified-login-verification.md)。旧验收文档和 OpenSpec 归档保留历史记录，不能作为已移除页面仍可访问的依据。
+当前页面清理范围及回归结果见 [工作台清理验收](docs/workspace-cleanup-verification.md)，Workspace 模型登录与切换结果见 [Workspace 登录验收](docs/unified-login-verification.md)，租户角色管理结果见 [租户角色管理验证](docs/tenant-role-management-verification.md)。旧验收文档和 OpenSpec 归档保留历史记录，不能作为已移除页面仍可访问的依据。
 
 ## 租户管理
 
@@ -252,7 +252,7 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 
 列表调用 `GET /api/v1/platform/roles`；编辑前通过 `GET /api/v1/platform/roles/{role_id}` 取得最新详情；创建调用 `POST /api/v1/platform/roles`，提交规范化后的角色编码、名称与可选描述，创建成功后一次调用 `POST /api/v1/platform/roles/{role_id}/permissions`，以 `permission_codes` 列表提交全部所选权限；资料编辑与启停调用 `PATCH /api/v1/platform/roles/{role_id}`，删除调用 `DELETE /api/v1/platform/roles/{role_id}?version=`，所有更新与删除都携带读取到的 `version`。创建与编辑弹窗都会通过 `GET /api/v1/platform/permissions` 分页加载当前账号可访问的 active 平台权限目录，以按资源分组的树视图展示；创建要求至少选择一项，编辑还会并行调用 `GET /api/v1/platform/roles/{role_id}/permissions` 加载当前已绑定权限并回填勾选，允许取消全部勾选并在保存时撤销全部权限。权限目录或已绑定权限加载失败可重试，加载完成前禁止提交。编辑保存时先更新角色资料，再按差异一次批量授予新增权限，并按已绑定 `Permission.id` 逐个调用 `DELETE /api/v1/platform/roles/{role_id}/permissions/{permission_id}` 撤销移除的权限；权限同步后段失败会保留弹窗与待同步项并锁定表单，重试只继续剩余的授予或撤销步骤，不重复更新资料或授予已成功项；关闭未完成同步的弹窗会刷新列表并提示角色资料已更新但权限同步尚未完成。创建时批量权限绑定失败会保留弹窗与待绑定权限，重试整批提交且不重复创建角色。角色编码创建后不可修改，描述留空时编辑提交 `null` 清除。新角色默认启用；系统角色（`is_system = true`）由可信初始化维护，操作列只显示受保护说明，不提供编辑、启停或删除入口。版本冲突（412）会刷新列表并把启停与删除弹窗同步为最新状态与版本后重试；编辑资料更新遇版本冲突时保留输入并提示关闭后重新打开以加载最新内容；仍被分配的角色删除返回 `ROLE.IN_USE`，需先解除分配。
 
-这些接口由后端的平台权限控制：角色读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`；权限目录与角色已绑定权限读取需要 `platform:permission:read`，权限授予需要 `platform:permission:grant`，权限撤销需要 `platform:permission:revoke`。本页只管理平台域角色，支持创建时绑定平台权限以及编辑时查看、增删并同步角色权限，不包含租户作用域角色及主体角色分配。角色编码冲突关联到编码字段，权限不可分配或失效会提示刷新后重试；其他失败保留输入并可重试，提交期间防止重复操作，页面离开取消未完成请求。
+这些接口由后端的平台权限控制：角色读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`；权限目录与角色已绑定权限读取需要 `platform:permission:read`，权限授予需要 `platform:permission:grant`，权限撤销需要 `platform:permission:revoke`。本页只管理平台域角色，支持创建时绑定平台权限以及编辑时查看、增删并同步角色权限，不包含租户作用域角色及主体角色分配；租户作用域角色与权限绑定见[租户角色管理](#租户角色管理)。角色编码冲突关联到编码字段，权限不可分配或失效会提示刷新后重试；其他失败保留输入并可重试，提交期间防止重复操作，页面离开取消未完成请求。
 
 页面设计见 [roles.md](design-system/jade-scaffold/pages/roles.md)，实现与验证记录见 [角色管理验证](docs/role-management-verification.md)。浏览器自动测试采用隔离接口数据，不创建或修改真实角色。
 
@@ -266,6 +266,14 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 
 成员行在权限允许时提供“角色”入口，打开最大 600px 的“成员角色”弹窗查看已分配角色并分配或取消分配租户角色。已分配角色调用 `GET /api/v1/tenant/members/{member_id}/roles`；可分配目录分页遍历 `GET /api/v1/tenant/roles`（`page_size=100`、`sort=code`、`status=active`），只提供尚未分配的 active 租户角色；分配调用 `PUT /api/v1/tenant/members/{member_id}/roles/{role_id}`，取消分配调用 `DELETE /api/v1/tenant/members/{member_id}/roles/{role_id}`，均不发送请求体。系统角色可正常分配与取消；停用或已移除成员只能查看与取消已有角色，不能新增分配；取消分配需行内确认，失败保留上下文供重试，写入成功与随后刷新失败分开提示。
 
-成员角色接口由后端按租户作用域授权：查看需要 `iam:role:read`，分配与取消需要 `iam:role:assign`。权限快照缺少 `iam:role:read` 时隐藏入口且不请求角色接口，缺少 `iam:role:assign` 时弹窗只读并说明所需权限，无权限快照时按范围展示并由后端 403 决定；成员页路由本身仍只要求 `iam:member:read`。该能力不新增路由或导航项，不提供租户角色定义 CRUD、平台主体角色分配或跨租户操作，也不修改 IAM 后端。
+成员角色接口由后端按租户作用域授权：查看需要 `iam:role:read`，分配与取消需要 `iam:role:assign`。权限快照缺少 `iam:role:read` 时隐藏入口且不请求角色接口，缺少 `iam:role:assign` 时弹窗只读并说明所需权限，无权限快照时按范围展示并由后端 403 决定；成员页路由本身仍只要求 `iam:member:read`。成员角色分配能力本身不新增路由或导航项，也不在弹窗中创建或编辑角色定义；租户角色定义及权限绑定由独立的[租户角色管理](#租户角色管理)页面提供。该能力不提供平台主体角色分配或跨租户操作，也不修改 IAM 后端。
 
 页面设计见 [members.md](design-system/jade-scaffold/pages/members.md)，实现与验证记录见 [成员管理验证](docs/member-management-verification.md) 与 [成员角色管理验证](docs/member-role-management-verification.md)。浏览器自动测试采用隔离接口数据，不访问真实 IAM 成员接口。
+
+## 租户角色管理
+
+在租户工作空间从导航进入“角色管理”或访问 `/tenant-roles`。页面需要 `iam:role:read` 权限，复用平台角色页的铺满双卡片布局、状态筛选、服务端分页、角色弹窗与权限树，提供当前租户全部角色的列表（含系统角色与停用角色）、创建、名称与描述编辑、权限绑定差异同步、启停与删除。列表调用 `GET /api/v1/tenant/roles`，只接受 `tenant_id` 为合法 Snowflake 字符串的租户域角色；系统角色（`is_system = true`）保持只读保护，不显示编辑、启停或删除入口。
+
+创建调用 `POST /api/v1/tenant/roles`，只提交规范化后的角色编码、名称与可选描述；创建成功后通过 `POST /api/v1/tenant/roles/{role_id}/permissions` 以 `permission_codes` 一次批量绑定所选权限。创建与编辑弹窗都会分页遍历 `GET /api/v1/tenant/permissions`（`page_size=100`）加载当前租户全部 active 权限，只接受 `scope = tenant` 且 `status = active` 的权限项，并以资源树展示 `iam:member`、`iam:permission`、`iam:role` 分组；创建至少选择一项权限。编辑前读取 `GET /api/v1/tenant/roles/{role_id}` 与 `GET /api/v1/tenant/roles/{role_id}/permissions`，回填当前权限并允许清空；保存时先携带读取到的 `version` 通过 `PATCH /api/v1/tenant/roles/{role_id}` 更新资料，再按差异批量授予新增权限，并按已绑定 `Permission.id` 逐个调用 `DELETE /api/v1/tenant/roles/{role_id}/permissions/{permission_id}` 撤销移除权限。启停沿用 `PATCH` 只提交状态与版本，删除调用 `DELETE /api/v1/tenant/roles/{role_id}?version=`。
+
+这些接口由后端按当前可信租户作用域与权限码授权；前端通过请求自动携带租户作用域的 Access Token，并对角色 ID、权限码、分页与响应结构做严格校验。权限目录或已绑定权限加载失败、批量绑定失败、编辑权限同步部分失败、版本冲突、系统角色保护、角色仍被租户成员分配（`ROLE.IN_USE`）、权限失效或不可分配、403 权限不足与网络失败均提供中文说明与恢复路径；重试只继续未完成的权限步骤，不重复创建角色或重复更新资料。页面设计见 [roles.md](design-system/jade-scaffold/pages/roles.md)，实现与验证记录见 [租户角色管理验证](docs/tenant-role-management-verification.md)。浏览器自动测试采用隔离接口数据，不访问真实 IAM 租户角色接口。

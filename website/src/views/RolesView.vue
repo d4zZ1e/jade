@@ -15,9 +15,10 @@ import type { DataTableColumns, SelectProps } from 'naive-ui'
 import RoleForm from '@/components/roles/RoleForm.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useRoles } from '@/composables/useRoles'
-import type { Role, RoleStatus } from '@/types/role'
+import type { Role, RoleScope, RoleStatus } from '@/types/role'
 
-const roles = useRoles()
+const props = withDefaults(defineProps<{ scope?: RoleScope }>(), { scope: 'platform' })
+const roles = useRoles({ scope: props.scope })
 const {
   query,
   items,
@@ -158,8 +159,17 @@ const statusTargetLabel = computed(() => {
 })
 const statusDescription = computed(() =>
   statusTarget.value?.status === 'active'
-    ? '停用后，该角色的权限立即不再生效，已分配的主体在重新启用前不会获得其授权。可随时重新启用。'
-    : '启用后，该角色重新对其已分配的主体生效，并按其现有权限授予恢复授权。',
+    ? props.scope === 'tenant'
+      ? '停用后，该角色的权限立即不再生效，已分配该角色的成员在重新启用前不会获得其授权。可随时重新启用。'
+      : '停用后，该角色的权限立即不再生效，已分配的主体在重新启用前不会获得其授权。可随时重新启用。'
+    : props.scope === 'tenant'
+      ? '启用后，该角色重新对其已分配的成员生效，并按其现有权限授予恢复授权。'
+      : '启用后，该角色重新对其已分配的主体生效，并按其现有权限授予恢复授权。',
+)
+const deleteDescription = computed(() =>
+  props.scope === 'tenant'
+    ? '删除后不可恢复，角色已授予的权限关系会同时移除；仍被当前租户成员分配的角色无法删除。'
+    : '删除后不可恢复，角色已授予的权限关系会同时移除；仍被成员或平台用户分配的角色无法删除。',
 )
 const deleteTargetLabel = computed(() => {
   const role = deleteTarget.value
@@ -230,7 +240,13 @@ watch(editingRole, async (role) => {
         <div v-else-if="!items.length" class="role-empty">
           <NEmpty :description="query.status ? '当前状态下暂无角色' : '暂无角色'" />
           <p class="muted">
-            {{ query.status ? '可切换状态查看其他角色。' : '创建第一个角色，开始管理角色信息。' }}
+            {{
+              query.status
+                ? '可切换状态查看其他角色。'
+                : scope === 'tenant'
+                  ? '创建第一个租户角色并绑定权限。'
+                  : '创建第一个角色，开始管理角色信息。'
+            }}
           </p>
         </div>
         <div v-else role="region" aria-label="角色列表，可横向滚动" tabindex="0" class="role-table">
@@ -318,6 +334,7 @@ watch(editingRole, async (role) => {
     <RoleForm
       v-else-if="!editingId || editingRole"
       :key="editingId ?? 'new'"
+      :scope="scope"
       :role="editingRole"
       :pending="saving"
       :error="mutationError"
@@ -404,7 +421,7 @@ watch(editingRole, async (role) => {
     </template>
     <p class="status-question">确认删除角色「{{ deleteTargetLabel }}」？</p>
     <p class="muted status-description">
-      删除后不可恢复，角色已授予的权限关系会同时移除；仍被成员或平台用户分配的角色无法删除。
+      {{ deleteDescription }}
     </p>
     <NAlert v-if="mutationError" type="error" title="删除失败" role="alert" class="status-error">
       {{ mutationError }}

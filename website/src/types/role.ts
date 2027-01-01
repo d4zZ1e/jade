@@ -2,6 +2,7 @@ import type { Pagination } from '@/types/tenant'
 
 export type { Pagination }
 
+export type RoleScope = 'platform' | 'tenant'
 export type RoleStatus = 'active' | 'disabled'
 export type RoleSort =
   | '-created_at'

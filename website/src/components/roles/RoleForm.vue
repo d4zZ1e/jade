@@ -8,7 +8,13 @@ import {
   validateRoleDescription,
   validateRoleName,
 } from '@/types/role'
-import type { Permission, PermissionBindingProgress, Role, RoleInput } from '@/types/role'
+import type {
+  Permission,
+  PermissionBindingProgress,
+  Role,
+  RoleInput,
+  RoleScope,
+} from '@/types/role'
 
 type FormField = 'code' | 'name' | 'description' | 'permission'
 interface PermissionTreeNode extends TreeOption {
@@ -21,14 +27,17 @@ interface PermissionTreeNode extends TreeOption {
 
 const permissionKeyPrefix = 'permission:'
 const resourceKeyPrefix = 'resource:'
-const resourceOrder = [
-  'platform:user',
-  'platform:credential',
-  'platform:tenant',
-  'platform:resource',
-  'platform:permission',
-  'platform:role',
-]
+const resourceOrder: Record<RoleScope, string[]> = {
+  platform: [
+    'platform:user',
+    'platform:credential',
+    'platform:tenant',
+    'platform:resource',
+    'platform:permission',
+    'platform:role',
+  ],
+  tenant: ['iam:member', 'iam:permission', 'iam:role'],
+}
 const resourceLabels: Record<string, string> = {
   'platform:user': '平台用户',
   'platform:credential': '用户凭据',
@@ -36,6 +45,9 @@ const resourceLabels: Record<string, string> = {
   'platform:resource': '资源目录',
   'platform:permission': '权限与授权',
   'platform:role': '平台角色',
+  'iam:member': '租户成员',
+  'iam:permission': '租户权限',
+  'iam:role': '租户角色',
 }
 const actionOrder = ['read', 'create', 'update', 'write', 'grant', 'revoke', 'delete', 'assign']
 const actionLabels: Record<string, string> = {
@@ -51,8 +63,9 @@ const actionLabels: Record<string, string> = {
 const resourceLabel = (code: string) => resourceLabels[code] ?? code
 const actionLabel = (action: string) => actionLabels[action] ?? action
 const resourceRank = (code: string) => {
-  const index = resourceOrder.indexOf(code)
-  return index < 0 ? resourceOrder.length : index
+  const order = resourceOrder[props.scope]
+  const index = order.indexOf(code)
+  return index < 0 ? order.length : index
 }
 const actionRank = (action: string) => {
   const index = actionOrder.indexOf(action)
@@ -61,6 +74,7 @@ const actionRank = (action: string) => {
 
 const props = withDefaults(
   defineProps<{
+    scope?: RoleScope
     role: Role | null
     pending: boolean
     error: string
@@ -74,6 +88,7 @@ const props = withDefaults(
     bindingProgress?: PermissionBindingProgress | null
   }>(),
   {
+    scope: 'platform',
     permissions: () => [],
     permissionsLoading: false,
     permissionsError: '',
@@ -96,6 +111,7 @@ const model = reactive<RoleInput>({
 const errors = reactive({ code: '', name: '', description: '', permission: '' })
 const checkedKeys = ref<Array<string | number>>([])
 const permissionSelectionInitialized = ref<string | null>(null)
+const scopeLabel = computed(() => (props.scope === 'tenant' ? '租户' : '平台'))
 const summary = ref<HTMLElement>()
 const submitted = ref(false)
 const submittedCode = ref('')
@@ -262,8 +278,8 @@ const permissionHelp = computed(() => {
       : `角色已创建，${props.bindingProgress.total} 项权限尚未完成绑定；关闭弹窗不会删除角色，请重试完成绑定。`
   }
   return props.role
-    ? '勾选要绑定到该角色的平台权限，支持按资源整组勾选；取消全部勾选并保存将撤销全部权限。'
-    : '选择要绑定到该角色的平台权限，支持按资源整组勾选。'
+    ? `勾选要绑定到该角色的${scopeLabel.value}权限，支持按资源整组勾选；取消全部勾选并保存将撤销全部权限。`
+    : `选择要绑定到该角色的${scopeLabel.value}权限，支持按资源整组勾选。`
 })
 const formNote = computed(() => {
   if (props.bindingProgress) {
@@ -273,7 +289,7 @@ const formNote = computed(() => {
   }
   return props.role
     ? '取消全部权限并保存，将撤销该角色当前绑定的全部权限。'
-    : '新角色创建后默认启用，并将绑定到所选的平台权限。'
+    : `新角色创建后默认启用，并将绑定到所选的${scopeLabel.value}权限。`
 })
 const submitDisabled = computed(
   () => props.pending || (!props.bindingProgress && permissionDataUnavailable.value),
@@ -388,7 +404,7 @@ const handleSubmit = async () => {
         <NInput
           v-model:value="model.code"
           :disabled="Boolean(role) || fieldsDisabled"
-          placeholder="例如：platform.auditor"
+          :placeholder="scope === 'tenant' ? '例如：tenant.operator' : '例如：platform.auditor'"
           :input-props="{
             id: 'role-code',
             'aria-label': '角色编码',
@@ -424,7 +440,7 @@ const handleSubmit = async () => {
         <NInput
           v-model:value="model.name"
           :disabled="fieldsDisabled"
-          placeholder="例如：平台审计员"
+          :placeholder="scope === 'tenant' ? '例如：租户运营员' : '例如：平台审计员'"
           :input-props="{
             id: 'role-name',
             'aria-label': '角色名称',
@@ -533,8 +549,8 @@ const handleSubmit = async () => {
           <p>
             {{
               role
-                ? '当前账号没有可访问的平台权限，暂时无法调整角色权限。'
-                : '当前账号没有可访问的平台权限，暂时无法创建角色。'
+                ? `当前账号没有可访问的${scopeLabel}权限，暂时无法调整角色权限。`
+                : `当前账号没有可访问的${scopeLabel}权限，暂时无法创建角色。`
             }}
           </p>
           <NButton attr-type="button" :disabled="fieldsDisabled" @click="emit('retryPermissions')">

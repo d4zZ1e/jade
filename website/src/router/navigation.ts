@@ -13,6 +13,7 @@ declare module 'vue-router' {
 
 export const DEFAULT_WORKSPACE_PATH = '/tenants'
 export const TENANT_WORKSPACE_PATH = '/workspace'
+export const TENANT_ROLES_PATH = '/tenant-roles'
 export const WORKSPACE_SELECTION_PATH = '/workspaces'
 export const FORBIDDEN_PATH = '/forbidden'
 
@@ -88,6 +89,17 @@ export const workspacePages: readonly WorkspacePage[] = [
     permission: 'iam:member:read',
     fullWidth: true,
     component: () => import('@/views/MembersView.vue'),
+  },
+  {
+    name: 'tenant-roles',
+    path: TENANT_ROLES_PATH,
+    title: '角色管理',
+    icon: 'role',
+    description: '当前租户角色与权限管理',
+    scope: 'TENANT',
+    permission: 'iam:role:read',
+    fullWidth: true,
+    component: () => import('@/views/TenantRolesView.vue'),
   },
 ]
 

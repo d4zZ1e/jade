@@ -74,6 +74,12 @@ const makeRouter = (base = '/') =>
         component: {},
         meta: { workspaceScope: 'TENANT', permission: 'iam:member:read' },
       },
+      {
+        path: '/tenant-roles',
+        name: 'tenant-roles',
+        component: {},
+        meta: { workspaceScope: 'TENANT', permission: 'iam:role:read' },
+      },
       { path: '/workspaces', name: 'workspaces', component: {}, meta: { layout: 'auth' } },
       { path: '/login', name: 'login', component: {}, meta: { layout: 'auth' } },
       { path: '/:pathMatch(.*)*', name: 'not-found', component: {} },
@@ -387,6 +393,27 @@ describe('路由登录守卫', () => {
       }),
     ).router
     await denied.push('/members')
+    expect(denied.currentRoute.value.path).toBe('/workspace')
+  })
+
+  it('租户角色管理按租户域读权限放行，缺失时回到概览', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': ['iam:role:read'] },
+      }),
+    )
+    await router.push('/tenant-roles')
+    expect(router.currentRoute.value.path).toBe('/tenant-roles')
+
+    setActivePinia(createPinia())
+    const denied = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': ['iam:member:read'] },
+      }),
+    ).router
+    await denied.push('/tenant-roles')
     expect(denied.currentRoute.value.path).toBe('/workspace')
   })
 

@@ -32,7 +32,7 @@ export const isRole = (value: unknown): value is Role =>
   Number.isSafeInteger(value.version) &&
   Number(value.version) >= 1
 
-const isPagination = (value: unknown): value is Pagination =>
+export const isRolePagination = (value: unknown): value is Pagination =>
   isRecord(value) &&
   Number.isSafeInteger(value.page) &&
   Number(value.page) >= 1 &&
@@ -45,7 +45,7 @@ const isPagination = (value: unknown): value is Pagination =>
   Number(value.total_pages) >= 0 &&
   typeof value.has_next === 'boolean'
 
-const isPermission = (value: unknown): value is Permission =>
+export const isRolePermission = (value: unknown): value is Permission =>
   isRecord(value) &&
   typeof value.id === 'string' &&
   isRoleId(value.id) &&
@@ -74,7 +74,7 @@ const readRole = (value: unknown): Role => {
   return value
 }
 const readPermissions = (value: unknown): Permission[] => {
-  if (!Array.isArray(value) || !value.every(isPermission)) throw invalidResponse('权限')
+  if (!Array.isArray(value) || !value.every(isRolePermission)) throw invalidResponse('权限')
   return value
 }
 
@@ -91,7 +91,7 @@ export const listRoles = async (query: RoleQuery, signal?: AbortSignal) => {
   if (
     !Array.isArray(response.data) ||
     !response.data.every(isRole) ||
-    !isPagination(response.pagination)
+    !isRolePagination(response.pagination)
   ) {
     throw invalidResponse()
   }
@@ -121,11 +121,11 @@ export const listPlatformPermissions = async (signal?: AbortSignal): Promise<Per
       !Array.isArray(response.data) ||
       !response.data.every(
         (permission): permission is Permission =>
-          isPermission(permission) &&
+          isRolePermission(permission) &&
           permission.scope === 'platform' &&
           permission.status === 'active',
       ) ||
-      !isPagination(response.pagination)
+      !isRolePagination(response.pagination)
     ) {
       throw invalidResponse('权限')
     }

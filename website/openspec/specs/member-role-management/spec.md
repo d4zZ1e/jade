@@ -8,7 +8,7 @@
 
 ### Requirement: Permission-controlled member role entry
 
-成员页 SHALL 在权限快照包含 `iam:role:read` 或不存在权限快照时，为每个成员提供“角色”入口并打开“成员角色”弹窗；权限快照明确缺少该权限时 MUST 隐藏入口且不请求成员角色接口。分配与取消角色 SHALL 额外要求 `iam:role:assign` 权限，快照明确缺少时 MUST 只读展示已分配角色；无快照时展示操作并以后端授权结果为准。成员角色能力 MUST NOT 新增独立路由、导航项或跨租户入口。
+成员页 SHALL 在权限快照包含 `iam:role:read` 或不存在权限快照时，为每个成员提供“角色”入口并打开“成员角色”弹窗；权限快照明确缺少该权限时 MUST 隐藏入口且不请求成员角色接口。分配与取消角色 SHALL 额外要求 `iam:role:assign` 权限，快照明确缺少时 MUST 只读展示已分配角色；无快照时展示操作并以后端授权结果为准。成员角色分配能力 MUST NOT 新增独立路由、导航项或跨租户入口；租户角色定义与权限绑定由独立的 `/tenant-roles` 租户角色管理页面提供，不在成员角色弹窗内实现。
 
 #### Scenario: Open member role dialog
 
