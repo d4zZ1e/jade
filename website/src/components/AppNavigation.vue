@@ -32,7 +32,7 @@ const items = computed(() => navigationFor(auth.currentWorkspace?.scope, auth.pe
       <template #trigger>
         <RouterLink
           :to="item.path"
-          class="nav-link"
+          class="nav-link control-ripple"
           :aria-label="collapsed && !showCollapsedLabel ? item.title : undefined"
           @click="emit('navigate')"
         >
@@ -111,7 +111,12 @@ const items = computed(() => navigationFor(auth.currentWorkspace?.scope, auth.pe
 @media (pointer: coarse) {
   .nav-link,
   .app-navigation.is-collapsed .nav-link {
+    min-width: 44px;
     min-height: 44px;
+  }
+  .app-navigation.is-collapsed .nav-link {
+    width: 44px;
+    height: 44px;
   }
 }
 </style>

@@ -3,12 +3,20 @@ import { computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NSkeleton } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useTenantOverview } from '@/composables/useTenantOverview'
 import { navigationFor, TENANT_WORKSPACE_PATH } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
-const { overview, loading, error, load } = useTenantOverview()
+const { overview, loading, error, load, reset } = useTenantOverview()
+const message = useOperationMessage()
+const showLoading = useDelayedLoading(loading)
+const refresh = async () => {
+  if (loading.value) return
+  if (await load()) message.success('租户总览已刷新。')
+}
 const numberFormatter = new Intl.NumberFormat('zh-CN')
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -31,8 +39,10 @@ const workspaceKey = computed(() => {
 
 watch(
   workspaceKey,
-  (key) => {
-    if (key) void load()
+  (key, previous) => {
+    if (!key) return
+    if (previous) reset()
+    void load()
   },
   { immediate: true },
 )
@@ -68,7 +78,7 @@ const formatCount = (value: number) => numberFormatter.format(value)
   <div class="tenant-overview">
     <h1 class="sr-only">租户总览</h1>
 
-    <div v-if="loading" class="overview-loading" role="status" aria-live="polite">
+    <div v-if="showLoading && !overview" class="overview-loading" role="status" aria-live="polite">
       <span class="sr-only">正在加载租户总览…</span>
       <div class="panel hero-card skeleton-hero" aria-hidden="true">
         <NSkeleton circle :width="44" :height="44" />
@@ -90,16 +100,22 @@ const formatCount = (value: number) => numberFormatter.format(value)
       </div>
     </div>
 
-    <section v-else-if="error" class="panel overview-error-panel">
+    <section v-else-if="error && !overview" class="panel overview-error-panel">
       <NAlert type="error" title="租户总览加载失败" role="alert">
         <div class="error-body">
           <p>{{ error }}</p>
-          <NButton size="small" @click="load">重试</NButton>
+          <NButton size="small" @click="refresh">重试</NButton>
         </div>
       </NAlert>
     </section>
 
     <template v-else-if="overview">
+      <NAlert v-if="error" type="error" title="租户总览加载失败" role="alert">
+        <div class="error-body">
+          <p>{{ error }}</p>
+          <NButton size="small" @click="refresh">重试</NButton>
+        </div>
+      </NAlert>
       <section class="panel hero-card" aria-labelledby="tenant-overview-name">
         <div class="hero-main">
           <span class="tenant-mark"><AppIcon name="tenant" :size="23" /></span>
@@ -122,7 +138,9 @@ const formatCount = (value: number) => numberFormatter.format(value)
             </p>
           </div>
         </div>
-        <NButton size="small" :loading="loading" :disabled="loading" @click="load">刷新</NButton>
+        <NButton size="small" :loading="showLoading" :disabled="loading" @click="refresh">
+          刷新
+        </NButton>
       </section>
 
       <section class="metric-grid" aria-label="租户关键指标">

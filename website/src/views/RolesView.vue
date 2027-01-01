@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -14,6 +14,8 @@ import {
 import type { DataTableColumns, SelectProps } from 'naive-ui'
 import RoleForm from '@/components/roles/RoleForm.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useRoles } from '@/composables/useRoles'
 import type { Role, RoleScope, RoleStatus } from '@/types/role'
 
@@ -44,6 +46,12 @@ const {
   statusTarget,
   deleteTarget,
 } = roles
+const message = useOperationMessage(success)
+const showLoading = useDelayedLoading(loading)
+const refreshList = async () => {
+  if (loading.value) return
+  if (await roles.load()) message.success('角色列表已刷新。')
+}
 const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
 const pageSizeOpen = ref(false)
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
@@ -177,15 +185,6 @@ const deleteTargetLabel = computed(() => {
 })
 const setStatus = (value: string | number) =>
   roles.setStatus(value === 'all' ? undefined : (value as RoleStatus))
-const focusEditor = () => {
-  document.getElementById(editingId.value ? 'role-name' : 'role-code')?.focus()
-}
-watch(editingRole, async (role) => {
-  if (role) {
-    await nextTick()
-    focusEditor()
-  }
-})
 </script>
 
 <template>
@@ -216,28 +215,37 @@ watch(editingRole, async (role) => {
         <h2 id="roles-list-title">角色列表</h2>
         <div class="button-row role-list-actions">
           <NButton type="primary" :disabled="saving" @click="roles.openEditor()">创建角色</NButton>
-          <NButton :loading="loading" :disabled="loading || saving" @click="roles.load">
+          <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
             刷新列表
           </NButton>
         </div>
       </div>
-      <p v-if="success" role="status" class="role-success">{{ success }}</p>
       <div class="role-content" :aria-busy="loading">
-        <div v-if="loading" role="status" class="role-loading">
+        <NAlert
+          v-if="error && items.length"
+          type="error"
+          title="角色列表加载失败"
+          role="alert"
+          class="role-error role-refresh-error"
+        >
+          <p>{{ error }}</p>
+          <NButton @click="refreshList">重试</NButton>
+        </NAlert>
+        <div v-if="showLoading && !items.length" role="status" class="role-loading">
           <p>正在加载角色…</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
-          v-else-if="error"
+          v-else-if="error && !items.length"
           type="error"
           title="角色列表加载失败"
           role="alert"
           class="role-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="roles.load">重试</NButton>
+          <NButton @click="refreshList">重试</NButton>
         </NAlert>
-        <div v-else-if="!items.length" class="role-empty">
+        <div v-else-if="!loading && !items.length" class="role-empty">
           <NEmpty :description="query.status ? '当前状态下暂无角色' : '暂无角色'" />
           <p class="muted">
             {{
@@ -249,7 +257,13 @@ watch(editingRole, async (role) => {
             }}
           </p>
         </div>
-        <div v-else role="region" aria-label="角色列表，可横向滚动" tabindex="0" class="role-table">
+        <div
+          v-else-if="items.length"
+          role="region"
+          aria-label="角色列表，可横向滚动"
+          tabindex="0"
+          class="role-table"
+        >
           <NDataTable
             :columns="columns"
             :data="items"
@@ -259,7 +273,7 @@ watch(editingRole, async (role) => {
           />
         </div>
       </div>
-      <div v-if="pagination && !loading && !error" class="role-pagination">
+      <div v-if="pagination && (items.length || (!showLoading && !error))" class="role-pagination">
         <p class="muted">共 {{ pagination.total }} 个角色</p>
         <div class="pagination-controls">
           <NSelect
@@ -309,8 +323,8 @@ watch(editingRole, async (role) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="roles.closeEditor"
-    @after-enter="focusEditor"
   >
     <template #header-extra>
       <NButton
@@ -363,6 +377,7 @@ watch(editingRole, async (role) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="roles.closeStatus"
   >
     <template #header-extra>
@@ -406,6 +421,7 @@ watch(editingRole, async (role) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="roles.closeDelete"
   >
     <template #header-extra>
@@ -549,13 +565,12 @@ watch(editingRole, async (role) => {
 .page-size {
   width: 116px;
 }
-.role-success {
-  margin-bottom: 12px;
-  color: var(--color-primary);
-}
 .role-error,
 .status-error {
   overflow-wrap: anywhere;
+}
+.role-refresh-error {
+  margin-bottom: 10px;
 }
 .role-error p {
   margin-bottom: 12px;

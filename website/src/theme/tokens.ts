@@ -1,27 +1,23 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
 
-const loginBlueWhitePalette = {
-  background: '#F3F7FF',
-  surface: '#FFFFFF',
-  text: '#172554',
-  textMuted: '#475569',
-  primary: '#2563EB',
-  primaryHover: '#1D4ED8',
-  primaryPressed: '#1E40AF',
-  onPrimary: '#FFFFFF',
-  danger: '#B91C1C',
-  controlBorder: '#64748B',
-  divider: '#DBE6F8',
-  focusRing: '#1D4ED8',
-  introSurface: '#EEF4FF',
-  illustrationSurface: '#F8FBFF',
-  illustrationAccent: '#DCE9FF',
-} as const
-
-export const loginPalette = loginBlueWhitePalette
-
 export const palettes = {
-  light: { ...loginBlueWhitePalette, background: '#FFFFFF' },
+  light: {
+    background: '#FFFFFF',
+    surface: '#FFFFFF',
+    text: '#172554',
+    textMuted: '#475569',
+    primary: '#2563EB',
+    primaryHover: '#1D4ED8',
+    primaryPressed: '#1E40AF',
+    onPrimary: '#FFFFFF',
+    danger: '#B91C1C',
+    controlBorder: '#64748B',
+    divider: '#DBE6F8',
+    focusRing: '#1D4ED8',
+    introSurface: '#EEF4FF',
+    illustrationSurface: '#F8FBFF',
+    illustrationAccent: '#DCE9FF',
+  },
   dark: {
     background: '#071426',
     surface: '#0D1D33',
@@ -181,12 +177,9 @@ type SemanticPalette = {
 
 export const getSemanticPalette = (
   theme: ResolvedTheme,
-  variant: ThemeVariant = 'workspace',
   palette: ThemePalette = 'jade',
 ): SemanticPalette => {
-  if (variant === 'login' || palette === 'jade') {
-    return variant === 'login' ? loginPalette : palettes[theme]
-  }
+  if (palette === 'jade') return palettes[theme]
   const preset = themeColorPresets.find((candidate) => candidate.value === palette)
   if (!preset) return palettes[theme]
   const base = palettes[theme]
@@ -209,15 +202,14 @@ export const applyDocumentTheme = (
 ): void => {
   const root = document.documentElement
   const safeRadius = Math.min(20, Math.max(0, radius))
-  const effectiveRadius = variant === 'login' ? 8 : safeRadius
-  root.dataset.theme = variant === 'login' ? 'light' : theme
+  root.dataset.theme = theme
   root.dataset.variant = variant
-  root.style.colorScheme = variant === 'login' ? 'light' : theme
+  root.style.colorScheme = theme
   Object.entries(getCssTokens(theme, variant, palette)).forEach(([name, value]) =>
     root.style.setProperty(name, value),
   )
-  root.style.setProperty('--radius-control', `${effectiveRadius}px`)
-  root.style.setProperty('--radius-card', `${effectiveRadius}px`)
+  root.style.setProperty('--radius-control', `${safeRadius}px`)
+  root.style.setProperty('--radius-card', `${safeRadius}px`)
 }
 
 export const workspaceDensity = {
@@ -237,8 +229,8 @@ export const getThemeOverrides = (
   radius = 8,
   coarsePointer = false,
 ): GlobalThemeOverrides => {
-  const color = getSemanticPalette(theme, variant, palette)
-  const safeRadius = variant === 'login' ? 8 : Math.min(20, Math.max(0, Math.round(radius)))
+  const color = getSemanticPalette(theme, palette)
+  const safeRadius = Math.min(20, Math.max(0, Math.round(radius)))
   // Naive 的虚拟选项列表会将高度转成数字，必须传入像素值。
   const controlHeight = coarsePointer ? '44px' : workspaceDensity.controlHeight
   const smallControlHeight = coarsePointer ? '44px' : workspaceDensity.controlHeightSmall
@@ -350,7 +342,7 @@ export const getCssTokens = (
   '--panel-padding': workspaceDensity.panelPadding,
   '--layout-gap': workspaceDensity.gap,
   ...Object.fromEntries(
-    Object.entries(getSemanticPalette(theme, variant, palette)).map(([name, value]) => [
+    Object.entries(getSemanticPalette(theme, palette)).map(([name, value]) => [
       `--color-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
       value,
     ]),

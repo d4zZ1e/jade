@@ -115,4 +115,13 @@ describe('路由记录与主导航同源', () => {
     expect(resolved.meta.workspaceScope).toBeUndefined()
     expect(resolved.meta.permission).toBeUndefined()
   })
+
+  it('所有工作空间内容页强制铺满，基础说明页不强制', () => {
+    expect(workspaceRoutes.every((record) => record.meta?.fullWidth === true)).toBe(true)
+    for (const page of workspacePages) {
+      expect(router.resolve(page.path).meta.fullWidth).toBe(true)
+    }
+    expect(router.resolve(FORBIDDEN_PATH).meta.fullWidth).toBeUndefined()
+    expect(router.resolve('/missing').meta.fullWidth).toBeUndefined()
+  })
 })

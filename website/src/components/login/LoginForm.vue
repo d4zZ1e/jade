@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
-import { NButton, NForm, NFormItem, NInput } from 'naive-ui'
+import { NButton, NForm, NFormItem, NInput, useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -8,6 +8,7 @@ import type { LoginCredentials, LoginField } from '@/types/login'
 
 const emit = defineEmits<{ authenticated: [] }>()
 const auth = useAuthStore()
+const message = useMessage()
 const form = ref<FormInst>()
 const fields = ['username', 'password'] as const
 const labels: Record<LoginField, string> = { username: '用户名', password: '密码' }
@@ -72,7 +73,7 @@ const handleSubmit = async () => {
       current.signal,
     )
     if (authenticated && !disposed && !current.signal.aborted) {
-      result.value = '登录成功，正在进入工作空间。'
+      message.success('登录成功，正在进入工作空间。')
       model.password = ''
       showPassword.value = false
       emit('authenticated')
@@ -215,7 +216,7 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: transparent;
   color: inherit;
 }
@@ -241,5 +242,11 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
   padding-top: 20px;
   border-top: 1px solid var(--color-divider);
+}
+@media (pointer: coarse) {
+  .password-toggle {
+    width: 44px;
+    height: 44px;
+  }
 }
 </style>

@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { navigateTo } from './helpers'
+import { expectNoAutoFocus, messageToast, navigateTo } from './helpers'
 import type { Member, MemberStatus } from '../../src/types/member'
 import type { Role } from '../../src/types/role'
 
@@ -318,11 +318,11 @@ test('成员导航、添加、启停、移除与恢复完整闭环', async ({ pa
     }
   }
   const modal = await openCreate(page)
-  await expect(modal.getByLabel('用户 ID', { exact: true })).toBeFocused()
+  await expectNoAutoFocus(modal)
   await modal.getByLabel('用户 ID', { exact: true }).fill(' 2003 ')
   await modal.getByRole('button', { name: '添加成员', exact: true }).click()
   await expect(modal).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '成员已添加' })).toBeVisible()
+  await expect(messageToast(page, '成员已添加')).toBeVisible()
   await expect(page.getByRole('cell', { name: '2003', exact: true })).toBeVisible()
   expect(state.writes[0]).toEqual({ method: 'POST', body: { user_id: '2003' } })
   await page.getByRole('button', { name: '停用成员 2003', exact: true }).click()
@@ -494,9 +494,7 @@ test('成员角色分配、取消与系统角色取消形成完整闭环', async
   ).toHaveCount(0)
   await page.getByRole('option', { name: '租户运营（tenant_operator）', exact: true }).click()
   await modal.getByRole('button', { name: '分配角色', exact: true }).click()
-  await expect(
-    modal.getByRole('status').filter({ hasText: '角色「租户运营（tenant_operator）」已分配。' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色「租户运营（tenant_operator）」已分配。')).toBeVisible()
   await expect(assignedList).toContainText('租户运营')
   expect(state.writes[0]).toEqual({
     method: 'PUT',
@@ -515,9 +513,7 @@ test('成员角色分配、取消与系统角色取消形成完整闭环', async
     .getByRole('group', { name: '确认取消分配 tenant_admin' })
     .getByRole('button', { name: '确认取消分配', exact: true })
     .click()
-  await expect(
-    modal.getByRole('status').filter({ hasText: '角色「租户管理员（tenant_admin）」已取消分配。' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色「租户管理员（tenant_admin）」已取消分配。')).toBeVisible()
   await expect(assignedList).not.toContainText('租户管理员')
   expect(state.writes[1]).toEqual({
     method: 'DELETE',
@@ -555,11 +551,7 @@ test('停用与已移除成员可查看和取消角色但不能新增分配', as
     .getByRole('button', { name: '取消分配角色 tenant_admin', exact: true })
     .click()
   await disabledModal.getByRole('button', { name: '确认取消分配', exact: true }).click()
-  await expect(
-    disabledModal
-      .getByRole('status')
-      .filter({ hasText: '角色「租户管理员（tenant_admin）」已取消分配。' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色「租户管理员（tenant_admin）」已取消分配。')).toBeVisible()
   expect(state.writes).toEqual([{ method: 'DELETE', memberId: '4002', roleId: '5001', body: null }])
   await disabledModal.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(disabledModal).toBeHidden()
@@ -654,9 +646,7 @@ test('成员角色加载与写入失败可分别重试', async ({ page }) => {
   await expect(modal.locator('.member-role-select')).toContainText('租户运营（tenant_operator）')
   state.mutationError = 0
   await modal.getByRole('button', { name: '分配角色', exact: true }).click()
-  await expect(
-    modal.getByRole('status').filter({ hasText: '角色「租户运营（tenant_operator）」已分配。' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色「租户运营（tenant_operator）」已分配。')).toBeVisible()
   await expect(modal.getByRole('list', { name: '所属角色列表' })).toContainText('租户运营')
   expect(state.writes.filter((write) => write.method === 'PUT')).toHaveLength(2)
 })
@@ -673,7 +663,7 @@ test('键盘打开成员角色弹窗、关闭并恢复焦点', async ({ page }) 
   await expect(modal).toBeVisible()
   const select = modal.getByRole('combobox', { name: '选择要分配的角色' })
   await expect(select).toBeVisible()
-  await expect(select).toBeFocused()
+  await expectNoAutoFocus(modal)
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
   await expect(trigger).toBeFocused()
@@ -683,11 +673,13 @@ test('键盘打开关闭弹窗并恢复焦点', async ({ page }) => {
   await installMembers(page)
   await seedTenantSession(page)
   await page.goto('/members')
-  const trigger = page.getByRole('button', { name: '添加成员', exact: true })
+  const trigger = page.getByRole('main').getByRole('button', { name: '添加成员', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const modal = page.getByRole('dialog', { name: '添加成员', exact: true })
-  await expect(modal.getByLabel('用户 ID', { exact: true })).toBeFocused()
+  await expect(modal).toBeVisible()
+  await expectNoAutoFocus(modal)
+  await expect(trigger).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
   await expect(trigger).toBeFocused()

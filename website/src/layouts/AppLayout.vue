@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAvatar, NDrawer, NDrawerContent, NDropdown, NInput, NScrollbar, NTooltip } from 'naive-ui'
+import {
+  NAvatar,
+  NDrawer,
+  NDrawerContent,
+  NDropdown,
+  NInput,
+  NScrollbar,
+  NTooltip,
+  useMessage,
+} from 'naive-ui'
 import { appTitle } from '@/config/env'
 import AppNavigation from '@/components/AppNavigation.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -14,6 +23,7 @@ import { useAuthStore } from '@/stores/auth'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const message = useMessage()
 const accountMenuOpen = ref(false)
 const accountOptions = [{ label: '退出登录', key: 'logout' }]
 const accountNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
@@ -21,6 +31,7 @@ const accountMenuProps = () => ({ role: 'menu', 'aria-label': '账户菜单' })
 const handleAccountAction = (key: string) => {
   if (key !== 'logout') return
   auth.logout()
+  message.success('已退出登录。')
   void router.replace('/login')
 }
 const settings = useWorkspaceSettingsStore()
@@ -96,6 +107,9 @@ const shellStyle = computed<Record<string, string>>(() => {
     style['--sidebar-collapsed-width'] = `${settings.sidebar.collapsedWidth}px`
   return style
 })
+const isFluidContent = computed(
+  () => route.meta.fullWidth === true || route.meta.workspaceScope !== undefined,
+)
 </script>
 
 <template>
@@ -131,10 +145,6 @@ const shellStyle = computed<Record<string, string>>(() => {
           :collapsed="sidebarCollapsed"
           :show-collapsed-label="settings.sidebar.showCollapsedLabel"
         />
-        <div class="sidebar-footer">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>Jade · v0.1.0</span>
-        </div>
       </NScrollbar>
       <NTooltip
         placement="right"
@@ -261,7 +271,7 @@ const shellStyle = computed<Record<string, string>>(() => {
           tabindex="-1"
           class="main-content"
           :aria-label="String(route.meta.title)"
-          :class="{ 'main-content--fluid': route.meta.fullWidth }"
+          :class="{ 'main-content--fluid': isFluidContent }"
         >
           <slot />
         </main>
@@ -294,7 +304,7 @@ const shellStyle = computed<Record<string, string>>(() => {
       :width="280"
       placement="left"
       :trap-focus="true"
-      :auto-focus="true"
+      :auto-focus="false"
       @after-leave="afterDrawerLeave"
     >
       <NDrawerContent :closable="false" body-content-class="drawer-content">
@@ -383,22 +393,6 @@ const shellStyle = computed<Record<string, string>>(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sidebar-footer {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  border-top: 1px solid var(--color-divider);
-  padding: 12px 4px 0;
-  margin-top: auto;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-.status-dot {
-  height: 6px;
-  width: 6px;
-  border-radius: 50%;
-  background: var(--color-primary);
-}
 .workspace {
   margin-left: var(--sidebar-width);
   height: 100dvh;
@@ -460,7 +454,7 @@ const shellStyle = computed<Record<string, string>>(() => {
 .topbar-search {
   width: clamp(200px, 22vw, 240px);
   max-width: 100%;
-  border-radius: calc(var(--radius-control, 8px) + 6px);
+  border-radius: var(--radius-control, 8px);
 }
 .header-search-input {
   width: 100%;
@@ -634,14 +628,6 @@ const shellStyle = computed<Record<string, string>>(() => {
   padding-left: 0;
 }
 .sidebar-collapsed .brand-copy {
-  display: none;
-}
-.sidebar-collapsed .sidebar-footer {
-  justify-content: center;
-  margin-top: auto;
-  padding-inline: 0;
-}
-.sidebar-collapsed .sidebar-footer > span:not(.status-dot) {
   display: none;
 }
 .sidebar-toggle {

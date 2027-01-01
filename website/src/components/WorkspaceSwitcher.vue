@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NDropdown } from 'naive-ui'
+import { NDropdown, useMessage } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { workspaceHomePath } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel
 const emit = defineEmits<{ switched: [workspace: Workspace] }>()
 const auth = useAuthStore()
 const router = useRouter()
+const message = useMessage()
 const menuOpen = ref(false)
 const switchingId = ref<string | null>(null)
 const switchError = ref('')
@@ -51,6 +52,7 @@ const handleSelect = async (key: string | number) => {
     const next = auth.currentWorkspace
     if (!next) return
     await router.replace(workspaceHomePath(next.scope, auth.permissions))
+    message.success(`已切换到工作空间「${next.name}」。`)
     emit('switched', next)
   } catch (error) {
     switchError.value = error instanceof Error ? error.message : '切换工作空间失败，请重试。'

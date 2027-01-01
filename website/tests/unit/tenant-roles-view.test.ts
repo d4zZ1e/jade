@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import TenantRolesView from '@/views/TenantRolesView.vue'
 import * as api from '@/api/tenant-roles'
 import type { Permission, Role } from '@/types/role'
+import { messageText, mountWithMessage } from './message-provider'
 
 vi.mock('@/api/tenant-roles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/tenant-roles')>()),
@@ -105,7 +106,7 @@ const selectPermission = async (code: string) => {
   await flushPromises()
 }
 const mountView = async () => {
-  wrapper = mount(TenantRolesView, { attachTo: document.body })
+  wrapper = mountWithMessage(TenantRolesView, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -155,7 +156,7 @@ describe('租户角色管理页面', () => {
   })
 
   it('创建租户角色时展示租户权限树并批量绑定所选权限', async () => {
-    const view = await mountView()
+    await mountView()
     findTextButton('创建角色').click()
     await flushPromises()
     expect(api.listTenantPermissions).toHaveBeenCalledWith(expect.any(AbortSignal))
@@ -188,11 +189,11 @@ describe('租户角色管理页面', () => {
       [permissionRead.code],
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色已创建并绑定 1 项权限')
+    expect(messageText()).toContain('角色已创建并绑定 1 项权限。')
   })
 
   it('编辑租户角色时回填并同步租户权限差异', async () => {
-    const view = await mountView()
+    await mountView()
     findLabelButton('编辑 tenant.operator').click()
     await flushPromises()
     await flushPromises()
@@ -223,6 +224,6 @@ describe('租户角色管理页面', () => {
       permissionRead.id,
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色信息已更新，权限已同步')
+    expect(messageText()).toContain('角色信息已更新，权限已同步。')
   })
 })

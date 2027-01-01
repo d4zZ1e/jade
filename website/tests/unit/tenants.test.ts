@@ -57,6 +57,21 @@ describe('租户请求生命周期', () => {
     expect(state.items.value[0]?.name).toBe('测试租户')
     scope.stop()
   })
+  it('刷新期间保留旧列表，成功后替换为新结果', async () => {
+    const { scope, state } = setup()
+    await vi.waitFor(() => expect(state.items.value).toEqual([tenant]))
+    const pending = deferred<ReturnType<typeof result>>()
+    vi.mocked(api.listTenants).mockReturnValueOnce(pending.promise)
+    const task = state.load()
+    expect(state.loading.value).toBe(true)
+    expect(state.items.value).toEqual([tenant])
+    const latest = { ...tenant, name: '最新租户' }
+    pending.resolve(result([latest]))
+    await task
+    expect(state.loading.value).toBe(false)
+    expect(state.items.value).toEqual([latest])
+    scope.stop()
+  })
   it('状态与每页数变化回到首页并合并为一次查询，保留默认排序', async () => {
     const { scope, state } = setup()
     await vi.waitFor(() => expect(state.loading.value).toBe(false))

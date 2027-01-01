@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -14,6 +14,8 @@ import {
 import type { DataTableColumns, SelectProps } from 'naive-ui'
 import UserForm from '@/components/users/UserForm.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useUsers } from '@/composables/useUsers'
 import type { User, UserStatus } from '@/types/user'
 
@@ -36,6 +38,12 @@ const {
   detailError,
   statusTarget,
 } = users
+const message = useOperationMessage(success)
+const showLoading = useDelayedLoading(loading)
+const refreshList = async () => {
+  if (loading.value) return
+  if (await users.load()) message.success('用户列表已刷新。')
+}
 const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
 const pageSizeOpen = ref(false)
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
@@ -124,15 +132,6 @@ const statusTargetLabel = computed(() => {
 })
 const setStatus = (value: string | number) =>
   users.setStatus(value === 'all' ? undefined : (value as UserStatus))
-const focusEditor = () => {
-  document.getElementById(editingId.value ? 'user-email' : 'user-username')?.focus()
-}
-watch(editingUser, async (user) => {
-  if (user) {
-    await nextTick()
-    focusEditor()
-  }
-})
 </script>
 
 <template>
@@ -163,34 +162,49 @@ watch(editingUser, async (user) => {
         <h2 id="users-list-title">用户列表</h2>
         <div class="button-row user-list-actions">
           <NButton type="primary" :disabled="saving" @click="users.openEditor()">创建用户</NButton>
-          <NButton :loading="loading" :disabled="loading || saving" @click="users.load">
+          <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
             刷新列表
           </NButton>
         </div>
       </div>
-      <p v-if="success" role="status" class="user-success">{{ success }}</p>
       <div class="user-content" :aria-busy="loading">
-        <div v-if="loading" role="status" class="user-loading">
+        <NAlert
+          v-if="error && items.length"
+          type="error"
+          title="用户列表加载失败"
+          role="alert"
+          class="user-error user-refresh-error"
+        >
+          <p>{{ error }}</p>
+          <NButton @click="refreshList">重试</NButton>
+        </NAlert>
+        <div v-if="showLoading && !items.length" role="status" class="user-loading">
           <p>正在加载用户…</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
-          v-else-if="error"
+          v-else-if="error && !items.length"
           type="error"
           title="用户列表加载失败"
           role="alert"
           class="user-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="users.load">重试</NButton>
+          <NButton @click="refreshList">重试</NButton>
         </NAlert>
-        <div v-else-if="!items.length" class="user-empty">
+        <div v-else-if="!loading && !items.length" class="user-empty">
           <NEmpty :description="query.status ? '当前状态下暂无用户' : '暂无用户'" />
           <p class="muted">
             {{ query.status ? '可切换状态查看其他用户。' : '创建第一个用户，开始管理用户信息。' }}
           </p>
         </div>
-        <div v-else role="region" aria-label="用户列表，可横向滚动" tabindex="0" class="user-table">
+        <div
+          v-else-if="items.length"
+          role="region"
+          aria-label="用户列表，可横向滚动"
+          tabindex="0"
+          class="user-table"
+        >
           <NDataTable
             :columns="columns"
             :data="items"
@@ -200,7 +214,7 @@ watch(editingUser, async (user) => {
           />
         </div>
       </div>
-      <div v-if="pagination && !loading && !error" class="user-pagination">
+      <div v-if="pagination && (items.length || (!showLoading && !error))" class="user-pagination">
         <p class="muted">共 {{ pagination.total }} 个用户</p>
         <div class="pagination-controls">
           <NSelect
@@ -250,8 +264,8 @@ watch(editingUser, async (user) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="users.closeEditor"
-    @after-enter="focusEditor"
   >
     <template #header-extra>
       <NButton
@@ -296,6 +310,7 @@ watch(editingUser, async (user) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="users.closeStatus"
   >
     <template #header-extra>
@@ -446,13 +461,12 @@ watch(editingUser, async (user) => {
 .page-size {
   width: 116px;
 }
-.user-success {
-  margin-bottom: 12px;
-  color: var(--color-primary);
-}
 .user-error,
 .status-error {
   overflow-wrap: anywhere;
+}
+.user-refresh-error {
+  margin-bottom: 10px;
 }
 .user-error p {
   margin-bottom: 12px;

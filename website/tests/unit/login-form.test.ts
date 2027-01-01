@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { NForm } from 'naive-ui'
@@ -9,6 +9,7 @@ import * as service from '@/api/auth'
 import { createPinia, setActivePinia } from 'pinia'
 import { AUTH_SESSION_KEY } from '@/stores/auth'
 import type { LoginResponse } from '@/types/login'
+import { messageText, mountWithMessage } from './message-provider'
 
 const tokens: LoginResponse = {
   token_type: 'Bearer',
@@ -28,7 +29,7 @@ beforeEach(() => {
 let wrapper: VueWrapper | undefined
 const sampleSecret = '  local demo  '
 const setup = async () => {
-  wrapper = mount(LoginForm, { attachTo: document.body })
+  wrapper = mountWithMessage(LoginForm, { attachTo: document.body })
   await wrapper.get('#login-username').setValue('  jade  ')
   await wrapper.get('#login-password').setValue(sampleSecret)
   return wrapper
@@ -55,7 +56,7 @@ afterEach(() => {
 
 describe('登录表单', () => {
   it('校验信息只显示在对应输入框下方，提交后聚焦首个无效字段', async () => {
-    wrapper = mount(LoginForm, { attachTo: document.body })
+    wrapper = mountWithMessage(LoginForm, { attachTo: document.body })
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('.login-errors').exists()).toBe(false)
@@ -76,7 +77,7 @@ describe('登录表单', () => {
 
   it('空字段及空白标识被拦截，行内错误完整显示且表单恢复可用', async () => {
     const submit = vi.spyOn(service, 'submitLogin')
-    wrapper = mount(LoginForm, { attachTo: document.body })
+    wrapper = mountWithMessage(LoginForm, { attachTo: document.body })
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(submit).not.toHaveBeenCalled()
@@ -89,7 +90,7 @@ describe('登录表单', () => {
   })
 
   it('失焦校验只在字段下方显示，结果区不重复错误文案', async () => {
-    wrapper = mount(LoginForm, { attachTo: document.body })
+    wrapper = mountWithMessage(LoginForm, { attachTo: document.body })
     await wrapper.get('#login-password').trigger('focus')
     await wrapper.get('#login-password').trigger('blur')
     await flushPromises()
@@ -124,8 +125,9 @@ describe('登录表单', () => {
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('workspaces')
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('selectedWorkspaceId')
     expect(sessionStorage.getItem(AUTH_SESSION_KEY)).toContain('platform')
-    expect(view.emitted('authenticated')).toHaveLength(1)
-    expect(view.get('[role="status"]').text()).toContain('登录成功')
+    expect(view.findComponent(LoginForm).emitted('authenticated')).toHaveLength(1)
+    expect(view.get('[role="status"]').text()).toBe('')
+    expect(messageText()).toContain('登录成功，正在进入工作空间。')
     expectDisabled(false)
   })
 
@@ -201,7 +203,8 @@ describe('登录表单', () => {
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(submit).toHaveBeenCalledTimes(2)
-    expect(view.get('[role="status"]').text()).toContain('登录成功')
+    expect(view.get('[role="status"]').text()).toBe('')
+    expect(messageText()).toContain('登录成功，正在进入工作空间。')
   })
 
   it('卸载时取消请求且不保存会话', async () => {

@@ -102,7 +102,7 @@ test('独立登录可直达、刷新且无工作台外壳', async ({ page }) => 
   await expect(page.getByRole('main')).toBeFocused()
 })
 
-test('深色工作台会话失效进入蓝白登录，登录后恢复原页主题', async ({ page }) => {
+test('深色工作台会话失效进入深色登录页，登录后保持原页主题', async ({ page }) => {
   await installAuthenticatedSession(page)
   await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
   await page.goto('/tenants')
@@ -116,7 +116,7 @@ test('深色工作台会话失效进入蓝白登录，登录后恢复原页主�
   await page.evaluate((key) => sessionStorage.removeItem(key), authSessionKey)
   await page.reload()
   await expect(page).toHaveURL('/login?redirect=/tenants')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.locator('html')).toHaveAttribute('data-variant', 'login')
   await page.reload()
   expect(await page.evaluate(() => localStorage.getItem('jade-scaffold:appearance:v1'))).toBe(saved)
@@ -130,13 +130,13 @@ test('深色工作台会话失效进入蓝白登录，登录后恢复原页主�
   ).toBeChecked()
 })
 
-test('登录保持蓝白且返回原页时采用最新系统偏好', async ({ page }) => {
+test('登录页跟随系统偏好且返回原页时采用最新系统偏好', async ({ page }) => {
   await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: loginSuccess }))
   await page.goto('/tenants')
   await expect(page).toHaveURL('/login?redirect=/tenants')
   await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible()
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await fillLogin(page)
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL('/tenants')
@@ -389,6 +389,11 @@ test('密码图标可切换显示与隐藏且不改变输入值或提交表单',
   await page.goto('/login')
   const password = page.getByLabel('密码', { exact: true })
   const toggle = page.getByRole('button', { name: '显示密码', exact: true })
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
+    const box = await toggle.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+  }
 
   await password.fill('local-demo')
   await expect(password).toHaveAttribute('type', 'password')

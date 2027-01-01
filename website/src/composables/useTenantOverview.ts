@@ -10,20 +10,21 @@ export const useTenantOverview = () => {
   let controller: AbortController | undefined
   let disposed = false
 
-  const load = async (): Promise<void> => {
+  const load = async (): Promise<boolean> => {
     controller?.abort()
     const next = new AbortController()
     controller = next
     loading.value = true
     error.value = ''
-    overview.value = null
     try {
       const result = await getTenantOverview(next.signal)
-      if (disposed || next.signal.aborted) return
+      if (disposed || next.signal.aborted) return false
       overview.value = result
+      return true
     } catch (cause) {
       if (!disposed && !next.signal.aborted && !axios.isCancel(cause))
         error.value = overviewErrorMessage(cause)
+      return false
     } finally {
       if (!disposed && controller === next) loading.value = false
     }
@@ -34,5 +35,10 @@ export const useTenantOverview = () => {
     controller?.abort()
   })
 
-  return { overview, loading, error, load }
+  const reset = () => {
+    overview.value = null
+    error.value = ''
+  }
+
+  return { overview, loading, error, load, reset }
 }

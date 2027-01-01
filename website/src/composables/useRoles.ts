@@ -112,28 +112,28 @@ export const useRoles = (options: UseRolesOptions = {}) => {
   let pendingPermissionSync: PendingPermissionSync | null = null
   let disposed = false
 
-  const load = async () => {
+  const load = async (): Promise<boolean> => {
     listController?.abort()
     const controller = new AbortController()
     listController = controller
     loading.value = true
     error.value = ''
-    items.value = []
-    pagination.value = null
     try {
       const result = await service.listRoles({ ...query }, controller.signal)
-      if (disposed || controller.signal.aborted) return
+      if (disposed || controller.signal.aborted) return false
       const lastPage = Math.max(1, result.pagination.total_pages)
       if (query.page > lastPage) {
         query.page = lastPage
-        return
+        return false
       }
       items.value = result.items
       pagination.value = result.pagination
+      return true
     } catch (cause) {
       if (!disposed && !controller.signal.aborted && !axios.isCancel(cause)) {
         error.value = service.errorMessage(cause)
       }
+      return false
     } finally {
       if (!disposed && listController === controller) loading.value = false
     }

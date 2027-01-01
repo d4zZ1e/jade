@@ -4,7 +4,7 @@
 
 面向开发者的通用 Web SPA 脚手架，覆盖平台工作空间的租户管理、用户管理、角色管理，租户工作空间总览、成员管理、成员角色分配与租户角色管理，以及统一登录、工作空间选择与 404。本文是全局唯一的视觉基线，统一收敛蓝白／深蓝配色、语义 token、`NScrollbar`、紧凑布局、控件边框波纹反馈与页面动效；页面级文档只记录布局或业务差异。当前采用已实现的紧凑信息管理布局，各类管理页面均仅保留状态筛选；后续管理页面沿用同一密度与内容结构。
 
-工作台浅色与登录页共用蓝白语义色，深色工作台沿用蓝色主色。实际颜色统一由 `src/theme/tokens.ts` 提供 CSS 变量和 Naive UI overrides，控件外框波纹统一由 `src/styles/global.css` 的 `.control-ripple` 提供，页面动效的时长、缓动、距离与弹簧参数统一由 `src/theme/motion.ts` 提供；页面、组件与后续新增页面不得硬编码色值、复制波纹实现或散落动效参数。
+工作台与登录页共用同一套浅深语义色与外观设置：浅色使用蓝白语义色，深色使用深蓝背景并延续蓝色主色；主题、配色与圆角设置同时作用于工作台、登录页与工作空间选择页。实际颜色统一由 `src/theme/tokens.ts` 提供 CSS 变量和 Naive UI overrides，控件外框波纹统一由 `src/styles/global.css` 的 `.control-ripple` 提供，页面动效的时长、缓动、距离与弹簧参数统一由 `src/theme/motion.ts` 提供；页面、组件与后续新增页面不得硬编码色值、复制波纹实现或散落动效参数。
 
 ui-ux-pro-max 查询 `developer documentation workspace --design-system` 命中 **Minimalism & Swiss Style**，适用类别包含开发文档与专业工具，支持浅深主题；采用简洁布局、高对比、清晰层级与轻量反馈。检索中 FAQ 转化结构和 API 限流建议不适用于本项目，不纳入基线。
 
@@ -20,7 +20,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 | [pages/roles.md](pages/roles.md)                             | 平台与租户角色页的列、权限树、系统角色只读、版本冲突恢复、分页和弹窗差异 |
 | [pages/members.md](pages/members.md)                         | 租户成员页的列、状态操作、编辑入口与编辑成员弹窗、恢复流程、分页差异     |
 | [pages/overview.md](pages/overview.md)                       | 租户总览的卡片层级、指标、快捷入口、异步状态与响应式差异                 |
-| [pages/login.md](pages/login.md)                             | 登录页独立布局、固定浅色和表单尺寸覆盖                                   |
+| [pages/login.md](pages/login.md)                             | 登录页独立布局、共享外观设置和表单尺寸覆盖                               |
 | [pages/workspaces.md](pages/workspaces.md)                   | 工作空间选择页复用登录双栏卡片、右栏替换与列表状态覆盖                   |
 | `src/theme/tokens.ts`、`src/styles/global.css`               | 语义 token、Naive UI overrides 与共享样式实现                            |
 | `src/stores/settings.ts`、`src/layouts/AppLayout.vue`        | 框架默认值、合法偏好范围与响应式实现                                     |
@@ -34,7 +34,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 
 - 工作台占满 `100dvh`，由侧栏、顶栏、可滚动 Content 和底栏组成。侧栏与正文使用 Naive UI `NScrollbar` 独立滚动，顶栏固定在正文滚动区外；侧栏底部的通栏收起按钮保持可见。主动导航聚焦主内容并回到页首，浏览器前进后退恢复正文滚动位置。
 - 侧栏保留应用品牌、品牌标题下方的 Workspace 选择器与主导航，不显示品牌副标题、菜单分组标题或装饰标语。Workspace 选择器在多个工作空间时为下拉菜单，展示工作空间名称与平台／租户范围，当前项与切换中禁用；仅一个工作空间时静态展示。切换中显示“切换中…”，失败在选择器下方显示简短中文错误并保留当前选择。收起后保留图标、中文可访问名称与悬停 tooltip；设置抽屉可开启折叠菜单名，开启后 Workspace 选择器同步显示可见名称。移动导航抽屉标题下方复用同一 Workspace 选择器。
-- Header 自左向右为面包屑、预留搜索框与设置／语言／账户入口，不再放置租户选择菜单或平台管理员徽标。搜索显示左侧图标与右侧 `⌘` `K` 装饰徽标，搜索和语言切换仍为占位。账户头像显示用户展示名称首字母并提供退出登录；桌面头像视觉尺寸 28px，按钮区域 32px，触屏按操作目标规则扩大。
+- Header 自左向右为面包屑、预留搜索框与设置／语言／账户入口，不再放置租户选择菜单或平台管理员徽标。搜索显示左侧图标与右侧 `⌘` `K` 装饰徽标，搜索和语言切换仍为占位；搜索框与其他输入控件共用 `--radius-control` 圆角，不得单独放大。账户头像显示用户展示名称首字母并提供退出登录；桌面头像视觉尺寸 28px，按钮区域 32px，触屏按操作目标规则扩大。
 - 底栏默认随正文滚动，也可固定在滚动区外；隐藏顶栏后保留右下角设置入口。设置抽屉提供“主题设置”“框架布局”两个 Tabs，支持方向键、Home／End、Escape 和关闭后焦点恢复。
 
 框架缺省尺寸如下。已有合法自定义值继续恢复，不能为应用新默认值清除用户偏好；范围与步进取自 `src/stores/settings.ts`。
@@ -52,7 +52,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 ### 信息管理 Content
 
 - 内容从信息筛选开始，随后展示数据列表；使用两个独立卡片，不显示独立可见 Content 大标题、眉题、介绍或重复说明区。页面名称由面包屑、具名 `main` 与屏幕阅读器专用 `h1` 保留；外壳已提供 `main`，页面不嵌套第二个。
-- 信息管理页铺满可用 Content 宽度，左对齐，不设居中窄栏。列表卡填充剩余高度；筛选与列表宽度一致，卡片内边距和间距使用下节密度规则。基础说明类页面保留最大 1200px 宽度；登录页使用独立覆盖。
+- 所有工作空间内容页 MUST 强制铺满可用 Content 宽度，左对齐，不设居中窄栏或 `1200px` 最大宽度上限。铺满由工作空间路由统一派生，新增工作空间内容页自动生效，不依赖逐页可选开关。列表卡填充剩余高度；筛选与列表宽度一致，卡片内边距和间距使用下节密度规则。仅 `/forbidden` 与 404 等基础说明页保留最大 `1200px` 宽度；登录页与 `/workspaces` 使用独立双栏卡片覆盖。
 - 筛选标签和控件行内排列，允许换行；列表卡顶部工具栏左侧短标题、右侧主操作与刷新。数据紧跟工具栏，分页紧跟表格；不要用数据区的伸展把分页推到卡片底部，少量数据时空白留在分页之后。
 - 表格、分页和状态反馈属于信息展示卡片；避免为计数、时间说明或每个操作再增加独立区块。长表自然纵向滚动，只有宽表在具名、可聚焦的局部区域横向滚动；主内容使用 `min-width: 0`，长 ID 等允许换行，整页不得横向溢出。
 
@@ -70,13 +70,15 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 
 平台工作空间主导航包含 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 平台角色管理，业务内容分别见 [pages/tenants.md](pages/tenants.md)、[pages/users.md](pages/users.md) 与 [pages/roles.md](pages/roles.md)。租户工作空间包含 `/workspace` 租户总览、`/members` 成员管理与 `/tenant-roles` 租户角色管理：总览以卡片展示当前租户身份、成员与角色统计、权限与分配指标及快捷入口，差异见 [pages/overview.md](pages/overview.md)；成员页管理当前租户的成员关系、成员信息与所属角色，差异见 [pages/members.md](pages/members.md)；租户角色页管理当前租户全部角色与权限绑定，差异见 [pages/roles.md](pages/roles.md)。主导航从 `src/router/navigation.ts` 的页面清单派生，先按 `workspace.scope` 区分，再按会话中该工作空间缓存的权限码过滤：登录响应缓存平台权限码，`switch-tenant` 响应缓存目标租户权限码，切回平台恢复平台缓存；平台三个入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户总览要求 `iam:overview:read`，成员管理要求 `iam:member:read`，租户角色管理要求 `iam:role:read`；成员页内的编辑入口与角色分配操作按 `iam:role:read`／`iam:role:assign` 权限快照控制，不新增成员页内导航项；当前空间没有缓存权限码时按范围展示全部入口。前端不从用户名或 Token 内容推断权限。根地址与单工作空间登录进入首个可访问首页：默认平台 `/tenants`、租户 `/workspace`。受限地址进入首个可访问首页，当前空间没有任何可访问页面时显示 `/forbidden` 无访问权限页。全局设置抽屉保留主题、配色、圆角、框架布局和动画配置。旧 `/examples`、`/settings` 及未知地址显示 404，平台工作空间可返回租户管理，租户工作空间可返回工作空间。
 
-除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立固定蓝白浅色布局，只提供用户名与密码，不渲染工作台外壳，不改变已保存的工作台主题偏好，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 复用登录页固定浅色双栏卡片，在登录完成后以工作空间选择直接替换右栏登录表单，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
+工作空间路由统一启用铺满 Content 与登录守卫，新增工作空间内容页自动继承铺满规则，不得回退为 `1200px` 居中窄栏。
+
+除 `/login` 外的页面均受登录守卫保护。未登录先进入登录页，登录后返回安全的原地址；已有有效会话访问登录页跳当前工作空间首页，未选择且有多个工作空间时进入 `/workspaces`。登录采用独立双栏布局，只提供用户名与密码，不渲染工作台外壳，沿用已保存的主题模式、主题配色与圆角，尺寸与交互见 [pages/login.md](pages/login.md)。登录响应的 `user`、`workspaces` 与 `defaultWorkspaceId` 构成 Workspace 模型：存在多个工作空间时进入 `/workspaces` 让用户选择；仅有一个平台工作空间时直接进入平台首页；仅有一个租户工作空间时自动换取租户作用域令牌后直接进入租户首页；没有工作空间时显示选择页空状态。`/workspaces` 复用登录页双栏卡片外壳并沿用当前主题、配色与圆角，在登录完成后以工作空间选择直接替换右栏登录表单，尺寸、布局与交互见 [pages/workspaces.md](pages/workspaces.md)。
 
 ## 语义色彩
 
-浅色工作台使用白色页面底色与蓝白语义色；登录页保持原有蓝白 palette（`background` 为 `#F3F7FF`）；深色工作台使用深蓝 palette。所有业务组件只引用语义 token，Naive UI overrides 与自定义 CSS 使用同一来源，配色不得在页面内分叉。登录页固定使用浅色列，不随工作台深色偏好变化。
+浅色工作台与登录页统一使用白色页面底色与蓝白语义色；深色工作台与登录页统一使用深蓝 palette。所有业务组件只引用语义 token，Naive UI overrides 与自定义 CSS 使用同一来源，配色不得在页面内分叉。登录页与工作空间选择页同样遵循当前主题模式、配色预设与圆角设置。
 
-除默认蓝白外，设置抽屉提供森屿绿、暮光橙、晨曦红、暮霭紫、湖水青五组 Naive UI 风格预设。预设仅改变 `primary`／`primary-hover`／`primary-pressed`／`on-primary` 与 `focus-ring`，背景、面板、正文、分隔线与错误色保持上述语义表；所有预设的浅深状态均须维持正文与主操作文字对比度。登录页始终使用默认 `jade` 蓝白 palette。
+除默认蓝白外，设置抽屉提供森屿绿、暮光橙、晨曦红、暮霭紫、湖水青五组 Naive UI 风格预设。预设仅改变 `primary`／`primary-hover`／`primary-pressed`／`on-primary` 与 `focus-ring`，背景、面板、正文、分隔线与错误色保持上述语义表；所有预设的浅深状态均须维持正文与主操作文字对比度。登录页与工作空间选择页同样应用所选配色预设与圆角。
 
 | Token                  | 浅色      | 深色      | 用途                                                   |
 | ---------------------- | --------- | --------- | ------------------------------------------------------ |
@@ -176,7 +178,10 @@ Naive UI 的高度必须传入明确像素值：`AppProviders` 用媒体查询�
 - 桌面交互目标至少 24×24 CSS px；移动导航触发器、关闭按钮与主要操作目标至少 44×44 CSS px，按钮间保留 8px 间距。
 - 控件默认边框、焦点识别与波纹严格遵循上节状态矩阵，不得出现矩阵未声明的额外焦点边框或外圈；输入框以 2px 状态边框、按钮与主题单选卡片以 2px `focus-ring` 外圈、分段单选以静态外框与选中填充提供持久状态，其余控件保持可见焦点。不移除原生焦点而不提供替代，焦点不被顶部栏遮挡。
 - 表单字段使用可见标签、必填提示及关联错误；失焦校验不抢焦点，提交有多处错误时聚焦错误摘要，单个错误时聚焦对应字段。
-- 错误和成功包含文字；通知不抢焦点，辅助技术只播报一次完整结果，避免 Provider 与手工 live region 重复播报。
+- 弹窗与抽屉打开时 MUST NOT 自动聚焦内部控件（Naive UI `autoFocus=false`，也不得在打开或异步详情就绪后手动聚焦）；焦点圈定仍保持有效，关闭后 MUST 恢复触发入口焦点；提交校验失败后的显式错误聚焦不受影响。
+- 操作完成通知统一使用 Naive UI Message（全局 `NMessageProvider` + `useMessage`，顶部最多 3 条），覆盖列表刷新与重试、创建、编辑、启停、删除、成员角色分配与取消、登录、进入或切换工作空间及退出登录；成功结果 MUST NOT 再写入页面容器、弹窗或表单内联文字。
+- 加载中、空状态、字段／表单／页面错误与操作确认保留在容器或弹窗内，确保上下文与可访问关联；通知不抢焦点，辅助技术只播报一次完整结果，避免 Provider 与手工 live region 重复播报。
+- 页面级异步加载采用延迟展示策略：请求超过约 200ms 才显示骨架或 loading 指示，展示后至少保留约 300ms 再收起；刷新时保留已展示的旧数据直到新结果返回，快速响应不闪现中间加载态。`aria-busy`、禁用与防重入等忙碌语义仍即时生效。
 - hover/focus 反馈约 150ms，抽屉过渡约 200ms，各类控件的波纹约 1.1s 且仅为瞬态装饰，基础反馈与波纹继续使用 CSS；页面级动效统一使用上节 Motion for Vue 组件与 `src/theme/motion.ts` token。`prefers-reduced-motion: reduce` 时取消非必要过渡、页面动效与波纹动画，直接保留最终状态。
 - 加载控件提供忙碌语义并防止重复提交；表格状态具备加载、空、失败重试与成功路径。
 
@@ -188,6 +193,6 @@ Naive UI 的高度必须传入明确像素值：`AppProviders` 用媒体查询�
 - 浅深主题及减少动态效果下，分别检查布局、语义色和上述控件状态矩阵。200% 缩放检查内容可达和焦点可见；等效 CSS 视口检查须明确其方式，不写成已操作浏览器缩放菜单。
 - 桌面检查正文 13px、常规控件 32px、行内目标至少 24px、卡片 padding/gap 12px；粗指针检查 44px 操作区域和输入 16px。默认框架尺寸与合法已保存尺寸分别检查。
 - 键盘完成导航、筛选、分页、表单提交与弹窗/抽屉关闭，检查焦点恢复；覆盖加载、空数据、失败重试、成功反馈及提交防重入。
-- 路由转场和设置 Tabs 遵循统一动效，减少动态效果时直接显示最终内容；登录固定浅色、静态卡片、48px 表单与返回后的工作台主题恢复按页面覆盖验证。
+- 路由转场和设置 Tabs 遵循统一动效，减少动态效果时直接显示最终内容；登录页静态卡片、48px 表单，并沿用当前主题、配色与圆角按页面覆盖验证。
 
-验收证据见 [紧凑布局记录](../../docs/compact-workspace-verification.md)、[租户功能记录](../../docs/tenant-management-verification.md)、[成员管理记录](../../docs/member-management-verification.md)、[成员角色管理记录](../../docs/member-role-management-verification.md)、[租户角色管理记录](../../docs/tenant-role-management-verification.md)、[Workspace 登录记录](../../docs/unified-login-verification.md) 和 [登录记录](../../docs/login-verification.md)。这些记录注明已执行的环境与检查，本基线规定后续实现应遵循的规则。
+验收证据见 [UI 基线收敛记录](../../docs/ui-baseline-convergence-verification.md)、[紧凑布局记录](../../docs/compact-workspace-verification.md)、[租户功能记录](../../docs/tenant-management-verification.md)、[成员管理记录](../../docs/member-management-verification.md)、[成员角色管理记录](../../docs/member-role-management-verification.md)、[租户角色管理记录](../../docs/tenant-role-management-verification.md)、[Workspace 登录记录](../../docs/unified-login-verification.md) 和 [登录记录](../../docs/login-verification.md)。这些记录注明已执行的环境与检查，本基线规定后续实现应遵循的规则。

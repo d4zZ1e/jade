@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useMessage } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import LoginShell from '@/components/login/LoginShell.vue'
 import { resolveWorkspaceDestination } from '@/router/auth'
@@ -10,6 +11,7 @@ import type { Workspace, WorkspaceScope } from '@/types/login'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const message = useMessage()
 const pendingId = ref<string | null>(null)
 const errorMessage = ref('')
 const user = computed(() => auth.user)
@@ -40,6 +42,7 @@ const chooseWorkspace = async (workspace: Workspace) => {
       return
     }
     await router.replace(resolveWorkspaceDestination(route.query.redirect, current, router))
+    message.success(`已进入工作空间「${current.name}」。`)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '进入工作空间失败，请重试。'
   } finally {
@@ -49,6 +52,7 @@ const chooseWorkspace = async (workspace: Workspace) => {
 const logout = () => {
   if (busy.value) return
   auth.logout()
+  message.success('已退出登录。')
   void router.replace('/login')
 }
 </script>
@@ -262,13 +266,11 @@ const logout = () => {
 }
 @media (max-width: 767px) {
   .workspace-option {
-    min-height: 60px;
     padding: 8px 10px;
   }
 }
 @media (pointer: coarse) {
-  .workspaces-logout,
-  .workspace-option {
+  .workspaces-logout {
     min-height: 44px;
   }
 }

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { navigateTo } from './helpers'
+import { expectNoAutoFocus, messageToast, navigateTo } from './helpers'
 import type { Tenant } from '../../src/types/tenant'
 
 const installTenants = async (page: Page, count = 2) => {
@@ -17,6 +17,7 @@ const installTenants = async (page: Page, count = 2) => {
     listError: 0,
     detailError: 0,
     patchError: 0,
+    listDelayMs: 0,
   }
   await page.route(/\/api\/v1\/tenants(?:\/[0-9]+)?(?:\?.*)?$/, async (route) => {
     const request = route.request()
@@ -34,6 +35,7 @@ const installTenants = async (page: Page, count = 2) => {
       })
     if (method === 'GET' && !id) {
       if (state.listError) return fail(state.listError, 'AUTH.PERMISSION_DENIED')
+      if (state.listDelayMs) await new Promise((resolve) => setTimeout(resolve, state.listDelayMs))
       let items = state.tenants.filter(
         (item) => !url.searchParams.get('status') || item.status === url.searchParams.get('status'),
       )
@@ -116,7 +118,7 @@ test('租户导航、创建、编辑与启停完整闭环', async ({ page, isMob
   await modal.getByLabel('租户名称', { exact: true }).fill(' 新租户 ')
   await modal.getByRole('button', { name: '创建租户', exact: true }).click()
   await expect(modal).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '租户已创建' })).toBeVisible()
+  await expect(messageToast(page, '租户已创建')).toBeVisible()
   await expect(page.getByRole('cell', { name: '9223372036854775807', exact: true })).toBeVisible()
   expect(state.writes[0]).toEqual({ method: 'POST', body: { code: 'new.team', name: '新租户' } })
   await page.getByRole('button', { name: '编辑 新租户', exact: true }).click()
@@ -194,6 +196,7 @@ test('列表权限错误、重试与空状态明确区分', async ({ page }) => 
   await expect(page.getByText('暂无租户', { exact: true })).toHaveCount(0)
   state.listError = 0
   await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(messageToast(page, '租户列表已刷新。')).toBeVisible()
   await expect(page.getByText('暂无租户', { exact: true })).toBeVisible()
   await page.getByRole('radiogroup', { name: '状态' }).getByText('已停用', { exact: true }).click()
   await expect(page.getByText('当前状态下暂无租户')).toBeVisible()
@@ -221,14 +224,63 @@ test('详情与更新失败保留上下文且可重试', async ({ page }) => {
 test('键盘打开关闭弹窗并恢复焦点', async ({ page }) => {
   await installTenants(page)
   await page.goto('/tenants')
-  const trigger = page.getByRole('button', { name: '创建租户', exact: true })
+  const trigger = page.getByRole('main').getByRole('button', { name: '创建租户', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const modal = page.getByRole('dialog', { name: '创建租户', exact: true })
-  await expect(modal.getByLabel('租户编码', { exact: true })).toBeFocused()
+  await expect(modal).toBeVisible()
+  await expectNoAutoFocus(modal)
+  await expect(trigger).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
   await expect(trigger).toBeFocused()
+})
+
+test('快速响应不闪现列表加载骨架，慢响应超过延迟后才显示', async ({ page }) => {
+  const state = await installTenants(page)
+  await page.addInitScript(() => {
+    const seen = { loading: false }
+    ;(window as unknown as { __loadingSeen?: typeof seen }).__loadingSeen = seen
+    new MutationObserver(() => {
+      if (document.querySelector('.tenant-loading')) seen.loading = true
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+  await page.goto('/tenants')
+  const table = page.getByRole('region', { name: '租户列表，可横向滚动' })
+  await expect(table).toBeVisible()
+  await page.getByRole('button', { name: '刷新列表', exact: true }).click()
+  await expect(messageToast(page, '租户列表已刷新。')).toBeVisible()
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/v1/tenants') && response.url().includes('status=disabled'),
+    ),
+    page.getByRole('radiogroup', { name: '状态' }).getByText('已停用', { exact: true }).click(),
+  ])
+  await expect(page.getByText('共 1 个租户')).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __loadingSeen?: { loading: boolean } }).__loadingSeen?.loading,
+    ),
+  ).toBe(false)
+
+  state.listDelayMs = 800
+  const refreshResponse = page.waitForResponse((response) =>
+    response.url().includes('/api/v1/tenants'),
+  )
+  await page.getByRole('button', { name: '刷新列表', exact: true }).click()
+  await page.waitForTimeout(350)
+  await expect(table).toBeVisible()
+  await expect(page.locator('.tenant-loading')).toHaveCount(0)
+  await refreshResponse
+  await expect(table).toBeVisible()
+
+  state.listDelayMs = 800
+  const navigation = page.goto('/tenants')
+  await expect(page.locator('.tenant-loading')).toBeVisible()
+  await navigation
+  await expect(table).toBeVisible()
+  await expect(page.locator('.tenant-loading')).toHaveCount(0)
 })
 
 test('各视口、浅深主题和减少动态效果下无页面溢出', async ({ page }, testInfo) => {

@@ -49,12 +49,14 @@ test('多个工作空间未选择时直达工作台进入选择页，选择后�
   await expect(page.locator('.login-form-panel')).toBeVisible()
   await expect(page.locator('.login-form-panel input')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '选择工作空间', exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true }),
-  ).toBeVisible()
-  await page
-    .getByRole('button', { name: '进入工作空间：平台管理中心（平台工作空间）', exact: true })
-    .click()
+  const platformOption = page.getByRole('button', {
+    name: '进入工作空间：平台管理中心（平台工作空间）',
+    exact: true,
+  })
+  await expect(platformOption).toBeVisible()
+  const optionBox = await platformOption.boundingBox()
+  expect(optionBox!.height).toBeGreaterThanOrEqual(64)
+  await platformOption.click()
   await expect(page).toHaveURL('/users?page=2')
   await expect(page.getByRole('main', { name: '用户管理', exact: true })).toBeVisible()
   await openNavigationIfMobile(page)

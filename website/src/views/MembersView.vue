@@ -15,6 +15,8 @@ import type { DataTableColumns, SelectProps } from 'naive-ui'
 import MemberForm from '@/components/members/MemberForm.vue'
 import MemberRolesModal from '@/components/members/MemberRolesModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useMembers } from '@/composables/useMembers'
 import type { MemberActionKind } from '@/composables/useMembers'
 import { useAuthStore } from '@/stores/auth'
@@ -36,6 +38,12 @@ const {
   editorOpen,
   action,
 } = members
+const message = useOperationMessage(success)
+const showLoading = useDelayedLoading(loading)
+const refreshList = async () => {
+  if (loading.value) return
+  if (await members.load()) message.success('成员列表已刷新。')
+}
 const statusLabels: Record<MemberStatus, string> = {
   active: '已启用',
   disabled: '已停用',
@@ -191,7 +199,6 @@ const actionDescription = computed(() => {
 const actionConfirmType = computed(() => (action.value?.kind === 'remove' ? 'error' : 'primary'))
 const setStatus = (value: string | number) =>
   members.setStatus(value === 'all' ? undefined : (value as MemberStatus))
-const focusEditor = () => document.getElementById('member-user-id')?.focus()
 </script>
 
 <template>
@@ -225,28 +232,37 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
           <NButton type="primary" :disabled="saving" @click="members.openEditor()">
             添加成员
           </NButton>
-          <NButton :loading="loading" :disabled="loading || saving" @click="members.load">
+          <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
             刷新列表
           </NButton>
         </div>
       </div>
-      <p v-if="success" role="status" class="member-success">{{ success }}</p>
       <div class="member-content" :aria-busy="loading">
-        <div v-if="loading" role="status" class="member-loading">
+        <NAlert
+          v-if="error && items.length"
+          type="error"
+          title="成员列表加载失败"
+          role="alert"
+          class="member-error member-refresh-error"
+        >
+          <p>{{ error }}</p>
+          <NButton @click="refreshList">重试</NButton>
+        </NAlert>
+        <div v-if="showLoading && !items.length" role="status" class="member-loading">
           <p>正在加载成员…</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
-          v-else-if="error"
+          v-else-if="error && !items.length"
           type="error"
           title="成员列表加载失败"
           role="alert"
           class="member-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="members.load">重试</NButton>
+          <NButton @click="refreshList">重试</NButton>
         </NAlert>
-        <div v-else-if="!items.length" class="member-empty">
+        <div v-else-if="!loading && !items.length" class="member-empty">
           <NEmpty :description="query.status ? '当前状态下暂无成员' : '暂无成员'" />
           <p class="muted">
             {{
@@ -255,7 +271,7 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
           </p>
         </div>
         <div
-          v-else
+          v-else-if="items.length"
           role="region"
           aria-label="成员列表，可横向滚动"
           tabindex="0"
@@ -270,7 +286,10 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
           />
         </div>
       </div>
-      <div v-if="pagination && !loading && !error" class="member-pagination">
+      <div
+        v-if="pagination && (items.length || (!showLoading && !error))"
+        class="member-pagination"
+      >
         <p class="muted">共 {{ pagination.total }} 个成员</p>
         <div class="pagination-controls">
           <NSelect
@@ -320,8 +339,8 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="members.closeEditor"
-    @after-enter="focusEditor"
   >
     <template #header-extra>
       <NButton
@@ -355,6 +374,7 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="members.closeAction"
   >
     <template #header-extra>
@@ -509,13 +529,12 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
 .page-size {
   width: 116px;
 }
-.member-success {
-  margin-bottom: 12px;
-  color: var(--color-primary);
-}
 .member-error,
 .status-error {
   overflow-wrap: anywhere;
+}
+.member-refresh-error {
+  margin-bottom: 10px;
 }
 .member-error p {
   margin-bottom: 12px;

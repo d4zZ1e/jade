@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures'
-import { navigateTo } from './helpers'
+import { expectNoAutoFocus, navigateTo } from './helpers'
 
 test('根地址和刷新进入租户管理并保留用户管理与角色管理导航', async ({ page }) => {
   await page.goto('/')
@@ -10,6 +10,7 @@ test('根地址和刷新进入租户管理并保留用户管理与角色管理�
     await page.getByRole('button', { name: '打开导航' }).click()
   const navigation = page.getByRole('navigation', { name: '主导航' })
   await expect(navigation.getByRole('link')).toHaveCount(3)
+  await expect(navigation.getByRole('link').first()).toHaveClass(/control-ripple/)
   await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
@@ -88,6 +89,18 @@ test('工作台 Header 保留租户面包屑与全局设置入口', async ({ pag
   const topbar = page.getByRole('banner')
   await expect(topbar.getByRole('navigation', { name: '面包屑' })).toContainText('租户管理')
   await expect(topbar.getByRole('textbox', { name: '全局搜索（暂未开放）' })).toBeVisible()
+  const searchRadii = await page.evaluate(() => {
+    const read = (selector: string) => {
+      const element = document.querySelector(selector)
+      return element ? getComputedStyle(element).borderTopLeftRadius : ''
+    }
+    return {
+      wrapper: read('.topbar-search'),
+      input: read('.topbar-search .n-input'),
+      control: read('.topbar-actions .header-action'),
+    }
+  })
+  expect(searchRadii).toEqual({ wrapper: '8px', input: '8px', control: '8px' })
   await topbar.getByRole('button', { name: '设置', exact: true }).click()
   await expect(page.locator('.settings-drawer')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -105,6 +118,12 @@ test('键盘跳转主内容和导航后焦点恢复', async ({ page }) => {
     const trigger = page.getByRole('button', { name: '打开导航' })
     await trigger.focus()
     await page.keyboard.press('Enter')
+    const drawer = page
+      .locator('.n-drawer')
+      .filter({ has: page.getByRole('button', { name: '关闭导航' }) })
+    await expect(drawer).toBeVisible()
+    await expectNoAutoFocus(drawer)
+    await expect(trigger).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(trigger).toBeFocused()
   }

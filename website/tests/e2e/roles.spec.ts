@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { navigateTo } from './helpers'
+import { expectNoAutoFocus, messageToast, navigateTo } from './helpers'
 import type { Permission, Role } from '../../src/types/role'
 
 const installRoles = async (page: Page, count = 2) => {
@@ -309,7 +309,7 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
     '系统角色受保护',
   )
   const modal = await openCreate(page)
-  await expect(modal.getByLabel('角色编码', { exact: true })).toBeFocused()
+  await expectNoAutoFocus(modal)
   await modal.getByLabel('角色编码', { exact: true }).fill(' Ops.Auditor ')
   await modal.getByLabel('角色名称', { exact: true }).fill(' 运维审计员 ')
   await modal.getByLabel('角色描述', { exact: true }).fill(' 负责审计平台运维操作 ')
@@ -318,7 +318,7 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
   await expect(modal).toContainText('已选择 2 项权限')
   await modal.getByRole('button', { name: '创建角色', exact: true }).click()
   await expect(modal).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '角色已创建' })).toBeVisible()
+  await expect(messageToast(page, '角色已创建')).toBeVisible()
   await expect(page.getByRole('cell', { name: '9223372036854775807', exact: true })).toBeVisible()
   expect(state.writes[0]).toEqual({
     method: 'POST',
@@ -334,7 +334,7 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
   const edit = page.getByRole('dialog', { name: '编辑角色', exact: true })
   await expect(edit.getByLabel('角色编码', { exact: true })).toBeDisabled()
   await expect(edit.getByLabel('角色编码', { exact: true })).toHaveValue('ops.auditor')
-  await expect(edit.getByLabel('角色名称', { exact: true })).toBeFocused()
+  await expectNoAutoFocus(edit)
   await expect(
     edit.getByRole('treeitem', { name: '查看 platform:user:read', exact: true }),
   ).toHaveAttribute('aria-checked', 'true')
@@ -346,7 +346,7 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
   await edit.getByLabel('角色描述', { exact: true }).fill('')
   await edit.getByRole('button', { name: '保存修改', exact: true }).click()
   await expect(edit).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '角色信息已更新' })).toBeVisible()
+  await expect(messageToast(page, '角色信息已更新')).toBeVisible()
   expect(state.writes[1]).toEqual({
     method: 'PATCH',
     id: '9223372036854775807',
@@ -378,7 +378,7 @@ test('角色导航、创建、编辑、启停与删除完整闭环', async ({ pa
   await page.getByRole('button', { name: '删除 ops.auditor', exact: true }).click()
   await remove.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(remove).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '角色已删除' })).toBeVisible()
+  await expect(messageToast(page, '角色已删除')).toBeVisible()
   expect(state.writes[4]).toEqual({ method: 'DELETE', id: '9223372036854775807', version: '4' })
   await expect(page.getByRole('button', { name: '编辑 ops.auditor', exact: true })).toHaveCount(0)
 })
@@ -454,9 +454,7 @@ test('权限绑定失败保留弹窗，重试整批提交且不重复创建角�
       codes: ['platform:user:read', 'platform:role:read'],
     },
   ])
-  await expect(
-    page.getByRole('status').filter({ hasText: '角色已创建并绑定 2 项权限' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色已创建并绑定 2 项权限')).toBeVisible()
 })
 
 test('编辑弹窗加载已绑定权限并支持增删差异同步', async ({ page }) => {
@@ -486,9 +484,7 @@ test('编辑弹窗加载已绑定权限并支持增删差异同步', async ({ pa
   ])
   expect(state.grants).toEqual([{ roleId: '3002', codes: ['platform:role:read'] }])
   expect(state.revokes).toEqual([{ roleId: '3002', permissionId: '9101' }])
-  await expect(
-    page.getByRole('status').filter({ hasText: '角色信息已更新，权限已同步' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色信息已更新，权限已同步')).toBeVisible()
   await page.getByRole('button', { name: '编辑 role-02', exact: true }).click()
   await expect(
     edit.getByRole('treeitem', { name: '查看 platform:role:read', exact: true }),
@@ -554,9 +550,7 @@ test('编辑权限同步部分失败后重试只继续剩余步骤且不重复�
   expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(1)
   expect(state.grants).toEqual([{ roleId: '3002', codes: ['platform:role:read'] }])
   expect(state.revokes).toEqual([{ roleId: '3002', permissionId: '9101' }])
-  await expect(
-    page.getByRole('status').filter({ hasText: '角色信息已更新，权限已同步' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色信息已更新，权限已同步')).toBeVisible()
 })
 
 test('编辑权限同步中断后关闭弹窗提示未完成', async ({ page }) => {
@@ -571,9 +565,7 @@ test('编辑权限同步中断后关闭弹窗提示未完成', async ({ page }) 
   await expect(edit.getByRole('alert')).toContainText('权限同步未完成')
   await edit.getByRole('button', { name: '关闭弹窗', exact: true }).click()
   await expect(edit).toBeHidden()
-  await expect(
-    page.getByRole('status').filter({ hasText: '角色信息已更新，但权限同步尚未完成' }),
-  ).toBeVisible()
+  await expect(messageToast(page, '角色信息已更新，但权限同步尚未完成')).toBeVisible()
 })
 
 test('服务端分页、每页数量、状态筛选与筛选内启停', async ({ page }) => {
@@ -624,6 +616,7 @@ test('列表权限错误、重试与空状态明确区分', async ({ page }) => 
   await expect(page.getByText('暂无角色', { exact: true })).toHaveCount(0)
   state.listError = 0
   await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(messageToast(page, '角色列表已刷新。')).toBeVisible()
   await expect(page.getByText('暂无角色', { exact: true })).toBeVisible()
   await page.getByRole('radiogroup', { name: '状态' }).getByText('已停用', { exact: true }).click()
   await expect(page.getByText('当前状态下暂无角色')).toBeVisible()
@@ -656,9 +649,9 @@ test('启停版本冲突刷新列表并同步最新状态与版本，可重试�
   state.roles[1]!.status = 'disabled'
   state.roles[1]!.version = 5
   await page.getByRole('button', { name: '停用 role-02', exact: true }).click()
-  const stop = page.getByRole('dialog', { name: '停用角色', exact: true })
-  await stop.getByRole('button', { name: '确认停用', exact: true }).click()
-  await expect(stop.getByRole('alert')).toContainText('已被其他管理员修改')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '确认停用', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('已被其他管理员修改')
   const enabled = page.getByRole('dialog', { name: '启用角色', exact: true })
   await expect(enabled).toContainText('role-02')
   await enabled.getByRole('button', { name: '确认启用', exact: true }).click()
@@ -685,11 +678,13 @@ test('删除被占用时保留弹窗并提示，解除后可重试删除', async
 test('键盘打开关闭弹窗并恢复焦点', async ({ page }) => {
   await installRoles(page)
   await page.goto('/roles')
-  const trigger = page.getByRole('button', { name: '创建角色', exact: true })
+  const trigger = page.getByRole('main').getByRole('button', { name: '创建角色', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const modal = page.getByRole('dialog', { name: '创建角色', exact: true })
-  await expect(modal.getByLabel('角色编码', { exact: true })).toBeFocused()
+  await expect(modal).toBeVisible()
+  await expectNoAutoFocus(modal)
+  await expect(trigger).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
   await expect(trigger).toBeFocused()

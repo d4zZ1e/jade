@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -14,6 +14,8 @@ import {
 import type { DataTableColumns, SelectProps } from 'naive-ui'
 import TenantForm from '@/components/tenants/TenantForm.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useTenants } from '@/composables/useTenants'
 import type { Tenant, TenantStatus } from '@/types/tenant'
 
@@ -35,6 +37,12 @@ const {
   detailError,
   statusTarget,
 } = tenants
+const message = useOperationMessage(success)
+const showLoading = useDelayedLoading(loading)
+const refreshList = async () => {
+  if (loading.value) return
+  if (await tenants.load()) message.success('租户列表已刷新。')
+}
 const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
 const pageSizeOpen = ref(false)
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
@@ -112,15 +120,6 @@ const rowKey = (row: Tenant) => row.id
 const statusAction = computed(() => (statusTarget.value?.status === 'active' ? '停用' : '启用'))
 const setStatus = (value: string | number) =>
   tenants.setStatus(value === 'all' ? undefined : (value as TenantStatus))
-const focusEditor = () => {
-  document.getElementById(editingId.value ? 'tenant-name' : 'tenant-code')?.focus()
-}
-watch(editingTenant, async (tenant) => {
-  if (tenant) {
-    await nextTick()
-    focusEditor()
-  }
-})
 </script>
 
 <template>
@@ -153,35 +152,44 @@ watch(editingTenant, async (tenant) => {
           <NButton type="primary" :disabled="saving" @click="tenants.openEditor()">
             创建租户
           </NButton>
-          <NButton :loading="loading" :disabled="loading || saving" @click="tenants.load">
+          <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
             刷新列表
           </NButton>
         </div>
       </div>
-      <p v-if="success" role="status" class="tenant-success">{{ success }}</p>
       <div class="tenant-content" :aria-busy="loading">
-        <div v-if="loading" role="status" class="tenant-loading">
+        <NAlert
+          v-if="error && items.length"
+          type="error"
+          title="租户列表加载失败"
+          role="alert"
+          class="tenant-error tenant-refresh-error"
+        >
+          <p>{{ error }}</p>
+          <NButton @click="refreshList">重试</NButton>
+        </NAlert>
+        <div v-if="showLoading && !items.length" role="status" class="tenant-loading">
           <p>正在加载租户…</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
-          v-else-if="error"
+          v-else-if="error && !items.length"
           type="error"
           title="租户列表加载失败"
           role="alert"
           class="tenant-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="tenants.load">重试</NButton>
+          <NButton @click="refreshList">重试</NButton>
         </NAlert>
-        <div v-else-if="!items.length" class="tenant-empty">
+        <div v-else-if="!loading && !items.length" class="tenant-empty">
           <NEmpty :description="query.status ? '当前状态下暂无租户' : '暂无租户'" />
           <p class="muted">
             {{ query.status ? '可切换状态查看其他租户。' : '创建第一个租户，开始管理租户信息。' }}
           </p>
         </div>
         <div
-          v-else
+          v-else-if="items.length"
           role="region"
           aria-label="租户列表，可横向滚动"
           tabindex="0"
@@ -196,7 +204,10 @@ watch(editingTenant, async (tenant) => {
           />
         </div>
       </div>
-      <div v-if="pagination && !loading && !error" class="tenant-pagination">
+      <div
+        v-if="pagination && (items.length || (!showLoading && !error))"
+        class="tenant-pagination"
+      >
         <p class="muted">共 {{ pagination.total }} 个租户</p>
         <div class="pagination-controls">
           <NSelect
@@ -246,8 +257,8 @@ watch(editingTenant, async (tenant) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="tenants.closeEditor"
-    @after-enter="focusEditor"
   >
     <template #header-extra>
       <NButton
@@ -291,6 +302,7 @@ watch(editingTenant, async (tenant) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="tenants.closeStatus"
   >
     <template #header-extra>
@@ -441,13 +453,12 @@ watch(editingTenant, async (tenant) => {
 .page-size {
   width: 116px;
 }
-.tenant-success {
-  margin-bottom: 12px;
-  color: var(--color-primary);
-}
 .tenant-error,
 .status-error {
   overflow-wrap: anywhere;
+}
+.tenant-refresh-error {
+  margin-bottom: 10px;
 }
 .tenant-error p {
   margin-bottom: 12px;

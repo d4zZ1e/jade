@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import RolesView from '@/views/RolesView.vue'
 import * as api from '@/api/roles'
 import type { Permission, Role } from '@/types/role'
+import { messageText, mountWithMessage } from './message-provider'
 
 vi.mock('@/api/roles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/roles')>()),
@@ -96,7 +97,7 @@ const selectPermission = async (code: string) => {
   await flushPromises()
 }
 const mountView = async () => {
-  wrapper = mount(RolesView, { attachTo: document.body })
+  wrapper = mountWithMessage(RolesView, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -150,7 +151,7 @@ describe('角色管理页面', () => {
   })
 
   it('创建表单空提交聚焦错误摘要，填写有效内容后提交创建并播报成功', async () => {
-    const view = await mountView()
+    await mountView()
     findTextButton('创建角色').click()
     await flushPromises()
     findDialogButton('创建角色', '创建角色').click()
@@ -180,7 +181,7 @@ describe('角色管理页面', () => {
       [permissionRead.code],
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色已创建')
+    expect(messageText()).toContain('角色已创建并绑定 1 项权限。')
   })
 
   it('创建编码冲突显示在编码字段并保留已填内容', async () => {
@@ -205,7 +206,7 @@ describe('角色管理页面', () => {
 
   it('创建权限目录加载失败支持重试，重试后可将所选权限绑定到新角色', async () => {
     vi.mocked(api.listPlatformPermissions).mockRejectedValueOnce({ status: 403 })
-    const view = await mountView()
+    await mountView()
     findTextButton('创建角色').click()
     await flushPromises()
     expect(document.body.textContent).toContain('权限列表加载失败')
@@ -223,7 +224,7 @@ describe('角色管理页面', () => {
       [permissionRoleRead.code],
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色已创建并绑定 1 项权限')
+    expect(messageText()).toContain('角色已创建并绑定 1 项权限。')
   })
 
   it('权限绑定失败保留创建弹窗，重试时不再重复创建角色', async () => {
@@ -280,7 +281,7 @@ describe('角色管理页面', () => {
   })
 
   it('编辑支持调整权限树并只同步差异权限', async () => {
-    const view = await mountView()
+    await mountView()
     findLabelButton('编辑 platform.auditor').click()
     await flushPromises()
     await flushPromises()
@@ -305,7 +306,7 @@ describe('角色管理页面', () => {
       permissionRead.id,
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色信息已更新，权限已同步')
+    expect(messageText()).toContain('角色信息已更新，权限已同步。')
   })
 
   it('编辑已绑定权限加载失败可重试，加载完成前禁用保存', async () => {
@@ -365,7 +366,7 @@ describe('角色管理页面', () => {
   })
 
   it('确认停用仅提交状态与版本并刷新列表', async () => {
-    const view = await mountView()
+    await mountView()
     findLabelButton('停用 platform.auditor').click()
     await flushPromises()
     findDialogButton('停用角色', '确认停用').click()
@@ -375,7 +376,7 @@ describe('角色管理页面', () => {
       { status: 'disabled', version: 3 },
       expect.any(AbortSignal),
     )
-    expect(view.text()).toContain('角色已停用')
+    expect(messageText()).toContain('角色已停用。')
     expect(api.listRoles).toHaveBeenCalledTimes(2)
   })
 
@@ -403,7 +404,7 @@ describe('角色管理页面', () => {
 
   it('删除确认说明影响并提交读取版本，被占用时保留弹窗并提示', async () => {
     vi.mocked(api.deleteRole).mockRejectedValueOnce({ code: 'ROLE.IN_USE' })
-    const view = await mountView()
+    await mountView()
     findLabelButton('删除 platform.auditor').click()
     await flushPromises()
     expect(document.body.textContent).toContain('不可恢复')
@@ -413,7 +414,7 @@ describe('角色管理页面', () => {
     findDialogButton('删除角色', '确认删除').click()
     await flushPromises()
     expect(api.deleteRole).toHaveBeenLastCalledWith(customRole.id, 3, expect.any(AbortSignal))
-    expect(view.text()).toContain('角色已删除')
+    expect(messageText()).toContain('角色已删除。')
   })
 
   it('列表失败显示权限提示并可重试，空列表显示空状态', async () => {

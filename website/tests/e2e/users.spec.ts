@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { navigateTo } from './helpers'
+import { expectNoAutoFocus, messageToast, navigateTo } from './helpers'
 import type { User } from '../../src/types/user'
 
 const installUsers = async (page: Page, count = 2) => {
@@ -116,13 +116,13 @@ test('用户导航、创建、编辑与启停完整闭环', async ({ page, isMob
     }
   }
   const modal = await openCreate(page)
-  await expect(modal.getByLabel('用户名', { exact: true })).toBeFocused()
+  await expectNoAutoFocus(modal)
   await modal.getByLabel('用户名', { exact: true }).fill(' New.User ')
   await modal.getByLabel('邮箱', { exact: true }).fill(' New.User@Example.COM ')
   await modal.getByLabel('显示名称', { exact: true }).fill(' 新用户 ')
   await modal.getByRole('button', { name: '创建用户', exact: true }).click()
   await expect(modal).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '用户已创建' })).toBeVisible()
+  await expect(messageToast(page, '用户已创建')).toBeVisible()
   await expect(page.getByRole('cell', { name: '9223372036854775807', exact: true })).toBeVisible()
   expect(state.writes[0]).toEqual({
     method: 'POST',
@@ -132,12 +132,12 @@ test('用户导航、创建、编辑与启停完整闭环', async ({ page, isMob
   const edit = page.getByRole('dialog', { name: '编辑用户', exact: true })
   await expect(edit.getByLabel('用户名', { exact: true })).toBeDisabled()
   await expect(edit.getByLabel('用户名', { exact: true })).toHaveValue('new.user')
-  await expect(edit.getByLabel('邮箱', { exact: true })).toBeFocused()
+  await expectNoAutoFocus(edit)
   await edit.getByLabel('邮箱', { exact: true }).fill(' Edited@Example.COM ')
   await edit.getByLabel('显示名称', { exact: true }).fill('')
   await edit.getByRole('button', { name: '保存修改', exact: true }).click()
   await expect(edit).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '用户信息已更新' })).toBeVisible()
+  await expect(messageToast(page, '用户信息已更新')).toBeVisible()
   expect(state.writes[1]).toEqual({
     method: 'PATCH',
     id: '9223372036854775807',
@@ -225,6 +225,7 @@ test('列表权限错误、重试与空状态明确区分', async ({ page }) => 
   await expect(page.getByText('暂无用户', { exact: true })).toHaveCount(0)
   state.listError = 0
   await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(messageToast(page, '用户列表已刷新。')).toBeVisible()
   await expect(page.getByText('暂无用户', { exact: true })).toBeVisible()
   await page.getByRole('radiogroup', { name: '状态' }).getByText('已停用', { exact: true }).click()
   await expect(page.getByText('当前状态下暂无用户')).toBeVisible()
@@ -253,11 +254,13 @@ test('详情与更新失败保留上下文且可重试', async ({ page }) => {
 test('键盘打开关闭弹窗并恢复焦点', async ({ page }) => {
   await installUsers(page)
   await page.goto('/users')
-  const trigger = page.getByRole('button', { name: '创建用户', exact: true })
+  const trigger = page.getByRole('main').getByRole('button', { name: '创建用户', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const modal = page.getByRole('dialog', { name: '创建用户', exact: true })
-  await expect(modal.getByLabel('用户名', { exact: true })).toBeFocused()
+  await expect(modal).toBeVisible()
+  await expectNoAutoFocus(modal)
+  await expect(trigger).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
   await expect(trigger).toBeFocused()

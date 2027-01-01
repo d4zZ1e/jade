@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import WorkspaceOverviewView from '@/views/WorkspaceOverviewView.vue'
 import * as api from '@/api/overview'
 import { AUTH_SESSION_KEY } from '@/stores/auth'
 import type { TenantOverview } from '@/types/overview'
+import { messageText, mountWithMessage } from './message-provider'
 
 vi.mock('@/api/overview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/overview')>()),
@@ -71,7 +72,7 @@ const mountView = async (permissions: Record<string, string[]>) => {
   })
   await router.push('/workspace')
   await router.isReady()
-  wrapper = mount(WorkspaceOverviewView, { global: { plugins: [router] } })
+  wrapper = mountWithMessage(WorkspaceOverviewView, { global: { plugins: [router] } })
   await flushPromises()
   return wrapper
 }
@@ -143,5 +144,16 @@ describe('租户总览页面', () => {
     expect(view.text()).not.toContain('租户总览加载失败')
     expect(view.get('#tenant-overview-name').text()).toBe('星河租户')
     expect(view.findAll('.metric-card')).toHaveLength(4)
+  })
+
+  it('刷新完成后通过 Message 提示', async () => {
+    const view = await mountView({ 'tenant:1001': ['iam:overview:read'] })
+    expect(messageText()).not.toContain('租户总览已刷新。')
+    const refresh = view.findAll('button').find((button) => button.text() === '刷新')
+    expect(refresh).toBeDefined()
+    await refresh!.trigger('click')
+    await flushPromises()
+    expect(messageText()).toContain('租户总览已刷新。')
+    expect(view.get('#tenant-overview-name').text()).toBe('星河租户')
   })
 })

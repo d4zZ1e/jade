@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { navigateTo } from './helpers'
+import { messageToast, navigateTo } from './helpers'
 import type { Permission, Role } from '../../src/types/role'
 
 const seedTenantSession = async (page: Page) => {
@@ -326,7 +326,7 @@ test('编辑租户角色并只同步权限差异', async ({ page }) => {
   await modal.getByLabel('角色名称', { exact: true }).fill('租户运营')
   await modal.getByRole('button', { name: '保存修改', exact: true }).click()
   await expect(modal).toBeHidden()
-  await expect(page.getByRole('status').filter({ hasText: '权限已同步' })).toBeVisible()
+  await expect(messageToast(page, '权限已同步')).toBeVisible()
   expect(state.writes[0]).toEqual({
     method: 'PATCH',
     id: '3001',

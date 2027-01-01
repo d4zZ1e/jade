@@ -4,6 +4,7 @@ import { NAlert, NButton, NEmpty, NModal, NSelect, NSkeleton } from 'naive-ui'
 import type { SelectProps } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { useMemberRoles } from '@/composables/useMemberRoles'
+import { useOperationMessage } from '@/composables/useOperationMessage'
 import type { Member } from '@/types/member'
 
 const props = defineProps<{
@@ -37,6 +38,7 @@ const {
   cancelUnassign,
   confirmUnassign,
 } = useMemberRoles()
+useOperationMessage(success)
 
 watch(
   () => props.member,
@@ -87,11 +89,6 @@ const memberStatusNote = computed(() => {
   return ''
 })
 const memberCanAssign = computed(() => target.value?.status === 'active' && props.canAssignRoles)
-const focusInitial = () => {
-  const select = document.getElementById('member-role-select')
-  if (select) select.focus()
-  else document.getElementById('member-role-close')?.focus()
-}
 const requestClose = () => {
   if (saving.value) return
   close()
@@ -115,8 +112,8 @@ const handleShow = (value: boolean) => {
     :mask-closable="!saving"
     :close-on-esc="!saving"
     :closable="false"
+    :auto-focus="false"
     @update:show="handleShow"
-    @after-enter="focusInitial"
   >
     <template #header-extra>
       <NButton
@@ -177,7 +174,6 @@ const handleShow = (value: boolean) => {
     >
       <p>{{ mutationError }}</p>
     </NAlert>
-    <p v-if="success" role="status" class="member-role-success">{{ success }}</p>
     <section
       class="member-role-section"
       aria-labelledby="assigned-roles-title"
@@ -342,12 +338,8 @@ const handleShow = (value: boolean) => {
   overflow-wrap: anywhere;
 }
 .member-role-note,
-.member-role-success,
 .member-role-error {
   margin-bottom: 12px;
-}
-.member-role-success {
-  color: var(--color-primary);
 }
 .member-role-error {
   overflow-wrap: anywhere;

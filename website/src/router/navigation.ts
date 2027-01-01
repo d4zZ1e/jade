@@ -30,7 +30,6 @@ type LazyView = () => Promise<RouteComponent | { default: RouteComponent }>
 
 export interface WorkspacePage extends NavigationItem {
   name: string
-  fullWidth?: boolean
   component: LazyView
 }
 
@@ -45,7 +44,6 @@ export const workspacePages: readonly WorkspacePage[] = [
     description: '租户信息与启停管理',
     scope: 'PLATFORM',
     permission: 'platform:tenant:read',
-    fullWidth: true,
     component: () => import('@/views/TenantsView.vue'),
   },
   {
@@ -56,7 +54,6 @@ export const workspacePages: readonly WorkspacePage[] = [
     description: '用户信息与启停管理',
     scope: 'PLATFORM',
     permission: 'platform:user:read',
-    fullWidth: true,
     component: () => import('@/views/UsersView.vue'),
   },
   {
@@ -67,7 +64,6 @@ export const workspacePages: readonly WorkspacePage[] = [
     description: '平台角色与启停管理',
     scope: 'PLATFORM',
     permission: 'platform:role:read',
-    fullWidth: true,
     component: () => import('@/views/RolesView.vue'),
   },
   {
@@ -88,7 +84,6 @@ export const workspacePages: readonly WorkspacePage[] = [
     description: '当前租户成员与状态管理',
     scope: 'TENANT',
     permission: 'iam:member:read',
-    fullWidth: true,
     component: () => import('@/views/MembersView.vue'),
   },
   {
@@ -99,7 +94,6 @@ export const workspacePages: readonly WorkspacePage[] = [
     description: '当前租户角色与权限管理',
     scope: 'TENANT',
     permission: 'iam:role:read',
-    fullWidth: true,
     component: () => import('@/views/TenantRolesView.vue'),
   },
 ]
@@ -121,7 +115,7 @@ export const workspaceRoutes: RouteRecordRaw[] = workspacePages.map((page) => ({
   component: page.component,
   meta: {
     title: page.title,
-    fullWidth: page.fullWidth === true,
+    fullWidth: true,
     workspaceScope: page.scope,
     permission: page.permission,
   },

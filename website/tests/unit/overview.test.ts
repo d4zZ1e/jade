@@ -49,7 +49,7 @@ beforeEach(() => {
 })
 
 describe('租户总览请求生命周期', () => {
-  it('加载期间清空旧数据，成功后写入总览并结束忙碌状态', async () => {
+  it('首次加载成功后写入总览并结束忙碌状态', async () => {
     const pending = deferred<TenantOverview>()
     vi.mocked(api.getTenantOverview).mockReturnValueOnce(pending.promise)
     const { scope, state } = setup()
@@ -62,6 +62,33 @@ describe('租户总览请求生命周期', () => {
     expect(state.loading.value).toBe(false)
     expect(state.overview.value).toEqual(overview)
     expect(vi.mocked(api.getTenantOverview).mock.calls[0]![0]).toBeInstanceOf(AbortSignal)
+    scope.stop()
+  })
+
+  it('刷新期间保留旧总览，成功后替换为新结果', async () => {
+    const { scope, state } = setup()
+    await state.load()
+    expect(state.overview.value).toEqual(overview)
+    const pending = deferred<TenantOverview>()
+    vi.mocked(api.getTenantOverview).mockReturnValueOnce(pending.promise)
+    const task = state.load()
+    expect(state.loading.value).toBe(true)
+    expect(state.overview.value).toEqual(overview)
+    expect(state.error.value).toBe('')
+    const latest = { ...overview, name: '最新租户' }
+    pending.resolve(latest)
+    await task
+    expect(state.loading.value).toBe(false)
+    expect(state.overview.value).toEqual(latest)
+    scope.stop()
+  })
+
+  it('重置后清空旧总览与错误', async () => {
+    const { scope, state } = setup()
+    await state.load()
+    state.reset()
+    expect(state.overview.value).toBeNull()
+    expect(state.error.value).toBe('')
     scope.stop()
   })
 

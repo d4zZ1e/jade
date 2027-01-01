@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { NConfigProvider, NGlobalStyle, darkTheme, dateZhCN, zhCN } from 'naive-ui'
+import {
+  NConfigProvider,
+  NGlobalStyle,
+  NMessageProvider,
+  darkTheme,
+  dateZhCN,
+  zhCN,
+} from 'naive-ui'
 import { LazyMotion, MotionConfig, domAnimation } from 'motion-v'
 import { applyDocumentTheme, getThemeOverrides } from '@/theme/tokens'
 import type { ThemePalette, ThemeVariant } from '@/theme/tokens'
@@ -19,7 +26,7 @@ const props = withDefaults(
     radius: 8,
   },
 )
-const theme = computed(() => (props.dark && props.variant !== 'login' ? 'dark' : 'light'))
+const theme = computed(() => (props.dark ? 'dark' : 'light'))
 const coarsePointer = useMediaQuery('(pointer: coarse)')
 const overrides = computed(() =>
   getThemeOverrides(theme.value, props.variant, props.palette, props.radius, coarsePointer.value),
@@ -35,11 +42,13 @@ watchEffect(() => applyDocumentTheme(theme.value, props.variant, props.palette, 
     :locale="zhCN"
     :date-locale="dateZhCN"
   >
-    <MotionConfig reduced-motion="user">
-      <LazyMotion :features="domAnimation" strict>
-        <NGlobalStyle />
-        <slot />
-      </LazyMotion>
-    </MotionConfig>
+    <NMessageProvider :max="3" placement="top">
+      <MotionConfig reduced-motion="user">
+        <LazyMotion :features="domAnimation" strict>
+          <NGlobalStyle />
+          <slot />
+        </LazyMotion>
+      </MotionConfig>
+    </NMessageProvider>
   </NConfigProvider>
 </template>

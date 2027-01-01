@@ -166,7 +166,7 @@ const setAnimationOpen = (value: boolean) => {
     placement="right"
     width="min(460px, 100vw)"
     :trap-focus="true"
-    :auto-focus="true"
+    :auto-focus="false"
     @update:show="setShow"
     @after-leave="emit('after-leave')"
   >
@@ -184,7 +184,7 @@ const setAnimationOpen = (value: boolean) => {
           </div>
           <button
             type="button"
-            class="settings-close-button"
+            class="settings-close-button control-ripple"
             aria-label="关闭设置"
             @click="setShow(false)"
           >
@@ -911,6 +911,12 @@ const setAnimationOpen = (value: boolean) => {
   }
   .palette-grid {
     grid-template-columns: 1fr;
+  }
+}
+@media (pointer: coarse) {
+  .settings-close-button {
+    width: 44px;
+    height: 44px;
   }
 }
 </style>

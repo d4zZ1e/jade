@@ -1,5 +1,6 @@
 import { expect, tenantOverviewFixture, test } from './fixtures'
 import type { Page } from '@playwright/test'
+import { messageToast } from './helpers'
 
 const authSessionKey = 'jade-scaffold:auth:v1'
 const seedSession = async (page: Page, permissions: string[]) => {
@@ -59,6 +60,7 @@ test('租户总览用卡片展示关键指标、租户信息与快捷入口', as
   await expect(quickLinks.nth(1)).toHaveAccessibleName(/角色管理/)
 
   await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(messageToast(page, '租户总览已刷新。')).toBeVisible()
   await expect(page.getByRole('heading', { name: '测试租户', exact: true })).toBeVisible()
 })
 
@@ -108,6 +110,16 @@ test('租户总览在常用断点下保持卡片布局且无横向溢出', async
     await page.setViewportSize({ width: width!, height: height! })
     await page.goto('/workspace')
     await expect(page.locator('.metric-card')).toHaveCount(4)
+    const fillsContentWidth = await page.evaluate(() => {
+      const main = document.getElementById('main-content')
+      const overview = document.querySelector<HTMLElement>('.tenant-overview')
+      if (!main || !overview) return false
+      const style = getComputedStyle(main)
+      const contentWidth =
+        main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      return Math.abs(overview.getBoundingClientRect().width - contentWidth) <= 1
+    })
+    expect(fillsContentWidth).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
 })

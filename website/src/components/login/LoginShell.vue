@@ -137,7 +137,7 @@ withDefaults(
   min-height: 620px;
   display: grid;
   grid-template-columns: minmax(0, 0.48fr) minmax(0, 0.52fr);
-  border-radius: 24px;
+  border-radius: var(--radius-card, 8px);
   background: var(--color-surface);
   box-shadow:
     0 2px 4px color-mix(in srgb, var(--color-primary) 5%, transparent),
@@ -155,7 +155,7 @@ withDefaults(
   flex-direction: column;
   padding: 44px 40px 32px;
   background: var(--color-intro-surface);
-  border-radius: 24px 0 0 24px;
+  border-radius: var(--radius-card, 8px) 0 0 var(--radius-card, 8px);
   overflow: hidden;
 }
 .login-brand {
@@ -170,7 +170,7 @@ withDefaults(
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: calc(var(--radius-control, 8px) + 2px);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
@@ -370,7 +370,7 @@ withDefaults(
   }
   .login-intro {
     padding: 28px 24px;
-    border-radius: 24px 24px 0 0;
+    border-radius: var(--radius-card, 8px) var(--radius-card, 8px) 0 0;
   }
   .intro-copy {
     margin-top: 28px;

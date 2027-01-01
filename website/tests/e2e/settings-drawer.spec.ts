@@ -1,9 +1,11 @@
 import { expect, test } from './fixtures'
+import { expectNoAutoFocus } from './helpers'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const drawer = page.locator('.settings-drawer')
   await expect(drawer).toBeVisible()
+  await expectNoAutoFocus(drawer)
   return drawer
 }
 
@@ -75,6 +77,12 @@ test('点击设置打开抽屉，主题偏好、配色与圆角即时生效并�
   await expect(themeTab).toHaveAttribute('aria-selected', 'true')
   await expect(layoutTab).toBeVisible()
   const closeButton = drawer.getByRole('button', { name: '关闭设置' })
+  await expect(closeButton).toHaveClass(/control-ripple/)
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
+    const box = await closeButton.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+  }
   await expect(closeButton).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(closeButton).toHaveCSS('border-top-width', '0px')
   const modeAlignment = await drawer
@@ -129,6 +137,7 @@ test('点击设置打开抽屉，主题偏好、配色与圆角即时生效并�
       ),
     )
     .toBe('12px')
+  await expect(page.locator('.topbar-search .n-input')).toHaveCSS('border-radius', '12px')
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
