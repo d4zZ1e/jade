@@ -14,7 +14,7 @@ import {
 const invalidResponse = (service = '角色') => new Error(`${service}服务响应格式异常，请稍后重试。`)
 const permissionCodePattern = /^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$/
 
-const isRole = (value: unknown): value is Role =>
+export const isRole = (value: unknown): value is Role =>
   isRecord(value) &&
   typeof value.id === 'string' &&
   isRoleId(value.id) &&

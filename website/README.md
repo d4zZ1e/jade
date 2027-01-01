@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览与成员管理及全局外观配置。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览、成员管理与成员角色分配及全局外观配置。
 
 ## 环境与首次运行
 
@@ -57,7 +57,7 @@ VITE_API_BASE_URL=
 ## 代码组织与约定
 
 - `src/config/`：类型化环境读取与默认值。
-- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新、租户、用户与平台角色接口。
+- `src/api/`：Axios HTTP 客户端、请求／响应拦截器，以及 IAM 登录、刷新、租户、用户、平台角色、租户成员与成员角色接口。
 - `src/main.ts`：应用初始化；`src/App.vue`：根组件。
 - `src/app/providers/`：Naive UI 全局配置与 Motion 动效提供者；`src/theme/`：蓝白工作台、深色语义 token 与 `motion.ts` 动效 token。
 - `src/router/`：路由与导航元信息；`src/layouts/`：响应式应用外壳；`src/views/`：页面。
@@ -264,4 +264,8 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 
 这些接口需要 Access Token 携带当前租户作用域，读取要求 `iam:member:read`，写入要求 `iam:member:write`，并由后端同时校验当前租户与 active 成员关系。重复添加与用户不存在分别关联到用户 ID 字段并保留输入，状态变更有独立确认弹窗；其他失败保留上下文供重试，提交期间防止重复操作，页面离开取消请求。租户工作空间未下发权限码时按范围展示成员管理入口；下发后缺少 `iam:member:read` 时隐藏菜单并拦截 `/members` 直达。
 
-页面设计见 [members.md](design-system/jade-scaffold/pages/members.md)，实现与验证记录见 [成员管理验证](docs/member-management-verification.md)。浏览器自动测试采用隔离接口数据，不访问真实 IAM 成员接口。
+成员行在权限允许时提供“角色”入口，打开最大 600px 的“成员角色”弹窗查看已分配角色并分配或取消分配租户角色。已分配角色调用 `GET /api/v1/tenant/members/{member_id}/roles`；可分配目录分页遍历 `GET /api/v1/tenant/roles`（`page_size=100`、`sort=code`、`status=active`），只提供尚未分配的 active 租户角色；分配调用 `PUT /api/v1/tenant/members/{member_id}/roles/{role_id}`，取消分配调用 `DELETE /api/v1/tenant/members/{member_id}/roles/{role_id}`，均不发送请求体。系统角色可正常分配与取消；停用或已移除成员只能查看与取消已有角色，不能新增分配；取消分配需行内确认，失败保留上下文供重试，写入成功与随后刷新失败分开提示。
+
+成员角色接口由后端按租户作用域授权：查看需要 `iam:role:read`，分配与取消需要 `iam:role:assign`。权限快照缺少 `iam:role:read` 时隐藏入口且不请求角色接口，缺少 `iam:role:assign` 时弹窗只读并说明所需权限，无权限快照时按范围展示并由后端 403 决定；成员页路由本身仍只要求 `iam:member:read`。该能力不新增路由或导航项，不提供租户角色定义 CRUD、平台主体角色分配或跨租户操作，也不修改 IAM 后端。
+
+页面设计见 [members.md](design-system/jade-scaffold/pages/members.md)，实现与验证记录见 [成员管理验证](docs/member-management-verification.md) 与 [成员角色管理验证](docs/member-role-management-verification.md)。浏览器自动测试采用隔离接口数据，不访问真实 IAM 成员接口。

@@ -13,12 +13,15 @@ import {
 } from 'naive-ui'
 import type { DataTableColumns, SelectProps } from 'naive-ui'
 import MemberForm from '@/components/members/MemberForm.vue'
+import MemberRolesModal from '@/components/members/MemberRolesModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useMembers } from '@/composables/useMembers'
 import type { MemberActionKind } from '@/composables/useMembers'
+import { useAuthStore } from '@/stores/auth'
 import type { Member, MemberStatus } from '@/types/member'
 
 const members = useMembers()
+const auth = useAuthStore()
 const {
   query,
   items,
@@ -46,6 +49,20 @@ const actionLabels: Record<MemberActionKind, string> = {
 }
 const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
 const pageSizeOpen = ref(false)
+const roleTarget = ref<Member | null>(null)
+const canReadRoles = computed(
+  () => auth.permissions === null || auth.permissions.has('iam:role:read'),
+)
+const canAssignRoles = computed(
+  () => auth.permissions === null || auth.permissions.has('iam:role:assign'),
+)
+const openRoles = (member: Member) => {
+  if (saving.value || !canReadRoles.value) return
+  roleTarget.value = member
+}
+const closeRoles = () => {
+  roleTarget.value = null
+}
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
   role: 'option',
   'aria-selected': 'value' in option && option.value === query.page_size,
@@ -88,23 +105,42 @@ const columns: DataTableColumns<Member> = [
   {
     title: '操作',
     key: 'actions',
-    width: 144,
+    width: 216,
     render: (row) => {
-      if (row.status === 'removed')
-        return h(
-          NButton,
-          {
-            size: 'tiny',
-            text: true,
-            type: 'primary',
-            disabled: saving.value,
-            'aria-label': `恢复成员 ${row.user_id}`,
-            onClick: () => members.openRestore(row),
-          },
-          { default: () => '恢复' },
-        )
+      const roleButton = canReadRoles.value
+        ? h(
+            NButton,
+            {
+              size: 'tiny',
+              text: true,
+              type: 'primary',
+              disabled: saving.value,
+              'aria-label': `管理成员角色 ${row.user_id}`,
+              onClick: () => openRoles(row),
+            },
+            { default: () => '角色' },
+          )
+        : null
+      if (row.status === 'removed') {
+        return h('div', { class: 'button-row' }, [
+          ...(roleButton ? [roleButton] : []),
+          h(
+            NButton,
+            {
+              size: 'tiny',
+              text: true,
+              type: 'primary',
+              disabled: saving.value,
+              'aria-label': `恢复成员 ${row.user_id}`,
+              onClick: () => members.openRestore(row),
+            },
+            { default: () => '恢复' },
+          ),
+        ])
+      }
       const toggleLabel = row.status === 'active' ? '停用' : '启用'
       return h('div', { class: 'button-row' }, [
+        ...(roleButton ? [roleButton] : []),
         h(
           NButton,
           {
@@ -230,7 +266,7 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
             :data="items"
             :row-key="rowKey"
             :bordered="false"
-            :style="{ minWidth: '912px' }"
+            :style="{ minWidth: '984px' }"
           />
         </div>
       </div>
@@ -355,6 +391,7 @@ const focusEditor = () => document.getElementById('member-user-id')?.focus()
       </NButton>
     </div>
   </NModal>
+  <MemberRolesModal :member="roleTarget" :can-assign-roles="canAssignRoles" @close="closeRoles" />
 </template>
 
 <style scoped>
