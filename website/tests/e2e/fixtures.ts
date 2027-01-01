@@ -142,12 +142,48 @@ export const installRoleListMock = async (page: Page) => {
   })
 }
 
+export const installMemberListMock = async (page: Page) => {
+  await page.route(/\/api\/v1\/tenant\/members(?:\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    const status = url.searchParams.get('status')
+    const data =
+      status && status !== 'active'
+        ? []
+        : [
+            {
+              id: '4001',
+              tenant_id: '1001',
+              user_id: '2001',
+              status: 'active',
+              created_at: '2026-12-31T00:00:00Z',
+              updated_at: '2026-12-31T00:00:00Z',
+            },
+          ]
+    return route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data,
+        request_id: 'test-request',
+        pagination: {
+          page: Number(url.searchParams.get('page') || 1),
+          page_size: Number(url.searchParams.get('page_size') || 20),
+          total: data.length,
+          total_pages: data.length ? 1 : 0,
+          has_next: false,
+        },
+      },
+    })
+  })
+}
+
 export const test = base.extend({
   page: async ({ page }, use) => {
     await installAuthenticatedSession(page)
     await installTenantListMock(page)
     await installUserListMock(page)
     await installRoleListMock(page)
+    await installMemberListMock(page)
     await use(page)
   },
 })

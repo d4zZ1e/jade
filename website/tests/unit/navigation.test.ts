@@ -22,9 +22,11 @@ describe('主导航按工作空间范围过滤', () => {
     ])
   })
 
-  it('租户工作空间只展示工作空间概览且不要求权限码', () => {
-    expect(navigationFor('TENANT').map((item) => item.path)).toEqual([TENANT_WORKSPACE_PATH])
-    expect(navigationFor('TENANT')[0]?.permission).toBeUndefined()
+  it('租户工作空间展示概览与成员管理，概览不要求权限码', () => {
+    expect(navigationFor('TENANT').map((item) => [item.path, item.permission])).toEqual([
+      [TENANT_WORKSPACE_PATH, undefined],
+      ['/members', 'iam:member:read'],
+    ])
   })
 
   it('未选择范围或未知范围时没有菜单', () => {
@@ -35,7 +37,7 @@ describe('主导航按工作空间范围过滤', () => {
   it('未下发权限码时保持按范围展示全部菜单', () => {
     expect(navigationFor('PLATFORM')).toHaveLength(3)
     expect(navigationFor('PLATFORM', null)).toHaveLength(3)
-    expect(navigationFor('TENANT', null)).toHaveLength(1)
+    expect(navigationFor('TENANT', null)).toHaveLength(2)
   })
 })
 
@@ -58,11 +60,16 @@ describe('主导航按权限码过滤', () => {
     ).toEqual([])
   })
 
-  it('租户菜单不因权限集合而隐藏，包含未授予的租户权限码也保持可见', () => {
+  it('租户概览始终可见，成员管理仅在具有读取权限时展示', () => {
     expect(navigationFor('TENANT', new Set()).map((item) => item.path)).toEqual([
       TENANT_WORKSPACE_PATH,
     ])
     expect(navigationFor('TENANT', new Set(['platform:tenant:read']))).toHaveLength(1)
+    expect(
+      navigationFor('TENANT', new Set(['iam:member:read', 'platform:user:read'])).map(
+        (item) => item.path,
+      ),
+    ).toEqual([TENANT_WORKSPACE_PATH, '/members'])
   })
 })
 

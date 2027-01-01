@@ -1,6 +1,6 @@
 # Jade Scaffold
 
-Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览及全局外观配置。
+Vue 3 + TypeScript + Pinia + Naive UI + Motion for Vue + xicons 的 IAM 管理工作台。使用 Vite 与 Vue Router，提供中文界面、IAM 统一登录与 Workspace 选择切换、平台租户／用户／角色管理、租户工作空间概览与成员管理及全局外观配置。
 
 ## 环境与首次运行
 
@@ -82,7 +82,7 @@ ESLint 拒绝普通 `function` 声明、表达式、对象方法简写及非 con
 
 ## 页面范围
 
-平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览。主导航由 `src/router/navigation.ts` 的 `workspacePages` 清单同时派生路由记录与导航项：先按当前工作空间范围过滤，平台工作空间包含三个平台管理入口，租户工作空间仅包含工作空间概览；服务端下发权限码时再按权限码过滤（平台入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码）。未下发权限码时保持按范围展示全部入口。根地址 `/` 以及单工作空间登录按当前工作空间进入首个可访问首页；有效的原页面查询与锚点仍会保留。受限地址由守卫转到首个可访问首页，当前空间没有任何可访问页面时进入 `/forbidden` 无访问权限页。
+平台工作空间提供 `/tenants` 租户管理、`/users` 用户管理与 `/roles` 角色管理；租户工作空间提供 `/workspace` 工作空间概览与 `/members` 成员管理。主导航由 `src/router/navigation.ts` 的 `workspacePages` 清单同时派生路由记录与导航项：先按当前工作空间范围过滤，平台工作空间包含三个平台管理入口，租户工作空间包含工作空间概览与成员管理；服务端下发权限码时再按权限码过滤（平台入口分别要求 `platform:tenant:read`、`platform:user:read`、`platform:role:read`，租户概览不要求权限码，成员管理要求 `iam:member:read`）。未下发权限码时保持按范围展示全部入口。根地址 `/` 以及单工作空间登录按当前工作空间进入首个可访问首页；有效的原页面查询与锚点仍会保留。受限地址由守卫转到首个可访问首页，当前空间没有任何可访问页面时进入 `/forbidden` 无访问权限页。
 
 `/login` 是独立登录页，`/workspaces` 是多个工作空间时的选择页，复用同一双栏卡片并在登录完成后以工作空间选择直接替换右栏登录表单；两者均不渲染工作台外壳。未知地址和已移除的 `/examples`、`/settings` 显示受保护的 404，并按当前工作空间提供“返回租户管理”或“返回工作空间”。开发起点、组件示例和独立偏好设置页，以及对应模拟请求、计数 Store、演示组件、样式和测试均已删除。主题和框架设置通过顶栏的全局设置抽屉配置。
 
@@ -175,7 +175,7 @@ pnpm preview --port 4173
 
 ## 静态部署与子路径
 
-使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/login`、`/workspaces`、`/workspace`、`/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
+使用 HTML5 history；生产服务器须对**非静态资源**的页面请求回退到 `index.html`，否则直接访问或刷新 `/login`、`/workspaces`、`/workspace`、`/members`、`/tenants`、`/users` 或 `/roles` 会返回服务器 404。以 Nginx 根路径部署为例：
 
 ```nginx
 server {
@@ -220,7 +220,7 @@ location /api/ {
 }
 ```
 
-Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`、`/jade/users` 或 `/jade/roles`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
+Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:4173/jade/tenants`、`/jade/users`、`/jade/roles` 或 `/jade/members`。切回根路径测试前重新执行 `pnpm build`。本变更不自动部署或修改生产服务器。
 
 ## 验收记录
 
@@ -255,3 +255,13 @@ Router 自动读取 `import.meta.env.BASE_URL`；例如验证 `http://127.0.0.1:
 这些接口由后端的平台权限控制：角色读取、创建、更新、删除分别需要 `platform:role:read`、`platform:role:create`、`platform:role:update`、`platform:role:delete`；权限目录与角色已绑定权限读取需要 `platform:permission:read`，权限授予需要 `platform:permission:grant`，权限撤销需要 `platform:permission:revoke`。本页只管理平台域角色，支持创建时绑定平台权限以及编辑时查看、增删并同步角色权限，不包含租户作用域角色及主体角色分配。角色编码冲突关联到编码字段，权限不可分配或失效会提示刷新后重试；其他失败保留输入并可重试，提交期间防止重复操作，页面离开取消未完成请求。
 
 页面设计见 [roles.md](design-system/jade-scaffold/pages/roles.md)，实现与验证记录见 [角色管理验证](docs/role-management-verification.md)。浏览器自动测试采用隔离接口数据，不创建或修改真实角色。
+
+## 成员管理
+
+在租户工作空间从导航进入“成员管理”或访问 `/members`。页面沿用铺满双卡片布局、登录守卫、令牌刷新和分页交互，提供当前租户成员列表、状态筛选、按用户 ID 添加、启用、停用、移除与恢复。
+
+列表调用 `GET /api/v1/tenant/members`，只显示当前可信租户作用域内的成员；支持全部、已启用、已停用、已移除四种状态筛选，固定按创建时间倒序并由服务端分页。添加调用 `POST /api/v1/tenant/members`，只提交字符串 `user_id`；新成员默认为启用。启用、停用与移除调用 `PATCH /api/v1/tenant/members/{member_id}`，分别提交 `active`、`disabled`、`removed`；已移除成员通过 `POST /api/v1/tenant/members/{member_id}/restore` 显式恢复为启用，成员 ID 与创建时间保持不变。页面不提供硬删除入口。
+
+这些接口需要 Access Token 携带当前租户作用域，读取要求 `iam:member:read`，写入要求 `iam:member:write`，并由后端同时校验当前租户与 active 成员关系。重复添加与用户不存在分别关联到用户 ID 字段并保留输入，状态变更有独立确认弹窗；其他失败保留上下文供重试，提交期间防止重复操作，页面离开取消请求。租户工作空间未下发权限码时按范围展示成员管理入口；下发后缺少 `iam:member:read` 时隐藏菜单并拦截 `/members` 直达。
+
+页面设计见 [members.md](design-system/jade-scaffold/pages/members.md)，实现与验证记录见 [成员管理验证](docs/member-management-verification.md)。浏览器自动测试采用隔离接口数据，不访问真实 IAM 成员接口。

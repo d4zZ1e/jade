@@ -68,6 +68,12 @@ const makeRouter = (base = '/') =>
         component: {},
         meta: { workspaceScope: 'TENANT' },
       },
+      {
+        path: '/members',
+        name: 'members',
+        component: {},
+        meta: { workspaceScope: 'TENANT', permission: 'iam:member:read' },
+      },
       { path: '/workspaces', name: 'workspaces', component: {}, meta: { layout: 'auth' } },
       { path: '/login', name: 'login', component: {}, meta: { layout: 'auth' } },
       { path: '/:pathMatch(.*)*', name: 'not-found', component: {} },
@@ -363,6 +369,27 @@ describe('路由登录守卫', () => {
     expect(router.currentRoute.value.path).toBe('/workspace')
   })
 
+  it('租户成员管理按租户域读权限放行，缺失时回到概览', async () => {
+    const { router } = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': ['iam:member:read'] },
+      }),
+    )
+    await router.push('/members')
+    expect(router.currentRoute.value.path).toBe('/members')
+
+    setActivePinia(createPinia())
+    const denied = setup(
+      session(undefined, undefined, {
+        selectedWorkspaceId: 'tenant:1001',
+        permissions: { 'tenant:1001': [] },
+      }),
+    ).router
+    await denied.push('/members')
+    expect(denied.currentRoute.value.path).toBe('/workspace')
+  })
+
   it('选择页恢复的目标失去权限时转到可访问首页', async () => {
     const { auth, router } = setup(
       session(undefined, undefined, {
@@ -445,6 +472,9 @@ describe('工作空间范围导航目标', () => {
     )
     expect(resolveWorkspaceDestination('/workspace?tab=1', tenantWorkspace, router)).toBe(
       '/workspace?tab=1',
+    )
+    expect(resolveWorkspaceDestination('/members?status=removed', tenantWorkspace, router)).toBe(
+      '/members?status=removed',
     )
   })
   it('平台目标不属于当前权限时回退首个可访问页面', () => {

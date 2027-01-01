@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   Sun,
   User,
+  Users,
   X,
 } from '@vicons/tabler'
 
@@ -48,6 +49,7 @@ const icons: Record<string, Component> = {
   jade: Diamond,
   tenant: Building,
   user: User,
+  member: Users,
   role: ShieldCheck,
   lock: Lock,
   eye: Eye,

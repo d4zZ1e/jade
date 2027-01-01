@@ -78,6 +78,17 @@ export const workspacePages: readonly WorkspacePage[] = [
     scope: 'TENANT',
     component: () => import('@/views/WorkspaceOverviewView.vue'),
   },
+  {
+    name: 'members',
+    path: '/members',
+    title: '成员管理',
+    icon: 'member',
+    description: '当前租户成员与状态管理',
+    scope: 'TENANT',
+    permission: 'iam:member:read',
+    fullWidth: true,
+    component: () => import('@/views/MembersView.vue'),
+  },
 ]
 
 export const navigation: readonly NavigationItem[] = workspacePages.map(

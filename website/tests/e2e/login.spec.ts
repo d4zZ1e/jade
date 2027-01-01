@@ -301,8 +301,9 @@ test('选择租户工作空间调用切换接口进入租户工作空间，侧�
     page.getByRole('button', { name: '切换工作空间，当前：团队租户', exact: true }),
   ).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '主导航' })
-  await expect(navigation.getByRole('link')).toHaveCount(1)
+  await expect(navigation.getByRole('link')).toHaveCount(2)
   await expect(navigation.getByRole('link', { name: '工作空间概览', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '成员管理', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '租户管理', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '切换工作空间，当前：团队租户', exact: true }).click()
   await page.getByRole('menuitem', { name: /平台管理中心/ }).click()
