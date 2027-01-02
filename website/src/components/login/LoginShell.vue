@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from '@/components/AppIcon.vue'
 import { appTitle } from '@/config/env'
+import { t } from '@/i18n'
 
 withDefaults(
   defineProps<{
@@ -19,7 +20,7 @@ withDefaults(
 
 <template>
   <div class="login-page">
-    <a class="login-skip" href="#main-content">跳转到主内容</a>
+    <a class="login-skip" href="#main-content">{{ t('login.skipToContent') }}</a>
     <main id="main-content" class="login-main" tabindex="-1">
       <div class="login-card">
         <section class="login-intro" aria-labelledby="intro-title">
@@ -33,17 +34,17 @@ withDefaults(
           <div class="intro-copy">
             <p class="intro-eyebrow">
               <span></span>
-              每一个新的开始
+              {{ t('login.introEyebrow') }}
             </p>
             <h2 id="intro-title">
-              从这里开始，
+              {{ t('login.introTitleLine1') }}
               <br />
-              <span>连接更多可能。</span>
+              <span>{{ t('login.introTitleLine2') }}</span>
             </h2>
             <p class="intro-description">
-              让想法有处安放，让工作有序展开。
+              {{ t('login.introDescriptionLine1') }}
               <br />
-              进入你的空间，继续下一步。
+              {{ t('login.introDescriptionLine2') }}
             </p>
           </div>
           <div class="login-illustration" aria-hidden="true">
@@ -80,7 +81,7 @@ withDefaults(
           </div>
           <div class="intro-footer">
             <span class="intro-rule"></span>
-            简单连接，从容开始。
+            {{ t('login.introFooter') }}
           </div>
         </section>
         <section class="login-form-panel" :aria-labelledby="titleId">

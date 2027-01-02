@@ -5,6 +5,7 @@ import { NDropdown, useMessage } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { workspaceHomePath } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 import type { Workspace, WorkspaceScope } from '@/types/login'
 
 const props = withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel?: boolean }>(), {
@@ -22,20 +23,23 @@ const current = computed(() => auth.currentWorkspace)
 const showLabel = computed(() => !props.collapsed || props.showCollapsedLabel)
 const compact = computed(() => Boolean(props.collapsed && !props.showCollapsedLabel))
 const scopeLabel = (scope: WorkspaceScope): string =>
-  scope === 'PLATFORM' ? '平台工作空间' : '租户工作空间'
+  scope === 'PLATFORM' ? t('scope.platform') : t('scope.tenant')
 const workspaceIcon = computed(() => (current.value?.scope === 'PLATFORM' ? 'platform' : 'tenant'))
 const triggerLabel = computed(() =>
-  current.value ? `切换工作空间，当前：${current.value.name}` : '选择工作空间',
+  current.value ? t('switcher.trigger', { name: current.value.name }) : t('switcher.select'),
 )
 const workspaceOptions = computed(() =>
   auth.workspaces.map((workspace) => ({
-    label: `${workspace.name}（${scopeLabel(workspace.scope)}）`,
+    label: t('switcher.option', {
+      name: workspace.name,
+      scope: scopeLabel(workspace.scope),
+    }),
     key: workspace.id,
     disabled: workspace.id === auth.selectedWorkspaceId || switchingId.value !== null,
   })),
 )
 const nodeProps = () => ({ role: 'menuitem', tabindex: -1 })
-const menuProps = () => ({ role: 'menu', 'aria-label': '切换工作空间' })
+const menuProps = () => ({ role: 'menu', 'aria-label': t('switcher.menu') })
 const handleSelect = async (key: string | number) => {
   const workspaceId = String(key)
   if (!current.value || workspaceId === auth.selectedWorkspaceId || switchingId.value !== null)
@@ -46,16 +50,16 @@ const handleSelect = async (key: string | number) => {
   try {
     const switched = await auth.switchWorkspace(workspaceId)
     if (!switched) {
-      if (auth.hasSession) switchError.value = '切换工作空间失败，请重试。'
+      if (auth.hasSession) switchError.value = t('switcher.error')
       return
     }
     const next = auth.currentWorkspace
     if (!next) return
     await router.replace(workspaceHomePath(next.scope, auth.permissions))
-    message.success(`已切换到工作空间「${next.name}」。`)
+    message.success(t('switcher.success', { name: next.name }))
     emit('switched', next)
   } catch (error) {
-    switchError.value = error instanceof Error ? error.message : '切换工作空间失败，请重试。'
+    switchError.value = error instanceof Error ? error.message : t('switcher.error')
   } finally {
     switchingId.value = null
   }
@@ -91,7 +95,9 @@ const handleSelect = async (key: string | number) => {
           <AppIcon :name="workspaceIcon" :size="16" />
         </span>
         <span v-if="showLabel" class="workspace-copy">
-          <span class="workspace-name">{{ switchingId ? '切换中…' : current.name }}</span>
+          <span class="workspace-name">
+            {{ switchingId ? t('switcher.switching') : current.name }}
+          </span>
           <span class="workspace-scope">{{ scopeLabel(current.scope) }}</span>
         </span>
         <AppIcon v-if="showLabel" class="workspace-chevron" name="chevronDown" :size="14" />
@@ -101,7 +107,7 @@ const handleSelect = async (key: string | number) => {
       v-else
       class="workspace-static"
       role="group"
-      :aria-label="`当前工作空间：${current.name}`"
+      :aria-label="t('switcher.current', { name: current.name })"
       :title="compact ? current.name : undefined"
     >
       <span class="workspace-icon">

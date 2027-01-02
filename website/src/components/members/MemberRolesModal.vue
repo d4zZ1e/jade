@@ -6,6 +6,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import { useMemberRoles } from '@/composables/useMemberRoles'
 import { useOperationMessage } from '@/composables/useOperationMessage'
 import type { Member } from '@/types/member'
+import { formatDateTime, t } from '@/i18n'
 
 const props = defineProps<{
   member: Member | null
@@ -50,18 +51,10 @@ watch(
 )
 
 const roleSelectOpen = ref(false)
-const formatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const formatTime = (value: string) => formatter.format(new Date(value))
+const formatTime = (value: string) => formatDateTime(value)
 const roleOptions = computed(() =>
   availableRoles.value.map((role) => ({
-    label: `${role.name}（${role.code}）`,
+    label: t('common.nameWithDetail', { name: role.name, detail: role.code }),
     value: role.id,
   })),
 )
@@ -72,20 +65,18 @@ const roleNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
 const statusText = computed(() => {
   switch (target.value?.status) {
     case 'active':
-      return '已启用'
+      return t('common.active')
     case 'disabled':
-      return '已停用'
+      return t('common.disabled')
     case 'removed':
-      return '已移除'
+      return t('common.removed')
     default:
       return ''
   }
 })
 const memberStatusNote = computed(() => {
-  if (target.value?.status === 'disabled')
-    return '该成员已停用，当前不能分配新角色。角色关系会保留，但在成员重新启用前不会产生授权。'
-  if (target.value?.status === 'removed')
-    return '该成员已移除，当前不能分配新角色。可查看或取消既有角色，恢复成员后再继续分配。'
+  if (target.value?.status === 'disabled') return t('memberRoles.disabledNote')
+  if (target.value?.status === 'removed') return t('memberRoles.removedNote')
   return ''
 })
 const memberCanAssign = computed(() => target.value?.status === 'active' && props.canAssignRoles)
@@ -103,10 +94,10 @@ const handleShow = (value: boolean) => {
   <NModal
     :show="Boolean(member)"
     preset="card"
-    title="编辑成员"
+    :title="t('memberRoles.editTitle')"
     role="dialog"
     aria-modal="true"
-    aria-label="编辑成员"
+    :aria-label="t('memberRoles.editTitle')"
     class="member-role-modal"
     :style="{ width: 'min(600px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -120,7 +111,7 @@ const handleShow = (value: boolean) => {
         id="member-role-close"
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="requestClose"
       >
@@ -132,32 +123,32 @@ const handleShow = (value: boolean) => {
       class="member-role-section member-role-info-section"
       aria-labelledby="member-info-title"
     >
-      <h3 id="member-info-title">成员信息</h3>
+      <h3 id="member-info-title">{{ t('memberRoles.infoTitle') }}</h3>
       <dl class="member-role-info-grid">
         <div class="member-role-info-item">
-          <dt>用户 ID</dt>
+          <dt>{{ t('common.userId') }}</dt>
           <dd>
             <code>{{ target.user_id }}</code>
           </dd>
         </div>
         <div class="member-role-info-item">
-          <dt>成员 ID</dt>
+          <dt>{{ t('common.memberId') }}</dt>
           <dd>
             <code>{{ target.id }}</code>
           </dd>
         </div>
         <div class="member-role-info-item">
-          <dt>状态</dt>
+          <dt>{{ t('common.status') }}</dt>
           <dd>
             <span class="member-role-status" :class="`is-${target.status}`">{{ statusText }}</span>
           </dd>
         </div>
         <div class="member-role-info-item">
-          <dt>创建时间</dt>
+          <dt>{{ t('common.createdAt') }}</dt>
           <dd>{{ formatTime(target.created_at) }}</dd>
         </div>
         <div class="member-role-info-item">
-          <dt>更新时间</dt>
+          <dt>{{ t('common.updatedAt') }}</dt>
           <dd>{{ formatTime(target.updated_at) }}</dd>
         </div>
       </dl>
@@ -168,7 +159,7 @@ const handleShow = (value: boolean) => {
     <NAlert
       v-if="mutationError"
       type="error"
-      title="角色操作失败"
+      :title="t('memberRoles.operationFailed')"
       role="alert"
       class="member-role-error"
     >
@@ -180,44 +171,52 @@ const handleShow = (value: boolean) => {
       :aria-busy="assignedLoading"
     >
       <div class="member-role-section-header">
-        <h3 id="assigned-roles-title">所属角色</h3>
-        <span class="muted">{{ assigned.length }} 项</span>
+        <h3 id="assigned-roles-title">{{ t('memberRoles.assignedTitle') }}</h3>
+        <span class="muted">{{ t('common.itemsCount', { count: assigned.length }) }}</span>
       </div>
       <div v-if="assignedLoading && !assigned.length" role="status" class="member-role-loading">
-        <p>正在加载所属角色…</p>
+        <p>{{ t('memberRoles.assignedLoading') }}</p>
         <NSkeleton text :repeat="2" />
       </div>
       <template v-else>
         <NAlert
           v-if="assignedError"
           type="error"
-          title="所属角色加载失败"
+          :title="t('memberRoles.assignedLoadFailed')"
           role="alert"
           class="member-role-error"
         >
           <p>{{ assignedError }}</p>
-          <NButton size="small" :disabled="saving" @click="retryAssigned">重试所属角色</NButton>
+          <NButton size="small" :disabled="saving" @click="retryAssigned">
+            {{ t('memberRoles.retryAssigned') }}
+          </NButton>
         </NAlert>
         <div v-if="!assignedError && !assigned.length" class="member-role-empty">
-          <NEmpty description="暂无所属角色" />
+          <NEmpty :description="t('memberRoles.assignedEmpty')" />
         </div>
-        <ul v-if="assigned.length" class="member-role-list" aria-label="所属角色列表">
+        <ul
+          v-if="assigned.length"
+          class="member-role-list"
+          :aria-label="t('memberRoles.assignedListAria')"
+        >
           <li v-for="role in assigned" :key="role.id" class="member-role-item">
             <div class="member-role-summary">
               <span class="member-role-name">{{ role.name }}</span>
               <code>{{ role.code }}</code>
-              <span v-if="role.is_system" class="member-role-badge">系统角色</span>
+              <span v-if="role.is_system" class="member-role-badge">
+                {{ t('common.systemRole') }}
+              </span>
               <span class="member-role-status" :class="`is-${role.status}`">
-                {{ role.status === 'active' ? '已启用' : '已停用' }}
+                {{ role.status === 'active' ? t('common.active') : t('common.disabled') }}
               </span>
             </div>
             <div
               v-if="confirmingRole?.id === role.id"
               class="member-role-confirm"
               role="group"
-              :aria-label="`确认取消分配 ${role.code}`"
+              :aria-label="t('memberRoles.confirmUnassignAria', { code: role.code })"
             >
-              <span>确认取消分配？</span>
+              <span>{{ t('memberRoles.confirmUnassignQuestion') }}</span>
               <NButton
                 size="tiny"
                 type="error"
@@ -225,9 +224,11 @@ const handleShow = (value: boolean) => {
                 :disabled="saving"
                 @click="confirmUnassign"
               >
-                确认取消分配
+                {{ t('memberRoles.confirmUnassign') }}
               </NButton>
-              <NButton size="tiny" :disabled="saving" @click="cancelUnassign">取消</NButton>
+              <NButton size="tiny" :disabled="saving" @click="cancelUnassign">
+                {{ t('common.cancel') }}
+              </NButton>
             </div>
             <NButton
               v-else-if="canAssignRoles"
@@ -235,60 +236,62 @@ const handleShow = (value: boolean) => {
               text
               type="error"
               :disabled="saving"
-              :aria-label="`取消分配角色 ${role.code}`"
+              :aria-label="t('memberRoles.unassignAria', { code: role.code })"
               @click="requestUnassign(role)"
             >
-              取消分配
+              {{ t('memberRoles.unassign') }}
             </NButton>
           </li>
         </ul>
       </template>
     </section>
     <section class="member-role-section" aria-labelledby="assign-role-title">
-      <h3 id="assign-role-title">分配角色</h3>
+      <h3 id="assign-role-title">{{ t('memberRoles.assignTitle') }}</h3>
       <p v-if="target && target.status !== 'active'" class="muted member-role-help">
-        仅已启用成员可分配新角色，当前仍可查看与取消已有角色。
+        {{ t('memberRoles.inactiveMember') }}
       </p>
       <p v-else-if="!canAssignRoles" class="muted member-role-help">
-        当前账号仅可查看成员角色，分配或取消分配需要角色分配权限。
+        {{ t('memberRoles.readOnly') }}
       </p>
       <template v-else>
         <div v-if="catalogLoading" role="status" class="member-role-loading">
-          <p>正在加载可分配角色…</p>
+          <p>{{ t('memberRoles.catalogLoading') }}</p>
           <NSkeleton text :repeat="2" />
         </div>
         <NAlert
           v-else-if="catalogError"
           type="error"
-          title="可分配角色加载失败"
+          :title="t('memberRoles.catalogLoadFailed')"
           role="alert"
           class="member-role-error"
         >
           <p>{{ catalogError }}</p>
-          <NButton size="small" :disabled="saving" @click="retryCatalog">重试可选角色</NButton>
+          <NButton size="small" :disabled="saving" @click="retryCatalog">
+            {{ t('memberRoles.retryCatalog') }}
+          </NButton>
         </NAlert>
         <div v-else-if="!availableRoles.length" class="member-role-empty">
-          <NEmpty description="暂无可分配的角色" />
-          <p class="muted member-role-help">当前租户没有尚未分配的启用角色。</p>
+          <NEmpty :description="t('memberRoles.catalogEmpty')" />
+          <p class="muted member-role-help">{{ t('memberRoles.catalogEmptyHint') }}</p>
         </div>
         <div v-else class="member-role-assign">
           <NSelect
             :value="selectedRoleId"
             :options="roleOptions"
-            placeholder="选择要分配的角色"
+            :placeholder="t('memberRoles.selectPlaceholder')"
             filterable
             :disabled="saving"
             :input-props="{
               id: 'member-role-select',
               role: 'combobox',
-              'aria-label': '选择要分配的角色',
+              'aria-label': t('memberRoles.selectPlaceholder'),
               'aria-expanded': roleSelectOpen,
               'aria-controls': 'member-role-options',
             }"
             :menu-props="{
               id: 'member-role-options',
               role: 'listbox',
-              'aria-label': '可分配角色选项',
+              'aria-label': t('memberRoles.optionsAria'),
             }"
             :node-props="roleNodeProps"
             class="member-role-select"
@@ -301,13 +304,13 @@ const handleShow = (value: boolean) => {
             :disabled="!selectedRoleId || saving || !memberCanAssign"
             @click="assign"
           >
-            分配角色
+            {{ t('memberRoles.assign') }}
           </NButton>
         </div>
       </template>
     </section>
     <div class="member-role-footer">
-      <NButton :disabled="saving" @click="requestClose">关闭</NButton>
+      <NButton :disabled="saving" @click="requestClose">{{ t('common.close') }}</NButton>
     </div>
   </NModal>
 </template>

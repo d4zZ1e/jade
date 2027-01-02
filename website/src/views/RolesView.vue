@@ -18,6 +18,7 @@ import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useRoles } from '@/composables/useRoles'
 import type { Role, RoleScope, RoleStatus } from '@/types/role'
+import { formatDateTime, t } from '@/i18n'
 
 const props = withDefaults(defineProps<{ scope?: RoleScope }>(), { scope: 'platform' })
 const roles = useRoles({ scope: props.scope })
@@ -50,62 +51,61 @@ const message = useOperationMessage(success)
 const showLoading = useDelayedLoading(loading)
 const refreshList = async () => {
   if (loading.value) return
-  if (await roles.load()) message.success('角色列表已刷新。')
+  if (await roles.load()) message.success(t('roles.refreshed'))
 }
-const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
+const pageSizeOptions = computed(() =>
+  [10, 20, 50, 100].map((size) => ({ label: t('common.perPage', { size }), value: size })),
+)
 const pageSizeOpen = ref(false)
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
   role: 'option',
   'aria-selected': 'value' in option && option.value === query.page_size,
 })
-const formatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const columns: DataTableColumns<Role> = [
+const columns = computed<DataTableColumns<Role>>(() => [
   {
-    title: '角色名称',
+    title: t('common.roleName'),
     key: 'name',
     width: 160,
     render: (row) => h('span', { class: 'role-name' }, row.name),
   },
-  { title: '角色编码', key: 'code', width: 150, render: (row) => h('code', row.code) },
   {
-    title: '描述',
+    title: t('common.roleCode'),
+    key: 'code',
+    width: 150,
+    render: (row) => h('code', row.code),
+  },
+  {
+    title: t('common.description'),
     key: 'description',
     width: 220,
     render: (row) => h('span', { class: row.description ? '' : 'muted' }, row.description || '—'),
   },
-  { title: '角色 ID', key: 'id', width: 180, render: (row) => h('code', row.id) },
+  { title: t('common.roleId'), key: 'id', width: 180, render: (row) => h('code', row.id) },
   {
-    title: '类型',
+    title: t('common.type'),
     key: 'is_system',
     width: 80,
-    render: (row) => (row.is_system ? '系统角色' : '普通角色'),
+    render: (row) => (row.is_system ? t('common.systemRole') : t('common.customRole')),
   },
   {
-    title: '状态',
+    title: t('common.status'),
     key: 'status',
     width: 80,
     render: (row) =>
       h(
         'span',
         { class: ['role-status', { 'is-active': row.status === 'active' }] },
-        row.status === 'active' ? '已启用' : '已停用',
+        row.status === 'active' ? t('common.active') : t('common.disabled'),
       ),
   },
   {
-    title: () => h('span', { title: '时间按浏览器所在时区显示' }, '创建时间'),
+    title: () => h('span', { title: t('common.timezoneHint') }, t('common.createdAt')),
     key: 'created_at',
     width: 160,
-    render: (row) => formatter.format(new Date(row.created_at)),
+    render: (row) => formatDateTime(row.created_at),
   },
   {
-    title: '操作',
+    title: t('common.actions'),
     key: 'actions',
     width: 180,
     render: (row) => {
@@ -114,9 +114,9 @@ const columns: DataTableColumns<Role> = [
           'span',
           {
             class: 'muted role-protected',
-            title: '系统角色由可信初始化维护，不可编辑、启停或删除',
+            title: t('common.systemRoleProtectedHint'),
           },
-          '系统角色受保护',
+          t('common.systemRoleProtected'),
         )
       return h('div', { class: 'button-row' }, [
         h(
@@ -126,10 +126,10 @@ const columns: DataTableColumns<Role> = [
             text: true,
             type: 'primary',
             disabled: saving.value,
-            'aria-label': `编辑 ${row.code}`,
+            'aria-label': t('common.editAria', { name: row.code }),
             onClick: () => roles.openEditor(row),
           },
-          { default: () => '编辑' },
+          { default: () => t('common.edit') },
         ),
         h(
           NButton,
@@ -138,10 +138,15 @@ const columns: DataTableColumns<Role> = [
             text: true,
             type: 'primary',
             disabled: saving.value,
-            'aria-label': `${row.status === 'active' ? '停用' : '启用'} ${row.code}`,
+            'aria-label': t('common.actionOnAria', {
+              action: row.status === 'active' ? t('common.disable') : t('common.enable'),
+              name: row.code,
+            }),
             onClick: () => roles.openStatus(row),
           },
-          { default: () => (row.status === 'active' ? '停用' : '启用') },
+          {
+            default: () => (row.status === 'active' ? t('common.disable') : t('common.enable')),
+          },
         ),
         h(
           NButton,
@@ -150,38 +155,36 @@ const columns: DataTableColumns<Role> = [
             text: true,
             type: 'error',
             disabled: saving.value,
-            'aria-label': `删除 ${row.code}`,
+            'aria-label': t('common.deleteAria', { name: row.code }),
             onClick: () => roles.openDelete(row),
           },
-          { default: () => '删除' },
+          { default: () => t('common.delete') },
         ),
       ])
     },
   },
-]
+])
 const rowKey = (row: Role) => row.id
-const statusAction = computed(() => (statusTarget.value?.status === 'active' ? '停用' : '启用'))
+const statusAction = computed(() =>
+  statusTarget.value?.status === 'active' ? t('common.disable') : t('common.enable'),
+)
 const statusTargetLabel = computed(() => {
   const role = statusTarget.value
-  return role ? `${role.name}（${role.code}）` : ''
+  return role ? t('common.nameWithDetail', { name: role.name, detail: role.code }) : ''
 })
-const statusDescription = computed(() =>
-  statusTarget.value?.status === 'active'
-    ? props.scope === 'tenant'
-      ? '停用后，该角色的权限立即不再生效，已分配该角色的成员在重新启用前不会获得其授权。可随时重新启用。'
-      : '停用后，该角色的权限立即不再生效，已分配的主体在重新启用前不会获得其授权。可随时重新启用。'
-    : props.scope === 'tenant'
-      ? '启用后，该角色重新对其已分配的成员生效，并按其现有权限授予恢复授权。'
-      : '启用后，该角色重新对其已分配的主体生效，并按其现有权限授予恢复授权。',
-)
+const statusDescription = computed(() => {
+  const isTenant = props.scope === 'tenant'
+  if (statusTarget.value?.status === 'active') {
+    return t(isTenant ? 'roles.disableDescriptionTenant' : 'roles.disableDescriptionPlatform')
+  }
+  return t(isTenant ? 'roles.enableDescriptionTenant' : 'roles.enableDescriptionPlatform')
+})
 const deleteDescription = computed(() =>
-  props.scope === 'tenant'
-    ? '删除后不可恢复，角色已授予的权限关系会同时移除；仍被当前租户成员分配的角色无法删除。'
-    : '删除后不可恢复，角色已授予的权限关系会同时移除；仍被成员或平台用户分配的角色无法删除。',
+  t(props.scope === 'tenant' ? 'roles.deleteDescriptionTenant' : 'roles.deleteDescriptionPlatform'),
 )
 const deleteTargetLabel = computed(() => {
   const role = deleteTarget.value
-  return role ? `${role.name}（${role.code}）` : ''
+  return role ? t('roles.deleteTarget', { name: role.name, code: role.code }) : ''
 })
 const setStatus = (value: string | number) =>
   roles.setStatus(value === 'all' ? undefined : (value as RoleStatus))
@@ -189,12 +192,12 @@ const setStatus = (value: string | number) =>
 
 <template>
   <div class="roles-page">
-    <h1 class="sr-only">角色管理</h1>
+    <h1 class="sr-only">{{ scope === 'tenant' ? t('nav.tenantRoles') : t('nav.roles') }}</h1>
     <section class="panel role-filter-card" aria-labelledby="roles-filter-title">
-      <h2 id="roles-filter-title" class="sr-only">筛选条件</h2>
+      <h2 id="roles-filter-title" class="sr-only">{{ t('common.filterConditions') }}</h2>
       <div class="role-toolbar">
         <div class="filter-field">
-          <span id="role-status-label">状态</span>
+          <span id="role-status-label">{{ t('common.status') }}</span>
           <NRadioGroup
             :value="query.status ?? 'all'"
             name="role-status"
@@ -203,20 +206,22 @@ const setStatus = (value: string | number) =>
             :disabled="saving"
             @update:value="setStatus"
           >
-            <NRadioButton value="all">全部</NRadioButton>
-            <NRadioButton value="active">已启用</NRadioButton>
-            <NRadioButton value="disabled">已停用</NRadioButton>
+            <NRadioButton value="all">{{ t('common.all') }}</NRadioButton>
+            <NRadioButton value="active">{{ t('common.active') }}</NRadioButton>
+            <NRadioButton value="disabled">{{ t('common.disabled') }}</NRadioButton>
           </NRadioGroup>
         </div>
       </div>
     </section>
     <section class="panel role-list-card" aria-labelledby="roles-list-title">
       <div class="panel-header">
-        <h2 id="roles-list-title">角色列表</h2>
+        <h2 id="roles-list-title">{{ t('roles.listTitle') }}</h2>
         <div class="button-row role-list-actions">
-          <NButton type="primary" :disabled="saving" @click="roles.openEditor()">创建角色</NButton>
+          <NButton type="primary" :disabled="saving" @click="roles.openEditor()">
+            {{ t('roles.create') }}
+          </NButton>
           <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
-            刷新列表
+            {{ t('common.refreshList') }}
           </NButton>
         </div>
       </div>
@@ -224,43 +229,43 @@ const setStatus = (value: string | number) =>
         <NAlert
           v-if="error && items.length"
           type="error"
-          title="角色列表加载失败"
+          :title="t('roles.loadFailed')"
           role="alert"
           class="role-error role-refresh-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-if="showLoading && !items.length" role="status" class="role-loading">
-          <p>正在加载角色…</p>
+          <p>{{ t('roles.loading') }}</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
           v-else-if="error && !items.length"
           type="error"
-          title="角色列表加载失败"
+          :title="t('roles.loadFailed')"
           role="alert"
           class="role-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-else-if="!loading && !items.length" class="role-empty">
-          <NEmpty :description="query.status ? '当前状态下暂无角色' : '暂无角色'" />
+          <NEmpty :description="query.status ? t('roles.emptyFiltered') : t('roles.empty')" />
           <p class="muted">
             {{
               query.status
-                ? '可切换状态查看其他角色。'
+                ? t('roles.emptyFilteredHint')
                 : scope === 'tenant'
-                  ? '创建第一个租户角色并绑定权限。'
-                  : '创建第一个角色，开始管理角色信息。'
+                  ? t('roles.emptyTenantHint')
+                  : t('roles.emptyHint')
             }}
           </p>
         </div>
         <div
           v-else-if="items.length"
           role="region"
-          aria-label="角色列表，可横向滚动"
+          :aria-label="t('roles.tableAria')"
           tabindex="0"
           class="role-table"
         >
@@ -274,7 +279,7 @@ const setStatus = (value: string | number) =>
         </div>
       </div>
       <div v-if="pagination && (items.length || (!showLoading && !error))" class="role-pagination">
-        <p class="muted">共 {{ pagination.total }} 个角色</p>
+        <p class="muted">{{ t('roles.total', { count: pagination.total }) }}</p>
         <div class="pagination-controls">
           <NSelect
             :value="query.page_size"
@@ -283,27 +288,29 @@ const setStatus = (value: string | number) =>
             filterable
             :input-props="{
               role: 'combobox',
-              'aria-label': '每页数量',
+              'aria-label': t('common.pageSize'),
               'aria-expanded': pageSizeOpen,
               'aria-controls': 'role-page-size-options',
             }"
             :menu-props="{
               id: 'role-page-size-options',
               role: 'listbox',
-              'aria-label': '每页数量选项',
+              'aria-label': t('common.pageSizeOptions'),
             }"
             :node-props="pageSizeNodeProps"
             class="page-size"
             @update:show="pageSizeOpen = $event"
             @update:value="roles.setPageSize"
           />
-          <nav class="pagination-buttons" aria-label="角色列表分页">
-            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">上一页</NButton>
+          <nav class="pagination-buttons" :aria-label="t('roles.paginationAria')">
+            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">
+              {{ t('common.previousPage') }}
+            </NButton>
             <span aria-live="polite">
               {{ query.page }} / {{ Math.max(1, pagination.total_pages) }}
             </span>
             <NButton :disabled="saving || !pagination.has_next" @click="query.page += 1">
-              下一页
+              {{ t('common.nextPage') }}
             </NButton>
           </nav>
         </div>
@@ -314,10 +321,10 @@ const setStatus = (value: string | number) =>
   <NModal
     :show="editorOpen"
     preset="card"
-    :title="editingId ? '编辑角色' : '创建角色'"
+    :title="editingId ? t('roles.edit') : t('roles.create')"
     role="dialog"
     aria-modal="true"
-    :aria-label="editingId ? '编辑角色' : '创建角色'"
+    :aria-label="editingId ? t('roles.edit') : t('roles.create')"
     class="role-modal"
     :style="{ width: 'min(640px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -330,7 +337,7 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="roles.closeEditor"
       >
@@ -338,12 +345,12 @@ const setStatus = (value: string | number) =>
       </NButton>
     </template>
     <div v-if="detailLoading" role="status">
-      <p>正在加载角色详情…</p>
+      <p>{{ t('roles.detailLoading') }}</p>
       <NSkeleton text :repeat="3" />
     </div>
-    <NAlert v-else-if="detailError" type="error" title="详情加载失败" role="alert">
+    <NAlert v-else-if="detailError" type="error" :title="t('roles.detailLoadFailed')" role="alert">
       <p>{{ detailError }}</p>
-      <NButton @click="roles.loadDetail">重试详情</NButton>
+      <NButton @click="roles.loadDetail">{{ t('roles.retryDetail') }}</NButton>
     </NAlert>
     <RoleForm
       v-else-if="!editingId || editingRole"
@@ -368,10 +375,10 @@ const setStatus = (value: string | number) =>
   <NModal
     :show="Boolean(statusTarget)"
     preset="card"
-    :title="`${statusAction}角色`"
+    :title="t('roles.statusTitle', { action: statusAction })"
     role="dialog"
     aria-modal="true"
-    :aria-label="`${statusAction}角色`"
+    :aria-label="t('roles.statusTitle', { action: statusAction })"
     class="role-modal"
     :style="{ width: 'min(480px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -384,38 +391,40 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="roles.closeStatus"
       >
         <AppIcon name="close" />
       </NButton>
     </template>
-    <p class="status-question">确认{{ statusAction }}角色「{{ statusTargetLabel }}」？</p>
+    <p class="status-question">
+      {{ t('roles.confirmStatus', { action: statusAction, name: statusTargetLabel }) }}
+    </p>
     <p class="muted status-description">{{ statusDescription }}</p>
     <NAlert
       v-if="mutationError"
       type="error"
-      title="状态更新失败"
+      :title="t('roles.statusUpdateFailed')"
       role="alert"
       class="status-error"
     >
       {{ mutationError }}
     </NAlert>
     <div class="button-row status-actions">
-      <NButton :disabled="saving" @click="roles.closeStatus">取消</NButton>
+      <NButton :disabled="saving" @click="roles.closeStatus">{{ t('common.cancel') }}</NButton>
       <NButton type="primary" :loading="saving" :disabled="saving" @click="roles.confirmStatus">
-        确认{{ statusAction }}
+        {{ t('common.confirmAction', { action: statusAction }) }}
       </NButton>
     </div>
   </NModal>
   <NModal
     :show="Boolean(deleteTarget)"
     preset="card"
-    title="删除角色"
+    :title="t('roles.deleteTitle')"
     role="dialog"
     aria-modal="true"
-    aria-label="删除角色"
+    :aria-label="t('roles.deleteTitle')"
     class="role-modal"
     :style="{ width: 'min(480px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -428,24 +437,32 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="roles.closeDelete"
       >
         <AppIcon name="close" />
       </NButton>
     </template>
-    <p class="status-question">确认删除角色「{{ deleteTargetLabel }}」？</p>
+    <p class="status-question">
+      {{ t('roles.confirmDelete', { name: deleteTargetLabel }) }}
+    </p>
     <p class="muted status-description">
       {{ deleteDescription }}
     </p>
-    <NAlert v-if="mutationError" type="error" title="删除失败" role="alert" class="status-error">
+    <NAlert
+      v-if="mutationError"
+      type="error"
+      :title="t('roles.deleteFailed')"
+      role="alert"
+      class="status-error"
+    >
       {{ mutationError }}
     </NAlert>
     <div class="button-row status-actions">
-      <NButton :disabled="saving" @click="roles.closeDelete">取消</NButton>
+      <NButton :disabled="saving" @click="roles.closeDelete">{{ t('common.cancel') }}</NButton>
       <NButton type="error" :loading="saving" :disabled="saving" @click="roles.confirmDelete">
-        确认删除
+        {{ t('roles.confirmDeleteAction') }}
       </NButton>
     </div>
   </NModal>

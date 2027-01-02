@@ -9,6 +9,7 @@ import {
 } from '@/api/member-roles'
 import type { Member } from '@/types/member'
 import type { Role } from '@/types/role'
+import { t } from '@/i18n'
 
 const sortRoles = (roles: Role[]): Role[] =>
   roles
@@ -161,7 +162,7 @@ export const useMemberRoles = () => {
       if (!assigned.value.some((item) => item.id === role.id)) {
         assigned.value = sortRoles([...assigned.value, role])
       }
-      success.value = `角色「${role.name}（${role.code}）」已分配。`
+      success.value = t('memberRoles.success.assigned', { name: role.name, code: role.code })
       await loadAssigned(false)
       if (disposed || controller.signal.aborted || target.value?.id !== member.id) return false
       return true
@@ -210,7 +211,7 @@ export const useMemberRoles = () => {
       if (disposed || controller.signal.aborted || target.value?.id !== member.id) return false
       confirmingRole.value = null
       assigned.value = assigned.value.filter((item) => item.id !== role.id)
-      success.value = `角色「${role.name}（${role.code}）」已取消分配。`
+      success.value = t('memberRoles.success.unassigned', { name: role.name, code: role.code })
       await loadAssigned(false)
       if (disposed || controller.signal.aborted || target.value?.id !== member.id) return false
       return true

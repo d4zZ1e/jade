@@ -1,5 +1,6 @@
-import { httpClient } from './client'
+import { httpClient, isInvalidResponseError } from './client'
 import type { ApiError, ApiResponse } from './client'
+import { t } from '@/i18n'
 import { isRole, isRolePagination, isRolePermission } from './roles'
 import {
   isRoleId,
@@ -11,8 +12,9 @@ import {
   type RoleUpdate,
 } from '@/types/role'
 
-const invalidResponse = (service = '租户角色') =>
-  new Error(`${service}服务响应格式异常，请稍后重试。`)
+const invalidResponse = (
+  serviceKey: 'service.tenantRole' | 'service.tenantPermission' = 'service.tenantRole',
+) => new Error(t('api.invalidResponse', { service: t(serviceKey) }))
 const permissionCodePattern = /^[a-z0-9_-]+:[a-z0-9_-]+:[a-z0-9_-]+$/
 
 export const isTenantRole = (value: unknown): value is Role =>
@@ -22,7 +24,7 @@ const isTenantPermission = (value: unknown): value is Permission =>
   isRolePermission(value) && value.scope === 'tenant' && value.status === 'active'
 
 const rolePath = (id: string): string => {
-  if (!isRoleId(id)) throw new Error('角色 ID 格式不正确。')
+  if (!isRoleId(id)) throw new Error(t('api.invalidId.role'))
   return `/api/v1/tenant/roles/${id}`
 }
 
@@ -33,7 +35,7 @@ const readRole = (value: unknown): Role => {
 
 const readPermissions = (value: unknown): Permission[] => {
   if (!Array.isArray(value) || !value.every(isTenantPermission)) {
-    throw invalidResponse('租户权限')
+    throw invalidResponse('service.tenantPermission')
   }
   return value
 }
@@ -80,7 +82,7 @@ export const listTenantPermissions = async (signal?: AbortSignal): Promise<Permi
       !response.data.every(isTenantPermission) ||
       !isRolePagination(response.pagination)
     ) {
-      throw invalidResponse('租户权限')
+      throw invalidResponse('service.tenantPermission')
     }
     for (const permission of response.data) {
       if (seen.has(permission.code)) continue
@@ -89,7 +91,7 @@ export const listTenantPermissions = async (signal?: AbortSignal): Promise<Permi
     }
     totalPages = Math.max(1, response.pagination.total_pages)
     if (!response.pagination.has_next) break
-    if (page >= totalPages) throw invalidResponse('租户权限')
+    if (page >= totalPages) throw invalidResponse('service.tenantPermission')
     page += 1
   }
   return permissions
@@ -121,8 +123,9 @@ export const grantTenantRolePermissions = async (
 ): Promise<Permission[]> => {
   const path = rolePath(id)
   const codes = [...new Set(permissionCodes)]
-  if (!codes.length) throw new Error('请至少选择一个权限。')
-  if (codes.some((code) => !permissionCodePattern.test(code))) throw new Error('权限码格式不正确。')
+  if (!codes.length) throw new Error(t('api.role.selectPermission'))
+  if (codes.some((code) => !permissionCodePattern.test(code)))
+    throw new Error(t('api.role.invalidPermissionCode'))
   const response = await httpClient.post<unknown>(
     `${path}/permissions`,
     { permission_codes: codes },
@@ -145,7 +148,7 @@ export const revokeTenantRolePermission = async (
   signal?: AbortSignal,
 ): Promise<void> => {
   const basePath = rolePath(id)
-  if (!isRoleId(permissionId)) throw new Error('权限 ID 格式不正确。')
+  if (!isRoleId(permissionId)) throw new Error(t('api.invalidId.permission'))
   const response = await httpClient.delete<unknown>(`${basePath}/permissions/${permissionId}`, {
     signal,
   })
@@ -189,27 +192,22 @@ export const deleteTenantRole = async (
 export const tenantRoleErrorMessage = (error: unknown): string => {
   const api = error as Partial<ApiError> | null
   let message: string
-  if (api?.code === 'ROLE.CODE_CONFLICT') message = '该角色编码已存在，请使用其他编码。'
-  else if (api?.code === 'ROLE.SYSTEM_PROTECTED') message = '系统角色受保护，不能修改、停用或删除。'
-  else if (api?.code === 'ROLE.IN_USE')
-    message = '该角色仍被成员分配，无法删除；请先解除相关分配后再试。'
-  else if (api?.code === 'ROLE.VERSION_CONFLICT')
-    message = '该角色已被其他管理员修改，请刷新后重试。'
-  else if (api?.code === 'PERMISSION.NOT_ASSIGNABLE')
-    message = '所选权限当前不可分配，请刷新权限列表后重试。'
-  else if (api?.code === 'PERMISSION.NOT_FOUND')
-    message = '所选权限不存在或已失效，请刷新权限列表后重试。'
+  if (api?.code === 'ROLE.CODE_CONFLICT') message = t('api.role.codeConflict')
+  else if (api?.code === 'ROLE.SYSTEM_PROTECTED') message = t('api.role.systemProtected')
+  else if (api?.code === 'ROLE.IN_USE') message = t('api.tenantRole.inUse')
+  else if (api?.code === 'ROLE.VERSION_CONFLICT') message = t('api.role.versionConflict')
+  else if (api?.code === 'PERMISSION.NOT_ASSIGNABLE') message = t('api.permission.notAssignable')
+  else if (api?.code === 'PERMISSION.NOT_FOUND') message = t('api.permission.notFound')
   else if (api?.code === 'ROLE.NOT_FOUND' || api?.status === 404)
-    message = '该角色不存在或已不属于当前租户，请刷新列表。'
+    message = t('api.tenantRole.notFound')
   else if (api?.code === 'ROLE.ASSIGNMENT_TARGET_INVALID')
-    message = '目标成员不满足权限分配要求，请检查后重试。'
+    message = t('api.tenantRole.assignmentTargetInvalid')
   else if (api?.code === 'TENANT.ACCESS_DENIED' || api?.status === 403)
-    message = '没有执行此操作的权限，请联系租户管理员。'
-  else if (api?.status === 429) message = '操作过于频繁，请稍后重试。'
-  else if (api?.status === 400 || api?.status === 422)
-    message = '角色信息不符合要求，请检查后重试。'
-  else if (api?.status && api.status >= 500) message = '角色服务暂不可用，请稍后重试。'
-  else if (error instanceof Error && error.message.includes('响应格式异常')) message = error.message
-  else message = '请求未完成，请检查网络后重试；若刚提交过变更，可先刷新列表确认结果。'
-  return api?.requestId ? `${message}（请求 ID：${api.requestId}）` : message
+    message = t('api.tenantRole.forbidden')
+  else if (api?.status === 429) message = t('api.role.tooFrequent')
+  else if (api?.status === 400 || api?.status === 422) message = t('api.role.invalid')
+  else if (api?.status && api.status >= 500) message = t('api.role.unavailable')
+  else if (isInvalidResponseError(error)) message = error.message
+  else message = t('api.role.network')
+  return api?.requestId ? `${message}${t('common.requestId', { id: api.requestId })}` : message
 }

@@ -1,4 +1,5 @@
 import type { Pagination } from '@/types/tenant'
+import { t } from '@/i18n'
 
 export type { Pagination }
 
@@ -81,14 +82,12 @@ export const normalizeRoleCode = (value: string): string =>
   value.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase())
 
 export const validateRoleCode = (value: string): string =>
-  /^[a-z0-9][a-z0-9._-]{2,63}$/.test(normalizeRoleCode(value))
-    ? ''
-    : '角色编码须为 3–64 位，以字母或数字开头，仅支持小写字母、数字、点、下划线和连字符。'
+  /^[a-z0-9][a-z0-9._-]{2,63}$/.test(normalizeRoleCode(value)) ? '' : t('validation.roleCode')
 
 export const validateRoleName = (value: string): string => {
   const length = [...value.trim()].length
-  return length >= 1 && length <= 128 ? '' : '请输入 1–128 个字符的角色名称。'
+  return length >= 1 && length <= 128 ? '' : t('validation.roleName')
 }
 
 export const validateRoleDescription = (value: string): string =>
-  [...value.trim()].length <= 512 ? '' : '角色描述最多 512 个字符。'
+  [...value.trim()].length <= 512 ? '' : t('validation.roleDescription')

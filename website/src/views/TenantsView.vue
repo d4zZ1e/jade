@@ -18,6 +18,7 @@ import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useTenants } from '@/composables/useTenants'
 import type { Tenant, TenantStatus } from '@/types/tenant'
+import { formatDateTime, t } from '@/i18n'
 
 const tenants = useTenants()
 const {
@@ -41,50 +42,49 @@ const message = useOperationMessage(success)
 const showLoading = useDelayedLoading(loading)
 const refreshList = async () => {
   if (loading.value) return
-  if (await tenants.load()) message.success('租户列表已刷新。')
+  if (await tenants.load()) message.success(t('tenants.refreshed'))
 }
-const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
+const pageSizeOptions = computed(() =>
+  [10, 20, 50, 100].map((size) => ({ label: t('common.perPage', { size }), value: size })),
+)
 const pageSizeOpen = ref(false)
 const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
   role: 'option',
   'aria-selected': 'value' in option && option.value === query.page_size,
 })
-const formatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const columns: DataTableColumns<Tenant> = [
+const columns = computed<DataTableColumns<Tenant>>(() => [
   {
-    title: '租户名称',
+    title: t('common.tenantName'),
     key: 'name',
     width: 160,
     render: (row) => h('span', { class: 'tenant-name' }, row.name),
   },
-  { title: '租户编码', key: 'code', width: 150, render: (row) => h('code', row.code) },
-  { title: '租户 ID', key: 'id', width: 180, render: (row) => h('code', row.id) },
   {
-    title: '状态',
+    title: t('common.tenantCode'),
+    key: 'code',
+    width: 150,
+    render: (row) => h('code', row.code),
+  },
+  { title: t('common.tenantId'), key: 'id', width: 180, render: (row) => h('code', row.id) },
+  {
+    title: t('common.status'),
     key: 'status',
     width: 80,
     render: (row) =>
       h(
         'span',
         { class: ['tenant-status', { 'is-active': row.status === 'active' }] },
-        row.status === 'active' ? '已启用' : '已停用',
+        row.status === 'active' ? t('common.active') : t('common.disabled'),
       ),
   },
   {
-    title: () => h('span', { title: '时间按浏览器所在时区显示' }, '创建时间'),
+    title: () => h('span', { title: t('common.timezoneHint') }, t('common.createdAt')),
     key: 'created_at',
     width: 160,
-    render: (row) => formatter.format(new Date(row.created_at)),
+    render: (row) => formatDateTime(row.created_at),
   },
   {
-    title: '操作',
+    title: t('common.actions'),
     key: 'actions',
     width: 132,
     render: (row) =>
@@ -96,10 +96,10 @@ const columns: DataTableColumns<Tenant> = [
             text: true,
             type: 'primary',
             disabled: saving.value,
-            'aria-label': `编辑 ${row.name}`,
+            'aria-label': t('common.editAria', { name: row.name }),
             onClick: () => tenants.openEditor(row),
           },
-          { default: () => '编辑' },
+          { default: () => t('common.edit') },
         ),
         h(
           NButton,
@@ -108,28 +108,35 @@ const columns: DataTableColumns<Tenant> = [
             text: true,
             type: 'primary',
             disabled: saving.value,
-            'aria-label': `${row.status === 'active' ? '停用' : '启用'} ${row.name}`,
+            'aria-label': t('common.actionOnAria', {
+              action: row.status === 'active' ? t('common.disable') : t('common.enable'),
+              name: row.name,
+            }),
             onClick: () => tenants.openStatus(row),
           },
-          { default: () => (row.status === 'active' ? '停用' : '启用') },
+          {
+            default: () => (row.status === 'active' ? t('common.disable') : t('common.enable')),
+          },
         ),
       ]),
   },
-]
+])
 const rowKey = (row: Tenant) => row.id
-const statusAction = computed(() => (statusTarget.value?.status === 'active' ? '停用' : '启用'))
+const statusAction = computed(() =>
+  statusTarget.value?.status === 'active' ? t('common.disable') : t('common.enable'),
+)
 const setStatus = (value: string | number) =>
   tenants.setStatus(value === 'all' ? undefined : (value as TenantStatus))
 </script>
 
 <template>
   <div class="tenants-page">
-    <h1 class="sr-only">租户管理</h1>
+    <h1 class="sr-only">{{ t('nav.tenants') }}</h1>
     <section class="panel tenant-filter-card" aria-labelledby="tenants-filter-title">
-      <h2 id="tenants-filter-title" class="sr-only">筛选条件</h2>
+      <h2 id="tenants-filter-title" class="sr-only">{{ t('common.filterConditions') }}</h2>
       <div class="tenant-toolbar">
         <div class="filter-field">
-          <span id="tenant-status-label">状态</span>
+          <span id="tenant-status-label">{{ t('common.status') }}</span>
           <NRadioGroup
             :value="query.status ?? 'all'"
             name="tenant-status"
@@ -138,22 +145,22 @@ const setStatus = (value: string | number) =>
             :disabled="saving"
             @update:value="setStatus"
           >
-            <NRadioButton value="all">全部</NRadioButton>
-            <NRadioButton value="active">已启用</NRadioButton>
-            <NRadioButton value="disabled">已停用</NRadioButton>
+            <NRadioButton value="all">{{ t('common.all') }}</NRadioButton>
+            <NRadioButton value="active">{{ t('common.active') }}</NRadioButton>
+            <NRadioButton value="disabled">{{ t('common.disabled') }}</NRadioButton>
           </NRadioGroup>
         </div>
       </div>
     </section>
     <section class="panel tenant-list-card" aria-labelledby="tenants-list-title">
       <div class="panel-header">
-        <h2 id="tenants-list-title">租户列表</h2>
+        <h2 id="tenants-list-title">{{ t('tenants.listTitle') }}</h2>
         <div class="button-row tenant-list-actions">
           <NButton type="primary" :disabled="saving" @click="tenants.openEditor()">
-            创建租户
+            {{ t('tenants.create') }}
           </NButton>
           <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
-            刷新列表
+            {{ t('common.refreshList') }}
           </NButton>
         </div>
       </div>
@@ -161,37 +168,37 @@ const setStatus = (value: string | number) =>
         <NAlert
           v-if="error && items.length"
           type="error"
-          title="租户列表加载失败"
+          :title="t('tenants.loadFailed')"
           role="alert"
           class="tenant-error tenant-refresh-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-if="showLoading && !items.length" role="status" class="tenant-loading">
-          <p>正在加载租户…</p>
+          <p>{{ t('tenants.loading') }}</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
           v-else-if="error && !items.length"
           type="error"
-          title="租户列表加载失败"
+          :title="t('tenants.loadFailed')"
           role="alert"
           class="tenant-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-else-if="!loading && !items.length" class="tenant-empty">
-          <NEmpty :description="query.status ? '当前状态下暂无租户' : '暂无租户'" />
+          <NEmpty :description="query.status ? t('tenants.emptyFiltered') : t('tenants.empty')" />
           <p class="muted">
-            {{ query.status ? '可切换状态查看其他租户。' : '创建第一个租户，开始管理租户信息。' }}
+            {{ query.status ? t('tenants.emptyFilteredHint') : t('tenants.emptyHint') }}
           </p>
         </div>
         <div
           v-else-if="items.length"
           role="region"
-          aria-label="租户列表，可横向滚动"
+          :aria-label="t('tenants.tableAria')"
           tabindex="0"
           class="tenant-table"
         >
@@ -208,7 +215,7 @@ const setStatus = (value: string | number) =>
         v-if="pagination && (items.length || (!showLoading && !error))"
         class="tenant-pagination"
       >
-        <p class="muted">共 {{ pagination.total }} 个租户</p>
+        <p class="muted">{{ t('tenants.total', { count: pagination.total }) }}</p>
         <div class="pagination-controls">
           <NSelect
             :value="query.page_size"
@@ -217,27 +224,29 @@ const setStatus = (value: string | number) =>
             filterable
             :input-props="{
               role: 'combobox',
-              'aria-label': '每页数量',
+              'aria-label': t('common.pageSize'),
               'aria-expanded': pageSizeOpen,
               'aria-controls': 'tenant-page-size-options',
             }"
             :menu-props="{
               id: 'tenant-page-size-options',
               role: 'listbox',
-              'aria-label': '每页数量选项',
+              'aria-label': t('common.pageSizeOptions'),
             }"
             :node-props="pageSizeNodeProps"
             class="page-size"
             @update:show="pageSizeOpen = $event"
             @update:value="tenants.setPageSize"
           />
-          <nav class="pagination-buttons" aria-label="租户列表分页">
-            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">上一页</NButton>
+          <nav class="pagination-buttons" :aria-label="t('tenants.paginationAria')">
+            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">
+              {{ t('common.previousPage') }}
+            </NButton>
             <span aria-live="polite">
               {{ query.page }} / {{ Math.max(1, pagination.total_pages) }}
             </span>
             <NButton :disabled="saving || !pagination.has_next" @click="query.page += 1">
-              下一页
+              {{ t('common.nextPage') }}
             </NButton>
           </nav>
         </div>
@@ -248,10 +257,10 @@ const setStatus = (value: string | number) =>
   <NModal
     :show="editorOpen"
     preset="card"
-    :title="editingId ? '编辑租户' : '创建租户'"
+    :title="editingId ? t('tenants.edit') : t('tenants.create')"
     role="dialog"
     aria-modal="true"
-    :aria-label="editingId ? '编辑租户' : '创建租户'"
+    :aria-label="editingId ? t('tenants.edit') : t('tenants.create')"
     class="tenant-modal"
     :style="{ width: 'min(520px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -264,7 +273,7 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="tenants.closeEditor"
       >
@@ -272,12 +281,12 @@ const setStatus = (value: string | number) =>
       </NButton>
     </template>
     <div v-if="detailLoading" role="status">
-      <p>正在加载租户详情…</p>
+      <p>{{ t('tenants.detailLoading') }}</p>
       <NSkeleton text :repeat="3" />
     </div>
-    <NAlert v-else-if="detailError" type="error" title="详情加载失败" role="alert">
+    <NAlert v-else-if="detailError" type="error" :title="t('common.detailLoadFailed')" role="alert">
       <p>{{ detailError }}</p>
-      <NButton @click="tenants.loadDetail">重试详情</NButton>
+      <NButton @click="tenants.loadDetail">{{ t('common.retryDetail') }}</NButton>
     </NAlert>
     <TenantForm
       v-else-if="!editingId || editingTenant"
@@ -293,10 +302,10 @@ const setStatus = (value: string | number) =>
   <NModal
     :show="Boolean(statusTarget)"
     preset="card"
-    :title="`${statusAction}租户`"
+    :title="t('tenants.statusTitle', { action: statusAction })"
     role="dialog"
     aria-modal="true"
-    :aria-label="`${statusAction}租户`"
+    :aria-label="t('tenants.statusTitle', { action: statusAction })"
     class="tenant-modal"
     :style="{ width: 'min(480px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -309,34 +318,43 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="tenants.closeStatus"
       >
         <AppIcon name="close" />
       </NButton>
     </template>
-    <p class="status-question">确认{{ statusAction }}租户「{{ statusTarget?.name }}」？</p>
+    <p class="status-question">
+      {{
+        t('tenants.confirmStatus', {
+          action: statusAction,
+          name: statusTarget?.name ?? '',
+        })
+      }}
+    </p>
     <p class="muted status-description">
       {{
-        statusTarget?.status === 'active'
-          ? '停用后，该租户的租户域访问将被拒绝。可随时重新启用。'
-          : '启用后，该租户可按已有成员与权限配置恢复访问。'
+        t(
+          statusTarget?.status === 'active'
+            ? 'tenants.disableDescription'
+            : 'tenants.enableDescription',
+        )
       }}
     </p>
     <NAlert
       v-if="mutationError"
       type="error"
-      title="状态更新失败"
+      :title="t('common.statusUpdateFailed')"
       role="alert"
       class="status-error"
     >
       {{ mutationError }}
     </NAlert>
     <div class="button-row status-actions">
-      <NButton :disabled="saving" @click="tenants.closeStatus">取消</NButton>
+      <NButton :disabled="saving" @click="tenants.closeStatus">{{ t('common.cancel') }}</NButton>
       <NButton type="primary" :loading="saving" :disabled="saving" @click="tenants.confirmStatus">
-        确认{{ statusAction }}
+        {{ t('common.confirmAction', { action: statusAction }) }}
       </NButton>
     </div>
   </NModal>

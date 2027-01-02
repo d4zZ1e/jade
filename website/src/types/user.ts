@@ -1,4 +1,5 @@
 import type { Pagination } from '@/types/tenant'
+import { t } from '@/i18n'
 
 export type { Pagination }
 
@@ -56,9 +57,7 @@ export const normalizeEmail = (value: string): string =>
   value.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase())
 
 export const validateUsername = (value: string): string =>
-  /^[a-z0-9][a-z0-9._-]{2,31}$/.test(normalizeUsername(value))
-    ? ''
-    : '用户名须为 3–32 位，以字母或数字开头，仅支持小写字母、数字、点、下划线和连字符。'
+  /^[a-z0-9][a-z0-9._-]{2,31}$/.test(normalizeUsername(value)) ? '' : t('validation.username')
 
 const emailLocalPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/
 const emailLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
@@ -66,7 +65,7 @@ const topLevelPattern = /^[a-z]{2,}$/
 
 export const validateEmail = (value: string): string => {
   const normalized = normalizeEmail(value)
-  const invalid = '请输入有效的邮箱地址（5–254 个字符）。'
+  const invalid = t('validation.email')
   if (normalized.length < 5 || normalized.length > 254) return invalid
   const at = normalized.indexOf('@')
   if (at < 0) return invalid
@@ -90,4 +89,4 @@ export const validateEmail = (value: string): string => {
 }
 
 export const validateDisplayName = (value: string): string =>
-  [...value.trim()].length <= 100 ? '' : '显示名称最多 100 个字符。'
+  [...value.trim()].length <= 100 ? '' : t('validation.displayName')

@@ -1,4 +1,5 @@
 import type { Pagination } from '@/types/tenant'
+import { t } from '@/i18n'
 
 export type { Pagination }
 
@@ -39,6 +40,4 @@ export const isMemberUserId = (value: string): boolean =>
 export const normalizeMemberUserId = (value: string): string => value.trim()
 
 export const validateMemberUserId = (value: string): string =>
-  isMemberUserId(normalizeMemberUserId(value))
-    ? ''
-    : '请输入 1–19 位有效数字的用户 ID（不超过 9223372036854775807）。'
+  isMemberUserId(normalizeMemberUserId(value)) ? '' : t('validation.memberUserId')

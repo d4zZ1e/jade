@@ -15,6 +15,8 @@ import type {
   RoleInput,
   RoleScope,
 } from '@/types/role'
+import { t } from '@/i18n'
+import type { MessageKey } from '@/i18n'
 
 type FormField = 'code' | 'name' | 'description' | 'permission'
 interface PermissionTreeNode extends TreeOption {
@@ -38,30 +40,36 @@ const resourceOrder: Record<RoleScope, string[]> = {
   ],
   tenant: ['iam:member', 'iam:permission', 'iam:role'],
 }
-const resourceLabels: Record<string, string> = {
-  'platform:user': '平台用户',
-  'platform:credential': '用户凭据',
-  'platform:tenant': '租户管理',
-  'platform:resource': '资源目录',
-  'platform:permission': '权限与授权',
-  'platform:role': '平台角色',
-  'iam:member': '租户成员',
-  'iam:permission': '租户权限',
-  'iam:role': '租户角色',
+const resourceLabelKeys: Record<string, MessageKey> = {
+  'platform:user': 'roleForm.resource.platform:user',
+  'platform:credential': 'roleForm.resource.platform:credential',
+  'platform:tenant': 'roleForm.resource.platform:tenant',
+  'platform:resource': 'roleForm.resource.platform:resource',
+  'platform:permission': 'roleForm.resource.platform:permission',
+  'platform:role': 'roleForm.resource.platform:role',
+  'iam:member': 'roleForm.resource.iam:member',
+  'iam:permission': 'roleForm.resource.iam:permission',
+  'iam:role': 'roleForm.resource.iam:role',
 }
 const actionOrder = ['read', 'create', 'update', 'write', 'grant', 'revoke', 'delete', 'assign']
-const actionLabels: Record<string, string> = {
-  read: '查看',
-  create: '创建',
-  update: '更新',
-  write: '写入',
-  grant: '授予',
-  revoke: '撤销',
-  delete: '删除',
-  assign: '分配',
+const actionLabelKeys: Record<string, MessageKey> = {
+  read: 'roleForm.action.read',
+  create: 'roleForm.action.create',
+  update: 'roleForm.action.update',
+  write: 'roleForm.action.write',
+  grant: 'roleForm.action.grant',
+  revoke: 'roleForm.action.revoke',
+  delete: 'roleForm.action.delete',
+  assign: 'roleForm.action.assign',
 }
-const resourceLabel = (code: string) => resourceLabels[code] ?? code
-const actionLabel = (action: string) => actionLabels[action] ?? action
+const resourceLabel = (code: string) => {
+  const key = resourceLabelKeys[code]
+  return key ? t(key) : code
+}
+const actionLabel = (action: string) => {
+  const key = actionLabelKeys[action]
+  return key ? t(key) : action
+}
 const resourceRank = (code: string) => {
   const order = resourceOrder[props.scope]
   const index = order.indexOf(code)
@@ -108,10 +116,17 @@ const model = reactive<RoleInput>({
   name: props.role?.name ?? '',
   description: props.role?.description ?? '',
 })
-const errors = reactive({ code: '', name: '', description: '', permission: '' })
+const errors = reactive<{
+  code: MessageKey | ''
+  name: MessageKey | ''
+  description: MessageKey | ''
+  permission: MessageKey | ''
+}>({ code: '', name: '', description: '', permission: '' })
 const checkedKeys = ref<Array<string | number>>([])
 const permissionSelectionInitialized = ref<string | null>(null)
-const scopeLabel = computed(() => (props.scope === 'tenant' ? '租户' : '平台'))
+const scopeLabel = computed(() =>
+  t(props.scope === 'tenant' ? 'roleForm.scopeTenant' : 'roleForm.scopePlatform'),
+)
 const summary = ref<HTMLElement>()
 const submitted = ref(false)
 const submittedCode = ref('')
@@ -165,7 +180,10 @@ const permissionTreeData = computed<PermissionTreeNode[]>(() => {
         }))
       return {
         key: `${resourceKeyPrefix}${resourceCode}`,
-        label: `${resourceLabel(resourceCode)}（${resourceCode}）`,
+        label: t('common.nameWithDetail', {
+          name: resourceLabel(resourceCode),
+          detail: resourceCode,
+        }),
         kind: 'resource',
         resourceCode,
         children,
@@ -235,7 +253,10 @@ const permissionNodeProps = ({ option }: { option: TreeOption }) => {
       role: 'treeitem',
       'aria-level': 1,
       'aria-checked': checked,
-      'aria-label': `${resourceLabel(node.resourceCode ?? '')}，${children.length} 项权限`,
+      'aria-label': t('roleForm.resourceNodeAria', {
+        label: resourceLabel(node.resourceCode ?? ''),
+        count: children.length,
+      }),
     }
   }
   const checked: 'false' | 'true' = selectedPermissionCodes.value.includes(
@@ -256,12 +277,19 @@ const handleCheckedKeys = (keys: Array<string | number>) => {
 }
 const codeConflictMessage = computed(() =>
   props.codeConflict && submittedCode.value === normalizeRoleCode(model.code)
-    ? '该角色编码已存在，请使用其他编码。'
+    ? t('roleForm.codeConflict')
     : '',
 )
-const codeError = computed(() => errors.code || codeConflictMessage.value)
-const fieldError = (field: FormField) =>
-  field === 'permission' ? errors.permission : field === 'code' ? codeError.value : errors[field]
+const nameError = computed(() => (errors.name ? t(errors.name) : ''))
+const descriptionError = computed(() => (errors.description ? t(errors.description) : ''))
+const permissionError = computed(() => (errors.permission ? t(errors.permission) : ''))
+const codeError = computed(() => (errors.code ? t(errors.code) : '') || codeConflictMessage.value)
+const fieldError = (field: FormField) => {
+  if (field === 'code') return codeError.value
+  if (field === 'name') return nameError.value
+  if (field === 'description') return descriptionError.value
+  return permissionError.value
+}
 const invalidFields = computed<FormField[]>(() =>
   (['code', 'name', 'description', 'permission'] as FormField[]).filter((field) =>
     Boolean(fieldError(field)),
@@ -269,28 +297,36 @@ const invalidFields = computed<FormField[]>(() =>
 )
 const focusField = (field: string) => document.getElementById(`role-${field}`)?.focus()
 const formErrorTitle = computed(() =>
-  props.bindingProgress ? (props.role ? '权限同步未完成' : '权限绑定未完成') : '保存未完成',
+  t(
+    props.bindingProgress
+      ? props.role
+        ? 'roleForm.errorTitleSync'
+        : 'roleForm.errorTitleBind'
+      : 'roleForm.errorTitleSave',
+  ),
 )
 const permissionHelp = computed(() => {
   if (props.bindingProgress) {
     return props.role
-      ? `角色信息已更新，${props.bindingProgress.total} 项权限尚未完成同步；请重试同步权限。`
-      : `角色已创建，${props.bindingProgress.total} 项权限尚未完成绑定；关闭弹窗不会删除角色，请重试完成绑定。`
+      ? t('roleForm.progressSyncHelp', { count: props.bindingProgress.total })
+      : t('roleForm.progressBindHelp', { count: props.bindingProgress.total })
   }
   return props.role
-    ? `勾选要绑定到该角色的${scopeLabel.value}权限，支持按资源整组勾选；取消全部勾选并保存将撤销全部权限。`
-    : `选择要绑定到该角色的${scopeLabel.value}权限，支持按资源整组勾选。`
+    ? t('roleForm.permissionHelpEdit', { scope: scopeLabel.value })
+    : t('roleForm.permissionHelpCreate', { scope: scopeLabel.value })
 })
 const formNote = computed(() => {
   if (props.bindingProgress) {
-    return props.role
-      ? '角色资料已更新，关闭弹窗不会回滚已保存的资料。'
-      : '角色已创建并保持启用，关闭弹窗不会删除该角色。'
+    return t(props.role ? 'roleForm.noteSync' : 'roleForm.noteBind')
   }
-  return props.role
-    ? '取消全部权限并保存，将撤销该角色当前绑定的全部权限。'
-    : `新角色创建后默认启用，并将绑定到所选的${scopeLabel.value}权限。`
+  if (props.role) return t('roleForm.noteRevoke')
+  return t('roleForm.noteCreate', { scope: scopeLabel.value })
 })
+const submitLabel = computed(() =>
+  props.bindingProgress
+    ? t(props.role ? 'roleForm.retrySync' : 'roleForm.retryBind')
+    : t(props.role ? 'roleForm.save' : 'roleForm.create'),
+)
 const submitDisabled = computed(
   () => props.pending || (!props.bindingProgress && permissionDataUnavailable.value),
 )
@@ -305,29 +341,30 @@ watch(
   },
 )
 const validate = (field: 'code' | 'name' | 'description') => {
-  errors[field] =
-    field === 'code'
-      ? props.role
-        ? ''
-        : validateRoleCode(model.code)
-      : field === 'name'
-        ? validateRoleName(model.name)
-        : validateRoleDescription(model.description)
+  if (field === 'code') {
+    errors.code = props.role ? '' : validateRoleCode(model.code) ? 'validation.roleCode' : ''
+  } else if (field === 'name') {
+    errors.name = validateRoleName(model.name) ? 'validation.roleName' : ''
+  } else {
+    errors.description = validateRoleDescription(model.description)
+      ? 'validation.roleDescription'
+      : ''
+  }
 }
 const validatePermissions = () => {
   if (props.bindingProgress) {
     errors.permission = ''
     return
   }
-  if (props.permissionsLoading) errors.permission = '权限列表仍在加载，请稍后重试。'
-  else if (props.permissionsError) errors.permission = '权限列表加载失败，请重新加载后重试。'
+  if (props.permissionsLoading) errors.permission = 'roleForm.permissionLoadingError'
+  else if (props.permissionsError) errors.permission = 'roleForm.permissionLoadError'
   else if (props.role && props.boundPermissionsLoading)
-    errors.permission = '当前已绑定权限仍在加载，请稍后重试。'
+    errors.permission = 'roleForm.boundPermissionLoadingError'
   else if (props.role && props.boundPermissionsError)
-    errors.permission = '当前已绑定权限加载失败，请重新加载后重试。'
-  else if (!props.permissions.length) errors.permission = '当前没有可绑定的权限。'
+    errors.permission = 'roleForm.boundPermissionLoadError'
+  else if (!props.permissions.length) errors.permission = 'roleForm.noPermissionsError'
   else if (!props.role && !selectedPermissionCodes.value.length)
-    errors.permission = '请至少选择一个权限。'
+    errors.permission = 'roleForm.selectPermissionError'
   else errors.permission = ''
 }
 watch(
@@ -384,9 +421,9 @@ const handleSubmit = async () => {
     ref="summary"
     class="error-summary"
     tabindex="-1"
-    aria-label="请修正表单错误"
+    :aria-label="t('common.fixFormErrors')"
   >
-    <p>请修正以下内容：</p>
+    <p>{{ t('common.fixFollowing') }}</p>
     <ul>
       <li v-for="field in invalidFields" :key="field">
         <a :href="`#role-${field}`" @click.prevent="focusField(field)">{{ fieldError(field) }}</a>
@@ -395,7 +432,7 @@ const handleSubmit = async () => {
   </div>
   <NForm novalidate :disabled="pending" :aria-busy="pending" @submit.prevent="handleSubmit">
     <NFormItem
-      label="角色编码"
+      :label="t('roleForm.codeLabel')"
       :required="!role"
       :label-props="{ for: 'role-code' }"
       :validation-status="codeError ? 'error' : undefined"
@@ -404,10 +441,14 @@ const handleSubmit = async () => {
         <NInput
           v-model:value="model.code"
           :disabled="Boolean(role) || fieldsDisabled"
-          :placeholder="scope === 'tenant' ? '例如：tenant.operator' : '例如：platform.auditor'"
+          :placeholder="
+            scope === 'tenant'
+              ? t('roleForm.codePlaceholderTenant')
+              : t('roleForm.codePlaceholderPlatform')
+          "
           :input-props="{
             id: 'role-code',
-            'aria-label': '角色编码',
+            'aria-label': t('roleForm.codeLabel'),
             required: !role,
             'aria-invalid': Boolean(codeError),
             'aria-describedby': codeError ? 'role-code-error' : 'role-code-help',
@@ -422,31 +463,31 @@ const handleSubmit = async () => {
       <template #feedback>
         <span v-if="codeError" id="role-code-error">{{ codeError }}</span>
         <span v-else id="role-code-help">
-          {{
-            role
-              ? '角色编码创建后不可修改。'
-              : '3–64 位字母、数字、点、下划线或连字符，以字母或数字开头；大写字母自动转为小写。'
-          }}
+          {{ role ? t('roleForm.codeHelpEdit') : t('roleForm.codeHelpCreate') }}
         </span>
       </template>
     </NFormItem>
     <NFormItem
-      label="角色名称"
+      :label="t('roleForm.nameLabel')"
       required
       :label-props="{ for: 'role-name' }"
-      :validation-status="errors.name ? 'error' : undefined"
+      :validation-status="nameError ? 'error' : undefined"
     >
-      <div class="control-ripple input-ripple-field" :class="{ 'is-error': Boolean(errors.name) }">
+      <div class="control-ripple input-ripple-field" :class="{ 'is-error': Boolean(nameError) }">
         <NInput
           v-model:value="model.name"
           :disabled="fieldsDisabled"
-          :placeholder="scope === 'tenant' ? '例如：租户运营员' : '例如：平台审计员'"
+          :placeholder="
+            scope === 'tenant'
+              ? t('roleForm.namePlaceholderTenant')
+              : t('roleForm.namePlaceholderPlatform')
+          "
           :input-props="{
             id: 'role-name',
-            'aria-label': '角色名称',
+            'aria-label': t('roleForm.nameLabel'),
             required: true,
-            'aria-invalid': Boolean(errors.name),
-            'aria-describedby': errors.name ? 'role-name-error' : 'role-name-help',
+            'aria-invalid': Boolean(nameError),
+            'aria-describedby': nameError ? 'role-name-error' : 'role-name-help',
             autocomplete: 'off',
           }"
           @blur="validate('name')"
@@ -454,30 +495,30 @@ const handleSubmit = async () => {
         />
       </div>
       <template #feedback>
-        <span v-if="errors.name" id="role-name-error">{{ errors.name }}</span>
-        <span v-else id="role-name-help">1–128 个字符，用于在列表与分配中识别角色。</span>
+        <span v-if="nameError" id="role-name-error">{{ nameError }}</span>
+        <span v-else id="role-name-help">{{ t('roleForm.nameHelp') }}</span>
       </template>
     </NFormItem>
     <NFormItem
-      label="角色描述"
+      :label="t('roleForm.descriptionLabel')"
       :label-props="{ for: 'role-description' }"
-      :validation-status="errors.description ? 'error' : undefined"
+      :validation-status="descriptionError ? 'error' : undefined"
     >
       <div
         class="control-ripple input-ripple-field"
-        :class="{ 'is-error': Boolean(errors.description) }"
+        :class="{ 'is-error': Boolean(descriptionError) }"
       >
         <NInput
           v-model:value="model.description"
           type="textarea"
           :disabled="fieldsDisabled"
           :autosize="{ minRows: 3, maxRows: 6 }"
-          placeholder="可选，说明角色的用途或适用范围"
+          :placeholder="t('roleForm.descriptionPlaceholder')"
           :input-props="{
             id: 'role-description',
-            'aria-label': '角色描述',
-            'aria-invalid': Boolean(errors.description),
-            'aria-describedby': errors.description
+            'aria-label': t('roleForm.descriptionLabel'),
+            'aria-invalid': Boolean(descriptionError),
+            'aria-describedby': descriptionError
               ? 'role-description-error'
               : 'role-description-help',
             autocomplete: 'off',
@@ -487,25 +528,27 @@ const handleSubmit = async () => {
         />
       </div>
       <template #feedback>
-        <span v-if="errors.description" id="role-description-error">
-          {{ errors.description }}
+        <span v-if="descriptionError" id="role-description-error">
+          {{ descriptionError }}
         </span>
-        <span v-else id="role-description-help">可选，最多 512 个字符；留空则不设置描述。</span>
+        <span v-else id="role-description-help">{{ t('roleForm.descriptionHelp') }}</span>
       </template>
     </NFormItem>
     <NFormItem
-      :label="role ? '角色权限' : '绑定权限'"
+      :label="role ? t('roleForm.permissionsLabelEdit') : t('roleForm.permissionsLabelCreate')"
       :required="!role"
-      :validation-status="errors.permission ? 'error' : undefined"
+      :validation-status="permissionError ? 'error' : undefined"
     >
       <div
         id="role-permission"
         class="permission-field"
         role="group"
-        :aria-label="role ? '角色权限' : '绑定权限'"
+        :aria-label="
+          role ? t('roleForm.permissionsLabelEdit') : t('roleForm.permissionsLabelCreate')
+        "
         :aria-required="role ? undefined : 'true'"
-        :aria-invalid="Boolean(errors.permission)"
-        :aria-describedby="errors.permission ? 'role-permission-error' : 'role-permission-help'"
+        :aria-invalid="Boolean(permissionError)"
+        :aria-describedby="permissionError ? 'role-permission-error' : 'role-permission-help'"
         tabindex="-1"
       >
         <div
@@ -513,48 +556,52 @@ const handleSubmit = async () => {
           class="permission-loading"
           role="status"
         >
-          <p>{{ role ? '正在加载权限数据…' : '正在加载可分配权限…' }}</p>
+          <p>
+            {{
+              role ? t('roleForm.permissionsLoadingEdit') : t('roleForm.permissionsLoadingCreate')
+            }}
+          </p>
           <NSkeleton text :repeat="3" />
         </div>
         <NAlert
           v-else-if="permissionsError"
           type="error"
-          title="权限列表加载失败"
+          :title="t('roleForm.permissionsLoadFailed')"
           role="alert"
           class="permission-alert"
         >
           <p>{{ permissionsError }}</p>
           <NButton attr-type="button" :disabled="fieldsDisabled" @click="emit('retryPermissions')">
-            重试加载权限
+            {{ t('roleForm.retryPermissions') }}
           </NButton>
         </NAlert>
         <NAlert
           v-else-if="role && boundPermissionsError"
           type="error"
-          title="已绑定权限加载失败"
+          :title="t('roleForm.boundPermissionsLoadFailed')"
           role="alert"
           class="permission-alert"
         >
           <p>{{ boundPermissionsError }}</p>
           <NButton attr-type="button" :disabled="fieldsDisabled" @click="emit('retryPermissions')">
-            重试加载权限
+            {{ t('roleForm.retryPermissions') }}
           </NButton>
         </NAlert>
         <NAlert
           v-else-if="!permissions.length"
           type="warning"
-          :title="role ? '暂无可分配权限' : '暂无可绑定权限'"
+          :title="role ? t('roleForm.noPermissionsEdit') : t('roleForm.noPermissionsCreate')"
           class="permission-alert"
         >
           <p>
             {{
               role
-                ? `当前账号没有可访问的${scopeLabel}权限，暂时无法调整角色权限。`
-                : `当前账号没有可访问的${scopeLabel}权限，暂时无法创建角色。`
+                ? t('roleForm.noPermissionsEditDescription', { scope: scopeLabel })
+                : t('roleForm.noPermissionsCreateDescription', { scope: scopeLabel })
             }}
           </p>
           <NButton attr-type="button" :disabled="fieldsDisabled" @click="emit('retryPermissions')">
-            重新加载权限
+            {{ t('roleForm.reloadPermissions') }}
           </NButton>
         </NAlert>
         <template v-else>
@@ -572,33 +619,27 @@ const handleSubmit = async () => {
               :render-label="renderPermissionLabel"
               :node-props="permissionNodeProps"
               role="tree"
-              aria-label="可分配权限"
+              :aria-label="t('roleForm.permissionsTreeAria')"
               @update:checked-keys="handleCheckedKeys"
             />
           </div>
           <p class="permission-summary" aria-live="polite">
-            已选择 {{ selectedPermissionCodes.length }} 项权限
+            {{ t('roleForm.selectedCount', { count: selectedPermissionCodes.length }) }}
           </p>
         </template>
       </div>
       <template #feedback>
-        <span v-if="errors.permission" id="role-permission-error">{{ errors.permission }}</span>
+        <span v-if="permissionError" id="role-permission-error">{{ permissionError }}</span>
         <span v-else id="role-permission-help">{{ permissionHelp }}</span>
       </template>
     </NFormItem>
     <p class="muted form-note">{{ formNote }}</p>
     <div class="button-row form-actions">
-      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">取消</NButton>
+      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">
+        {{ t('common.cancel') }}
+      </NButton>
       <NButton type="primary" attr-type="submit" :loading="pending" :disabled="submitDisabled">
-        {{
-          bindingProgress
-            ? role
-              ? '重试同步权限'
-              : '重试绑定权限'
-            : role
-              ? '保存修改'
-              : '创建角色'
-        }}
+        {{ submitLabel }}
       </NButton>
     </div>
   </NForm>

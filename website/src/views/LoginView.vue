@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { resolveLoginRedirect, resolveWorkspaceDestination } from '@/router/auth'
 import { WORKSPACE_SELECTION_PATH } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 
 const router = useRouter()
 const route = useRoute()
@@ -24,11 +25,11 @@ const enterWorkspace = () => {
 
 <template>
   <LoginShell
-    eyebrow="WELCOME BACK"
-    title="欢迎回来"
+    :eyebrow="t('login.eyebrow')"
+    :title="t('login.title')"
     title-id="login-title"
-    description="登录你的统一账号，继续今天的工作。"
-    caption="为下一步，留出空间。"
+    :description="t('login.description')"
+    :caption="t('login.caption')"
   >
     <LoginForm @authenticated="enterWorkspace" />
   </LoginShell>

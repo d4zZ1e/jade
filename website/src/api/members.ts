@@ -1,5 +1,6 @@
-import { httpClient, isRecord } from './client'
+import { httpClient, isInvalidResponseError, isRecord } from './client'
 import type { ApiError, ApiResponse } from './client'
+import { t } from '@/i18n'
 import {
   isMemberId,
   isMemberUserId,
@@ -11,7 +12,7 @@ import {
   type Pagination,
 } from '@/types/member'
 
-const invalidResponse = () => new Error('成员服务响应格式异常，请稍后重试。')
+const invalidResponse = () => new Error(t('api.invalidResponse', { service: t('service.member') }))
 
 const isMember = (value: unknown): value is Member =>
   isRecord(value) &&
@@ -41,7 +42,7 @@ const isPagination = (value: unknown): value is Pagination =>
   typeof value.has_next === 'boolean'
 
 const memberPath = (id: string): string => {
-  if (!isMemberId(id)) throw new Error('成员 ID 格式不正确。')
+  if (!isMemberId(id)) throw new Error(t('api.invalidId.member'))
   return `/api/v1/tenant/members/${id}`
 }
 
@@ -107,23 +108,19 @@ export const restoreMember = async (id: string, signal?: AbortSignal): Promise<M
 export const memberErrorMessage = (error: unknown): string => {
   const api = error as Partial<ApiError> | null
   let message: string
-  if (api?.code === 'MEMBER.ALREADY_EXISTS') message = '该用户已是当前租户成员，请勿重复添加。'
-  else if (api?.code === 'MEMBER.USER_NOT_FOUND')
-    message = '用户不存在或已不可用，请检查用户 ID 后重试。'
-  else if (api?.code === 'MEMBER.INVALID_TRANSITION')
-    message = '当前成员状态不支持该操作，请刷新列表后重试。'
-  else if (api?.code === 'MEMBER.NOT_FOUND') message = '该成员不存在或已不可访问，请刷新列表。'
-  else if (api?.code === 'TENANT.ACCESS_DENIED')
-    message = '当前账号无法访问该租户，请确认租户与成员状态后重试。'
-  else if (api?.status === 403) message = '没有执行此操作的权限，请联系租户管理员。'
-  else if (api?.status === 404) message = '该成员不存在或已不可访问，请刷新列表。'
-  else if (api?.status === 409) message = '成员关系发生冲突，请刷新列表确认当前状态后重试。'
-  else if (api?.status === 429) message = '操作过于频繁，请稍后重试。'
-  else if (api?.status === 400 || api?.status === 422)
-    message = '成员信息不符合要求，请检查后重试。'
-  else if (api?.status && api.status >= 500) message = '成员服务暂不可用，请稍后重试。'
-  else if (error instanceof Error && error.message.includes('响应格式异常'))
-    message = '成员服务响应格式异常，请稍后重试。'
-  else message = '请求未完成，请检查网络后重试；若刚提交过变更，可先刷新列表确认结果。'
-  return api?.requestId ? `${message}（请求 ID：${api.requestId}）` : message
+  if (api?.code === 'MEMBER.ALREADY_EXISTS') message = t('api.member.alreadyExists')
+  else if (api?.code === 'MEMBER.USER_NOT_FOUND') message = t('api.member.userNotFound')
+  else if (api?.code === 'MEMBER.INVALID_TRANSITION') message = t('api.member.invalidTransition')
+  else if (api?.code === 'MEMBER.NOT_FOUND') message = t('api.member.notFound')
+  else if (api?.code === 'TENANT.ACCESS_DENIED') message = t('api.member.tenantAccessDenied')
+  else if (api?.status === 403) message = t('api.member.forbidden')
+  else if (api?.status === 404) message = t('api.member.notFoundStatus')
+  else if (api?.status === 409) message = t('api.member.conflict')
+  else if (api?.status === 429) message = t('api.member.tooFrequent')
+  else if (api?.status === 400 || api?.status === 422) message = t('api.member.invalid')
+  else if (api?.status && api.status >= 500) message = t('api.member.unavailable')
+  else if (isInvalidResponseError(error))
+    message = t('api.invalidResponse', { service: t('service.member') })
+  else message = t('api.member.network')
+  return api?.requestId ? `${message}${t('common.requestId', { id: api.requestId })}` : message
 }

@@ -1,4 +1,5 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
+import type { MessageKey } from '@/i18n'
 
 export const palettes = {
   light: {
@@ -44,7 +45,9 @@ export const themeColorPresets = [
   {
     value: 'jade',
     label: '经典蓝',
+    labelKey: 'palette.jade.label' as MessageKey,
     description: 'Jade 默认',
+    descriptionKey: 'palette.jade.description' as MessageKey,
     light: {
       primary: '#2563EB',
       primaryHover: '#1D4ED8',
@@ -65,7 +68,9 @@ export const themeColorPresets = [
   {
     value: 'emerald',
     label: '森屿绿',
+    labelKey: 'palette.emerald.label' as MessageKey,
     description: 'Naive 经典',
+    descriptionKey: 'palette.emerald.description' as MessageKey,
     light: {
       primary: '#15803D',
       primaryHover: '#166534',
@@ -86,7 +91,9 @@ export const themeColorPresets = [
   {
     value: 'sunset',
     label: '暮光橙',
+    labelKey: 'palette.sunset.label' as MessageKey,
     description: '温暖活力',
+    descriptionKey: 'palette.sunset.description' as MessageKey,
     light: {
       primary: '#C2410C',
       primaryHover: '#9A3412',
@@ -107,7 +114,9 @@ export const themeColorPresets = [
   {
     value: 'rose',
     label: '晨曦红',
+    labelKey: 'palette.rose.label' as MessageKey,
     description: '鲜明克制',
+    descriptionKey: 'palette.rose.description' as MessageKey,
     light: {
       primary: '#BE123C',
       primaryHover: '#9F1239',
@@ -128,7 +137,9 @@ export const themeColorPresets = [
   {
     value: 'violet',
     label: '暮霭紫',
+    labelKey: 'palette.violet.label' as MessageKey,
     description: '沉静灵感',
+    descriptionKey: 'palette.violet.description' as MessageKey,
     light: {
       primary: '#6D28D9',
       primaryHover: '#5B21B6',
@@ -149,7 +160,9 @@ export const themeColorPresets = [
   {
     value: 'cyan',
     label: '湖水青',
+    labelKey: 'palette.cyan.label' as MessageKey,
     description: '清透理性',
+    descriptionKey: 'palette.cyan.description' as MessageKey,
     light: {
       primary: '#0E7490',
       primaryHover: '#155E75',

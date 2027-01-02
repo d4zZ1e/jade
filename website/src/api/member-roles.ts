@@ -1,11 +1,13 @@
-import { httpClient, isRecord } from './client'
+import { httpClient, isInvalidResponseError, isRecord } from './client'
 import type { ApiError, ApiResponse } from './client'
+import { t } from '@/i18n'
 import { isRole } from './roles'
 import { isMemberId } from '@/types/member'
 import { isRoleId } from '@/types/role'
 import type { Pagination, Role } from '@/types/role'
 
-const invalidResponse = () => new Error('成员角色服务响应格式异常，请稍后重试。')
+const invalidResponse = () =>
+  new Error(t('api.invalidResponse', { service: t('service.memberRole') }))
 
 const isTenantRole = (value: unknown): value is Role =>
   isRole(value) && typeof value.tenant_id === 'string'
@@ -24,12 +26,12 @@ const isPagination = (value: unknown): value is Pagination =>
   typeof value.has_next === 'boolean'
 
 const memberRolesPath = (memberId: string): string => {
-  if (!isMemberId(memberId)) throw new Error('成员 ID 格式不正确。')
+  if (!isMemberId(memberId)) throw new Error(t('api.invalidId.member'))
   return `/api/v1/tenant/members/${memberId}/roles`
 }
 
 const memberRolePath = (memberId: string, roleId: string): string => {
-  if (!isRoleId(roleId)) throw new Error('角色 ID 格式不正确。')
+  if (!isRoleId(roleId)) throw new Error(t('api.invalidId.role'))
   return `${memberRolesPath(memberId)}/${roleId}`
 }
 
@@ -101,19 +103,16 @@ export const memberRoleErrorMessage = (error: unknown): string => {
   const api = error as Partial<ApiError> | null
   let message: string
   if (api?.code === 'ROLE.ASSIGNMENT_TARGET_INVALID')
-    message = '仅启用中的成员可分配角色，且角色须属于当前租户，请刷新后重试。'
-  else if (api?.code === 'ROLE.NOT_FOUND')
-    message = '成员或角色不存在，或已不属于当前租户，请刷新后重试。'
-  else if (api?.code === 'TENANT.ACCESS_DENIED')
-    message = '当前账号无法访问该租户，请确认租户与成员状态后重试。'
-  else if (api?.status === 403) message = '没有执行此操作的权限，请联系租户管理员。'
-  else if (api?.status === 404) message = '成员或角色不存在，或已不属于当前租户，请刷新后重试。'
-  else if (api?.status === 429) message = '操作过于频繁，请稍后重试。'
-  else if (api?.status === 400 || api?.status === 422)
-    message = '成员角色信息不符合要求，请刷新后重试。'
-  else if (api?.status && api.status >= 500) message = '角色服务暂不可用，请稍后重试。'
-  else if (error instanceof Error && error.message.includes('响应格式异常'))
-    message = '成员角色服务响应格式异常，请稍后重试。'
-  else message = '请求未完成，请检查网络后重试；若刚提交过变更，可先刷新角色列表确认结果。'
-  return api?.requestId ? `${message}（请求 ID：${api.requestId}）` : message
+    message = t('api.memberRole.assignmentTargetInvalid')
+  else if (api?.code === 'ROLE.NOT_FOUND') message = t('api.memberRole.roleNotFound')
+  else if (api?.code === 'TENANT.ACCESS_DENIED') message = t('api.memberRole.tenantAccessDenied')
+  else if (api?.status === 403) message = t('api.memberRole.forbidden')
+  else if (api?.status === 404) message = t('api.memberRole.notFound')
+  else if (api?.status === 429) message = t('api.memberRole.tooFrequent')
+  else if (api?.status === 400 || api?.status === 422) message = t('api.memberRole.invalid')
+  else if (api?.status && api.status >= 500) message = t('api.memberRole.unavailable')
+  else if (isInvalidResponseError(error))
+    message = t('api.invalidResponse', { service: t('service.memberRole') })
+  else message = t('api.memberRole.network')
+  return api?.requestId ? `${message}${t('common.requestId', { id: api.requestId })}` : message
 }

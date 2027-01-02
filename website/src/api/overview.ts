@@ -1,9 +1,11 @@
-import { httpClient, isRecord } from './client'
+import { httpClient, isInvalidResponseError, isRecord } from './client'
 import type { ApiError } from './client'
+import { t } from '@/i18n'
 import { isTenantId } from '@/types/login'
 import type { TenantOverview } from '@/types/overview'
 
-const invalidResponse = () => new Error('租户总览服务响应格式异常，请稍后重试。')
+const invalidResponse = () =>
+  new Error(t('api.invalidResponse', { service: t('service.overview') }))
 const tenantCodePattern = /^[a-z0-9][a-z0-9._-]{2,63}$/
 const isDate = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value))
@@ -47,17 +49,15 @@ export const getTenantOverview = async (signal?: AbortSignal): Promise<TenantOve
 export const overviewErrorMessage = (error: unknown): string => {
   const api = error as Partial<ApiError> | null
   let message: string
-  if (api?.code === 'TENANT.ACCESS_DENIED')
-    message = '当前账号无法访问该租户，请确认租户状态与成员权限。'
+  if (api?.code === 'TENANT.ACCESS_DENIED') message = t('api.overview.tenantAccessDenied')
   else if (api?.code === 'TENANT.NOT_FOUND' || api?.status === 404)
-    message = '当前租户不存在或已不可用，请刷新后重试。'
-  else if (api?.status === 403) message = '没有查看租户总览的权限，请联系租户管理员。'
-  else if (api?.status === 429) message = '请求过于频繁，请稍后重试。'
-  else if (api?.status === 400 || api?.status === 422)
-    message = '租户总览请求不符合要求，请稍后重试。'
-  else if (api?.status && api.status >= 500) message = '租户服务暂不可用，请稍后重试。'
-  else if (error instanceof Error && error.message.includes('响应格式异常'))
-    message = '租户服务响应格式异常，请稍后重试。'
-  else message = '请求未完成，请检查网络后重试。'
-  return api?.requestId ? `${message}（请求 ID：${api.requestId}）` : message
+    message = t('api.overview.tenantNotFound')
+  else if (api?.status === 403) message = t('api.overview.forbidden')
+  else if (api?.status === 429) message = t('api.overview.tooFrequent')
+  else if (api?.status === 400 || api?.status === 422) message = t('api.overview.invalid')
+  else if (api?.status && api.status >= 500) message = t('api.overview.unavailable')
+  else if (isInvalidResponseError(error))
+    message = t('api.invalidResponse', { service: t('service.tenant') })
+  else message = t('api.overview.network')
+  return api?.requestId ? `${message}${t('common.requestId', { id: api.requestId })}` : message
 }

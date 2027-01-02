@@ -14,6 +14,7 @@ import type {
   RoleStatus,
   RoleUpdate,
 } from '@/types/role'
+import { t } from '@/i18n'
 
 type MutationKind = 'editor' | 'status' | 'delete'
 interface RoleService {
@@ -275,10 +276,10 @@ export const useRoles = (options: UseRolesOptions = {}) => {
     permissionsLoading.value = false
     boundPermissionsLoading.value = false
     if (incompleteBinding) {
-      success.value = '角色已创建，但权限绑定尚未完成。'
+      success.value = t('roleForm.success.closedIncompleteBinding')
       void load()
     } else if (incompleteSync) {
-      success.value = '角色信息已更新，但权限同步尚未完成。'
+      success.value = t('roleForm.success.closedIncompleteSync')
       void load()
     }
   }
@@ -340,8 +341,8 @@ export const useRoles = (options: UseRolesOptions = {}) => {
         if (code === 'ROLE.VERSION_CONFLICT' && !pendingPermissionChange) {
           mutationError.value =
             kind === 'editor'
-              ? '该角色已被其他管理员修改，请关闭弹窗后重新打开编辑以加载最新内容。'
-              : '该角色已被其他管理员修改，已刷新最新信息，请确认后重试。'
+              ? t('roleForm.error.versionConflictEdit')
+              : t('roleForm.error.versionConflictStatus')
           await load()
           if (!disposed) syncTargets()
         } else {
@@ -361,7 +362,7 @@ export const useRoles = (options: UseRolesOptions = {}) => {
       codes = existing.codes
     } else {
       if (permissionsLoading.value) {
-        mutationError.value = '权限列表仍在加载，请稍后重试。'
+        mutationError.value = t('roleForm.permissionLoadingError')
         return Promise.resolve(false)
       }
       if (permissionsError.value) {
@@ -369,17 +370,17 @@ export const useRoles = (options: UseRolesOptions = {}) => {
         return Promise.resolve(false)
       }
       if (!permissions.value.length) {
-        mutationError.value = '当前没有可绑定的权限，请刷新权限列表后重试。'
+        mutationError.value = t('roleForm.error.noPermissionsRetry')
         return Promise.resolve(false)
       }
       codes = [...new Set(input.permissionCodes ?? [])]
       if (!codes.length) {
-        mutationError.value = '请至少选择一个权限。'
+        mutationError.value = t('roleForm.selectPermissionError')
         return Promise.resolve(false)
       }
       const available = new Set(permissions.value.map((permission) => permission.code))
       if (codes.some((code) => !available.has(code))) {
-        mutationError.value = '所选权限已失效，请刷新权限列表后重试。'
+        mutationError.value = t('roleForm.error.permissionExpired')
         return Promise.resolve(false)
       }
     }
@@ -402,14 +403,17 @@ export const useRoles = (options: UseRolesOptions = {}) => {
         if (signal.aborted) return
         clearPendingPermissions()
       },
-      `角色已创建并绑定 ${total} 项权限。`,
+      t('roleForm.success.createdWithPermissions', { count: total }),
       'editor',
       true,
       (cause) => {
         if (!pendingPermissionBinding) return service.errorMessage(cause)
         const total = permissionProgress.value?.total
-        const status = total ? `（共 ${total} 项）` : ''
-        return `角色已创建，但权限绑定未完成${status}。${service.errorMessage(cause)}`
+        const progress = total ? t('roleForm.error.bindingProgress', { count: total }) : ''
+        return t('roleForm.error.bindingIncomplete', {
+          progress,
+          error: service.errorMessage(cause),
+        })
       },
     )
   }
@@ -445,7 +449,7 @@ export const useRoles = (options: UseRolesOptions = {}) => {
     if (!existing) {
       if (!editingRole.value) return Promise.resolve(false)
       if (permissionsLoading.value) {
-        mutationError.value = '权限列表仍在加载，请稍后重试。'
+        mutationError.value = t('roleForm.permissionLoadingError')
         return Promise.resolve(false)
       }
       if (permissionsError.value) {
@@ -453,7 +457,7 @@ export const useRoles = (options: UseRolesOptions = {}) => {
         return Promise.resolve(false)
       }
       if (boundPermissionsLoading.value) {
-        mutationError.value = '当前已绑定权限仍在加载，请稍后重试。'
+        mutationError.value = t('roleForm.boundPermissionLoadingError')
         return Promise.resolve(false)
       }
       if (boundPermissionsError.value) {
@@ -461,14 +465,14 @@ export const useRoles = (options: UseRolesOptions = {}) => {
         return Promise.resolve(false)
       }
       if (!permissions.value.length) {
-        mutationError.value = '当前没有可绑定的权限，请刷新权限列表后重试。'
+        mutationError.value = t('roleForm.error.noPermissionsRetry')
         return Promise.resolve(false)
       }
       if (input.permissionCodes !== undefined) {
         const selectedCodes = [...new Set(input.permissionCodes)]
         const available = new Set(permissions.value.map((permission) => permission.code))
         if (selectedCodes.some((code) => !available.has(code))) {
-          mutationError.value = '所选权限已失效，请刷新权限列表后重试。'
+          mutationError.value = t('roleForm.error.permissionExpired')
           return Promise.resolve(false)
         }
         const boundCodes = new Set(boundPermissions.value.map((permission) => permission.code))
@@ -483,7 +487,9 @@ export const useRoles = (options: UseRolesOptions = {}) => {
       }
     }
     const synchronize = existing ?? nextSync
-    const message = synchronize ? '角色信息已更新，权限已同步。' : '角色信息已更新。'
+    const message = synchronize
+      ? t('roleForm.success.updatedWithSync')
+      : t('roleForm.success.updated')
     return mutate(
       async (signal) => {
         if (!existing) {
@@ -511,7 +517,10 @@ export const useRoles = (options: UseRolesOptions = {}) => {
       (cause) => {
         const pending = pendingPermissionSync
         if (!pending) return service.errorMessage(cause)
-        return `角色信息已更新，但权限同步未完成（剩余 ${pendingSyncTotal(pending)} 项）。${service.errorMessage(cause)}`
+        return t('roleForm.error.syncIncomplete', {
+          count: pendingSyncTotal(pending),
+          error: service.errorMessage(cause),
+        })
       },
     )
   }
@@ -528,7 +537,7 @@ export const useRoles = (options: UseRolesOptions = {}) => {
     const status = role.status === 'active' ? 'disabled' : 'active'
     return mutate(
       (signal) => service.updateRole(role.id, { status, version: role.version }, signal),
-      status === 'active' ? '角色已启用。' : '角色已停用。',
+      status === 'active' ? t('roleForm.success.enabled') : t('roleForm.success.disabled'),
       'status',
     )
   }
@@ -537,7 +546,7 @@ export const useRoles = (options: UseRolesOptions = {}) => {
     if (!role) return Promise.resolve(false)
     return mutate(
       (signal) => service.deleteRole(role.id, role.version, signal),
-      '角色已删除。',
+      t('roleForm.success.deleted'),
       'delete',
     )
   }

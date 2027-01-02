@@ -179,14 +179,14 @@
 - **WHEN** 本地布局设置包含未知配色、非法动画类型或越界尺寸
 - **THEN** 非法字段回退默认值，合法字段保留，界面正常启动且不出现破损布局
 
-### Requirement: Chinese global component feedback
+### Requirement: Localized global component feedback
 
-应用 SHALL 保持中文组件文案、日期本地化以及租户操作的中文反馈，反馈继承当前主题。消息和对话框演示入口 MUST 移除。
+应用 SHALL 使用当前语言的组件内置文案、日期本地化与操作反馈，默认显示简体中文并在切换语言后立即更新；反馈 MUST 继承当前主题。消息和对话框演示入口 MUST 移除。
 
 #### Scenario: Form completion feedback
 
 - **WHEN** 用户在租户管理执行创建、编辑或启停
-- **THEN** 显示对应中文反馈，样式遵循当前浅色或深色主题
+- **THEN** 显示当前语言对应的反馈，样式遵循当前浅色或深色主题
 
 ### Requirement: Accessible visual states
 

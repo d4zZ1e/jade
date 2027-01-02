@@ -3,6 +3,8 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput } from 'naive-ui'
 import { validateTenantCode, validateTenantName } from '@/types/tenant'
 import type { Tenant, TenantInput } from '@/types/tenant'
+import { t } from '@/i18n'
+import type { MessageKey } from '@/i18n'
 
 const props = defineProps<{
   tenant: Tenant | null
@@ -15,18 +17,22 @@ const model = reactive<TenantInput>({
   code: props.tenant?.code ?? '',
   name: props.tenant?.name ?? '',
 })
-const errors = reactive({ code: '', name: '' })
+const errors = reactive<{ code: MessageKey | ''; name: MessageKey | '' }>({
+  code: '',
+  name: '',
+})
 const summary = ref<HTMLElement>()
 const submitted = ref(false)
 const submittedCode = ref('')
 const conflict = computed(() =>
-  props.codeConflict && submittedCode.value === model.code
-    ? '该租户编码已存在，请使用其他编码。'
-    : '',
+  props.codeConflict && submittedCode.value === model.code ? t('tenantForm.codeConflict') : '',
 )
-const codeError = computed(() => errors.code || conflict.value)
+const codeError = computed(() => (errors.code ? t(errors.code) : '') || conflict.value)
+const nameError = computed(() => (errors.name ? t(errors.name) : ''))
+const fieldError = (field: 'name' | 'code') =>
+  field === 'code' ? codeError.value : nameError.value
 const invalidFields = computed(() =>
-  (['code', 'name'] as const).filter((field) => (field === 'code' ? codeError.value : errors.name)),
+  (['code', 'name'] as const).filter((field) => Boolean(fieldError(field))),
 )
 const focusField = (field: string) => document.getElementById(`tenant-${field}`)?.focus()
 watch(
@@ -39,12 +45,11 @@ watch(
   },
 )
 const validate = (field: 'code' | 'name') => {
-  errors[field] =
-    field === 'code'
-      ? props.tenant
-        ? ''
-        : validateTenantCode(model.code)
-      : validateTenantName(model.name)
+  if (field === 'code') {
+    errors.code = props.tenant ? '' : validateTenantCode(model.code) ? 'validation.tenantCode' : ''
+  } else {
+    errors.name = validateTenantName(model.name) ? 'validation.tenantName' : ''
+  }
 }
 const handleSubmit = async () => {
   if (props.pending) return
@@ -66,7 +71,7 @@ const handleSubmit = async () => {
   <NAlert
     v-if="error && !codeConflict"
     type="error"
-    title="保存未完成"
+    :title="t('tenantForm.errorTitle')"
     class="form-error"
     role="alert"
   >
@@ -77,20 +82,20 @@ const handleSubmit = async () => {
     ref="summary"
     class="error-summary"
     tabindex="-1"
-    aria-label="请修正表单错误"
+    :aria-label="t('common.fixFormErrors')"
   >
-    <p>请修正以下内容：</p>
+    <p>{{ t('common.fixFollowing') }}</p>
     <ul>
       <li v-for="field in invalidFields" :key="field">
         <a :href="`#tenant-${field}`" @click.prevent="focusField(field)">
-          {{ field === 'code' ? codeError : errors.name }}
+          {{ fieldError(field) }}
         </a>
       </li>
     </ul>
   </div>
   <NForm novalidate :disabled="pending" :aria-busy="pending" @submit.prevent="handleSubmit">
     <NFormItem
-      label="租户编码"
+      :label="t('tenantForm.codeLabel')"
       :required="!tenant"
       :label-props="{ for: 'tenant-code' }"
       :validation-status="codeError ? 'error' : undefined"
@@ -99,10 +104,10 @@ const handleSubmit = async () => {
         <NInput
           v-model:value="model.code"
           :disabled="Boolean(tenant) || pending"
-          placeholder="例如：acme-team"
+          :placeholder="t('tenantForm.codePlaceholder')"
           :input-props="{
             id: 'tenant-code',
-            'aria-label': '租户编码',
+            'aria-label': t('tenantForm.codeLabel'),
             required: !tenant,
             'aria-invalid': Boolean(codeError),
             'aria-describedby': codeError ? 'tenant-code-error' : 'tenant-code-help',
@@ -117,30 +122,26 @@ const handleSubmit = async () => {
       <template #feedback>
         <span v-if="codeError" id="tenant-code-error">{{ codeError }}</span>
         <span v-else id="tenant-code-help">
-          {{
-            tenant
-              ? '编码创建后不可修改。'
-              : '3–64 位字母、数字、点、下划线或连字符，大写字母自动转为小写。'
-          }}
+          {{ tenant ? t('tenantForm.codeHelpEdit') : t('tenantForm.codeHelpCreate') }}
         </span>
       </template>
     </NFormItem>
     <NFormItem
-      label="租户名称"
+      :label="t('tenantForm.nameLabel')"
       required
       :label-props="{ for: 'tenant-name' }"
       :validation-status="errors.name ? 'error' : undefined"
     >
-      <div class="control-ripple input-ripple-field" :class="{ 'is-error': Boolean(errors.name) }">
+      <div class="control-ripple input-ripple-field" :class="{ 'is-error': Boolean(nameError) }">
         <NInput
           v-model:value="model.name"
-          placeholder="输入租户名称"
+          :placeholder="t('tenantForm.namePlaceholder')"
           :input-props="{
             id: 'tenant-name',
-            'aria-label': '租户名称',
+            'aria-label': t('tenantForm.nameLabel'),
             required: true,
-            'aria-invalid': Boolean(errors.name),
-            'aria-describedby': errors.name ? 'tenant-name-error' : 'tenant-name-help',
+            'aria-invalid': Boolean(nameError),
+            'aria-describedby': nameError ? 'tenant-name-error' : 'tenant-name-help',
             autocomplete: 'off',
           }"
           @blur="validate('name')"
@@ -148,15 +149,17 @@ const handleSubmit = async () => {
         />
       </div>
       <template #feedback>
-        <span v-if="errors.name" id="tenant-name-error">{{ errors.name }}</span>
-        <span v-else id="tenant-name-help">去除首尾空白后，支持 1–128 个字符。</span>
+        <span v-if="nameError" id="tenant-name-error">{{ nameError }}</span>
+        <span v-else id="tenant-name-help">{{ t('tenantForm.nameHelp') }}</span>
       </template>
     </NFormItem>
-    <p v-if="!tenant" class="muted form-note">新租户创建后默认启用。</p>
+    <p v-if="!tenant" class="muted form-note">{{ t('tenantForm.note') }}</p>
     <div class="button-row form-actions">
-      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">取消</NButton>
+      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">
+        {{ t('common.cancel') }}
+      </NButton>
       <NButton type="primary" attr-type="submit" :loading="pending" :disabled="pending">
-        {{ tenant ? '保存修改' : '创建租户' }}
+        {{ tenant ? t('tenantForm.save') : t('tenantForm.create') }}
       </NButton>
     </div>
   </NForm>

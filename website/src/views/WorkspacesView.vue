@@ -6,6 +6,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import LoginShell from '@/components/login/LoginShell.vue'
 import { resolveWorkspaceDestination } from '@/router/auth'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 import type { Workspace, WorkspaceScope } from '@/types/login'
 
 const route = useRoute()
@@ -19,13 +20,15 @@ const workspaces = computed(() => auth.workspaces)
 const busy = computed(() => pendingId.value !== null)
 const description = computed(() =>
   workspaces.value.length > 0
-    ? `你好，${user.value?.name ?? ''}。请选择要进入的工作空间。`
-    : `你好，${user.value?.name ?? ''}。当前账号暂无可访问的工作空间，请联系管理员开通后再试。`,
+    ? t('workspaces.description', { name: user.value?.name ?? '' })
+    : t('workspaces.emptyDescription', { name: user.value?.name ?? '' }),
 )
 const scopeLabel = (scope: WorkspaceScope): string =>
-  scope === 'PLATFORM' ? '平台工作空间' : '租户工作空间'
+  scope === 'PLATFORM' ? t('scope.platform') : t('scope.tenant')
 const workspaceDescription = (workspace: Workspace): string =>
-  workspace.scope === 'PLATFORM' ? '管理租户、用户与平台角色' : `租户 ID：${workspace.tenantId}`
+  workspace.scope === 'PLATFORM'
+    ? t('scope.platformDescription')
+    : t('scope.tenantId', { id: workspace.tenantId ?? '' })
 const chooseWorkspace = async (workspace: Workspace) => {
   if (busy.value) return
   errorMessage.value = ''
@@ -33,18 +36,18 @@ const chooseWorkspace = async (workspace: Workspace) => {
   try {
     const switched = await auth.switchWorkspace(workspace.id)
     if (!switched) {
-      errorMessage.value = '进入工作空间失败，请重试。'
+      errorMessage.value = t('workspaces.enterError')
       return
     }
     const current = auth.currentWorkspace
     if (!current) {
-      errorMessage.value = '工作空间信息已失效，请重新登录。'
+      errorMessage.value = t('workspaces.staleError')
       return
     }
     await router.replace(resolveWorkspaceDestination(route.query.redirect, current, router))
-    message.success(`已进入工作空间「${current.name}」。`)
+    message.success(t('workspaces.enterSuccess', { name: current.name }))
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '进入工作空间失败，请重试。'
+    errorMessage.value = error instanceof Error ? error.message : t('workspaces.enterError')
   } finally {
     pendingId.value = null
   }
@@ -52,18 +55,18 @@ const chooseWorkspace = async (workspace: Workspace) => {
 const logout = () => {
   if (busy.value) return
   auth.logout()
-  message.success('已退出登录。')
+  message.success(t('layout.loggedOut'))
   void router.replace('/login')
 }
 </script>
 
 <template>
   <LoginShell
-    eyebrow="SELECT WORKSPACE"
-    title="选择工作空间"
+    :eyebrow="t('workspaces.eyebrow')"
+    :title="t('workspaces.title')"
     title-id="workspaces-title"
     :description="description"
-    caption="选择你的工作空间。"
+    :caption="t('workspaces.caption')"
   >
     <template #heading-aside>
       <button
@@ -73,16 +76,21 @@ const logout = () => {
         @click="logout"
       >
         <AppIcon name="logout" :size="15" />
-        <span>退出登录</span>
+        <span>{{ t('workspaces.logout') }}</span>
       </button>
     </template>
-    <ul v-if="workspaces.length > 0" class="workspace-list" aria-label="可选工作空间">
+    <ul v-if="workspaces.length > 0" class="workspace-list" :aria-label="t('workspaces.listAria')">
       <li v-for="workspace in workspaces" :key="workspace.id">
         <button
           type="button"
           class="workspace-option control-ripple"
           :class="{ 'is-pending': pendingId === workspace.id }"
-          :aria-label="`进入工作空间：${workspace.name}（${scopeLabel(workspace.scope)}）`"
+          :aria-label="
+            t('workspaces.enterAria', {
+              name: workspace.name,
+              scope: scopeLabel(workspace.scope),
+            })
+          "
           :disabled="busy"
           @click="chooseWorkspace(workspace)"
         >
@@ -96,7 +104,9 @@ const logout = () => {
             </span>
           </span>
           <span class="workspace-option-action">
-            <span v-if="pendingId === workspace.id" class="workspace-option-pending">进入中…</span>
+            <span v-if="pendingId === workspace.id" class="workspace-option-pending">
+              {{ t('workspaces.entering') }}
+            </span>
             <AppIcon v-else name="arrow" :size="17" />
           </span>
         </button>
@@ -104,13 +114,13 @@ const logout = () => {
     </ul>
     <div v-else class="workspace-empty">
       <span class="workspace-empty-icon"><AppIcon name="workspace" :size="24" /></span>
-      <strong>暂无可访问的工作空间</strong>
-      <p>请确认账号已完成租户成员配置或平台角色分配。</p>
+      <strong>{{ t('workspaces.emptyTitle') }}</strong>
+      <p>{{ t('workspaces.emptyHint') }}</p>
     </div>
     <p v-if="errorMessage" class="workspaces-error" role="alert">{{ errorMessage }}</p>
-    <p class="workspace-note">进入后可在工作台内随时切换工作空间。</p>
+    <p class="workspace-note">{{ t('workspaces.note') }}</p>
     <p class="sr-only" role="status" aria-live="polite">
-      {{ pendingId ? '正在进入所选工作空间。' : '' }}
+      {{ pendingId ? t('workspaces.enteringStatus') : '' }}
     </p>
   </LoginShell>
 </template>

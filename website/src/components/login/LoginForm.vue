@@ -4,6 +4,7 @@ import { NButton, NForm, NFormItem, NInput, useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 import type { LoginCredentials, LoginField } from '@/types/login'
 
 const emit = defineEmits<{ authenticated: [] }>()
@@ -11,12 +12,15 @@ const auth = useAuthStore()
 const message = useMessage()
 const form = ref<FormInst>()
 const fields = ['username', 'password'] as const
-const labels: Record<LoginField, string> = { username: '用户名', password: '密码' }
 const icons: Record<LoginField, string> = { username: 'user', password: 'lock' }
-const placeholders: Record<LoginField, string> = {
-  username: '请输入用户名',
-  password: '请输入密码',
-}
+const labels = computed<Record<LoginField, string>>(() => ({
+  username: t('login.username'),
+  password: t('login.password'),
+}))
+const placeholders = computed<Record<LoginField, string>>(() => ({
+  username: t('login.usernamePlaceholder'),
+  password: t('login.passwordPlaceholder'),
+}))
 const model = reactive<LoginCredentials>({ username: '', password: '' })
 const errors = reactive<Record<LoginField, string>>({ username: '', password: '' })
 const busy = ref(false)
@@ -25,15 +29,20 @@ const result = ref('')
 const failed = ref(false)
 const blurAnnouncement = ref('')
 const invalidFields = computed(() => fields.filter((field) => errors[field]))
-const statusMessage = computed(() => (busy.value ? '登录中，请稍候。' : result.value))
+const statusMessage = computed(() => (busy.value ? t('login.busy') : result.value))
 let disposed = false
 let controller: AbortController | undefined
 
 const validateField = (field: LoginField, value: unknown) => {
   const text = typeof value === 'string' ? value : ''
-  const message = (field === 'password' ? text : text.trim()) ? '' : `请输入${labels[field]}。`
+  const message = (field === 'password' ? text : text.trim())
+    ? ''
+    : t(field === 'password' ? 'login.requiredPassword' : 'login.requiredUsername')
   errors[field] = message
-  if (!busy.value) blurAnnouncement.value = message ? `${labels[field]}：${message}` : ''
+  if (!busy.value)
+    blurAnnouncement.value = message
+      ? t('login.fieldAnnouncement', { field: labels.value[field], message })
+      : ''
   return message ? new Error(message) : true
 }
 const rules: FormRules = Object.fromEntries(
@@ -73,7 +82,7 @@ const handleSubmit = async () => {
       current.signal,
     )
     if (authenticated && !disposed && !current.signal.aborted) {
-      message.success('登录成功，正在进入工作空间。')
+      message.success(t('login.success'))
       model.password = ''
       showPassword.value = false
       emit('authenticated')
@@ -81,7 +90,7 @@ const handleSubmit = async () => {
   } catch (error) {
     if (!disposed && !current.signal.aborted) {
       failed.value = true
-      result.value = error instanceof Error ? error.message : '登录处理未完成，请重试。'
+      result.value = error instanceof Error ? error.message : t('login.fallbackError')
     }
   } finally {
     if (!disposed && controller === current) {
@@ -104,7 +113,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="login-form-container">
-    <p class="required-note">请输入用户名和密码，登录后可选择要进入的工作空间。</p>
+    <p class="required-note">{{ t('login.formNote') }}</p>
     <NForm
       ref="form"
       :model="model"
@@ -112,7 +121,7 @@ onBeforeUnmount(() => {
       :show-require-mark="false"
       :disabled="busy"
       :aria-busy="busy"
-      aria-label="统一账号登录"
+      :aria-label="t('login.formAria')"
       novalidate
       @submit.prevent="handleSubmit"
     >
@@ -148,7 +157,7 @@ onBeforeUnmount(() => {
               <button
                 class="password-toggle control-ripple"
                 type="button"
-                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-label="showPassword ? t('login.hidePassword') : t('login.showPassword')"
                 :aria-pressed="showPassword"
                 :aria-controls="`login-${field}`"
                 :disabled="busy"
@@ -174,7 +183,7 @@ onBeforeUnmount(() => {
         :aria-busy="busy"
         block
       >
-        <span>{{ busy ? '登录中' : '登录' }}</span>
+        <span>{{ busy ? t('login.submitting') : t('login.submit') }}</span>
         <AppIcon v-if="!busy" name="arrow" :size="18" />
       </NButton>
     </NForm>
@@ -182,7 +191,7 @@ onBeforeUnmount(() => {
       {{ statusMessage }}
     </p>
     <p class="sr-only" aria-live="polite">{{ blurAnnouncement }}</p>
-    <p class="session-note">登录成功后将展示当前账号可访问的全部工作空间，可在工作台内随时切换。</p>
+    <p class="session-note">{{ t('login.sessionNote') }}</p>
   </div>
 </template>
 

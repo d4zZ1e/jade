@@ -5,6 +5,7 @@ import { NTooltip } from 'naive-ui'
 import { navigationFor } from '@/router/navigation'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 
 withDefaults(defineProps<{ collapsed?: boolean; showCollapsedLabel?: boolean }>(), {
   collapsed: false,
@@ -17,7 +18,7 @@ const items = computed(() => navigationFor(auth.currentWorkspace?.scope, auth.pe
 
 <template>
   <nav
-    aria-label="主导航"
+    :aria-label="t('nav.aria')"
     class="app-navigation"
     :class="{ 'is-collapsed': collapsed, 'show-labels': collapsed && showCollapsedLabel }"
   >
@@ -33,16 +34,16 @@ const items = computed(() => navigationFor(auth.currentWorkspace?.scope, auth.pe
         <RouterLink
           :to="item.path"
           class="nav-link control-ripple"
-          :aria-label="collapsed && !showCollapsedLabel ? item.title : undefined"
+          :aria-label="collapsed && !showCollapsedLabel ? t(item.titleKey) : undefined"
           @click="emit('navigate')"
         >
           <AppIcon :name="item.icon" :size="18" />
           <span v-if="!collapsed || showCollapsedLabel" class="nav-label">
-            {{ item.title }}
+            {{ t(item.titleKey) }}
           </span>
         </RouterLink>
       </template>
-      {{ item.title }}
+      {{ t(item.titleKey) }}
     </NTooltip>
   </nav>
 </template>

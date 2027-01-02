@@ -8,6 +8,7 @@ import {
   updateTenant,
 } from '@/api/tenants'
 import type { ApiError } from '@/api/client'
+import { t } from '@/i18n'
 import type { Pagination, Tenant, TenantInput, TenantQuery, TenantStatus } from '@/types/tenant'
 
 export const useTenants = () => {
@@ -156,7 +157,7 @@ export const useTenants = () => {
     return mutate(
       (signal) =>
         id ? updateTenant(id, { name: input.name }, signal) : createTenant(input, signal),
-      id ? '租户名称已更新。' : '租户已创建，当前为启用状态。',
+      id ? t('tenants.success.updated') : t('tenants.success.created'),
       !id,
     )
   }
@@ -166,7 +167,7 @@ export const useTenants = () => {
     const status = tenant.status === 'active' ? 'disabled' : 'active'
     return mutate(
       (signal) => updateTenant(tenant.id, { status }, signal),
-      status === 'active' ? '租户已启用。' : '租户已停用。',
+      status === 'active' ? t('tenants.success.enabled') : t('tenants.success.disabled'),
       false,
     )
   }

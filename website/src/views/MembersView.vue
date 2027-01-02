@@ -21,6 +21,7 @@ import { useMembers } from '@/composables/useMembers'
 import type { MemberActionKind } from '@/composables/useMembers'
 import { useAuthStore } from '@/stores/auth'
 import type { Member, MemberStatus } from '@/types/member'
+import { formatDateTime, t } from '@/i18n'
 
 const members = useMembers()
 const auth = useAuthStore()
@@ -42,20 +43,22 @@ const message = useOperationMessage(success)
 const showLoading = useDelayedLoading(loading)
 const refreshList = async () => {
   if (loading.value) return
-  if (await members.load()) message.success('成员列表已刷新。')
+  if (await members.load()) message.success(t('members.refreshed'))
 }
-const statusLabels: Record<MemberStatus, string> = {
-  active: '已启用',
-  disabled: '已停用',
-  removed: '已移除',
-}
-const actionLabels: Record<MemberActionKind, string> = {
-  disable: '停用',
-  enable: '启用',
-  remove: '移除',
-  restore: '恢复',
-}
-const pageSizeOptions = [10, 20, 50, 100].map((size) => ({ label: `${size} 条 / 页`, value: size }))
+const statusLabels = computed<Record<MemberStatus, string>>(() => ({
+  active: t('common.active'),
+  disabled: t('common.disabled'),
+  removed: t('common.removed'),
+}))
+const actionLabels = computed<Record<MemberActionKind, string>>(() => ({
+  disable: t('common.disable'),
+  enable: t('common.enable'),
+  remove: t('common.remove'),
+  restore: t('common.restore'),
+}))
+const pageSizeOptions = computed(() =>
+  [10, 20, 50, 100].map((size) => ({ label: t('common.perPage', { size }), value: size })),
+)
 const pageSizeOpen = ref(false)
 const roleTarget = ref<Member | null>(null)
 const canReadRoles = computed(
@@ -75,43 +78,35 @@ const pageSizeNodeProps: NonNullable<SelectProps['nodeProps']> = (option) => ({
   role: 'option',
   'aria-selected': 'value' in option && option.value === query.page_size,
 })
-const formatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const columns: DataTableColumns<Member> = [
+const columns = computed<DataTableColumns<Member>>(() => [
   {
-    title: '用户 ID',
+    title: t('common.userId'),
     key: 'user_id',
     width: 180,
     render: (row) => h('code', { class: 'member-user-id' }, row.user_id),
   },
-  { title: '成员 ID', key: 'id', width: 180, render: (row) => h('code', row.id) },
+  { title: t('common.memberId'), key: 'id', width: 180, render: (row) => h('code', row.id) },
   {
-    title: '状态',
+    title: t('common.status'),
     key: 'status',
     width: 88,
     render: (row) =>
-      h('span', { class: ['member-status', `is-${row.status}`] }, statusLabels[row.status]),
+      h('span', { class: ['member-status', `is-${row.status}`] }, statusLabels.value[row.status]),
   },
   {
-    title: () => h('span', { title: '时间按浏览器所在时区显示' }, '创建时间'),
+    title: () => h('span', { title: t('common.timezoneHint') }, t('common.createdAt')),
     key: 'created_at',
     width: 160,
-    render: (row) => formatter.format(new Date(row.created_at)),
+    render: (row) => formatDateTime(row.created_at),
   },
   {
-    title: () => h('span', { title: '时间按浏览器所在时区显示' }, '更新时间'),
+    title: () => h('span', { title: t('common.timezoneHint') }, t('common.updatedAt')),
     key: 'updated_at',
     width: 160,
-    render: (row) => formatter.format(new Date(row.updated_at)),
+    render: (row) => formatDateTime(row.updated_at),
   },
   {
-    title: '操作',
+    title: t('common.actions'),
     key: 'actions',
     width: 216,
     render: (row) => {
@@ -123,10 +118,10 @@ const columns: DataTableColumns<Member> = [
               text: true,
               type: 'primary',
               disabled: saving.value,
-              'aria-label': `编辑成员 ${row.user_id}`,
+              'aria-label': t('members.editAria', { id: row.user_id }),
               onClick: () => openRoles(row),
             },
-            { default: () => '编辑' },
+            { default: () => t('common.edit') },
           )
         : null
       if (row.status === 'removed') {
@@ -139,14 +134,14 @@ const columns: DataTableColumns<Member> = [
               text: true,
               type: 'primary',
               disabled: saving.value,
-              'aria-label': `恢复成员 ${row.user_id}`,
+              'aria-label': t('members.restoreAria', { id: row.user_id }),
               onClick: () => members.openRestore(row),
             },
-            { default: () => '恢复' },
+            { default: () => t('common.restore') },
           ),
         ])
       }
-      const toggleLabel = row.status === 'active' ? '停用' : '启用'
+      const toggleLabel = row.status === 'active' ? t('common.disable') : t('common.enable')
       return h('div', { class: 'button-row' }, [
         ...(roleButton ? [roleButton] : []),
         h(
@@ -156,7 +151,10 @@ const columns: DataTableColumns<Member> = [
             text: true,
             type: 'primary',
             disabled: saving.value,
-            'aria-label': `${toggleLabel}成员 ${row.user_id}`,
+            'aria-label': t('members.toggleAria', {
+              action: toggleLabel,
+              id: row.user_id,
+            }),
             onClick: () => members.openStatus(row),
           },
           { default: () => toggleLabel },
@@ -168,31 +166,36 @@ const columns: DataTableColumns<Member> = [
             text: true,
             type: 'error',
             disabled: saving.value,
-            'aria-label': `移除成员 ${row.user_id}`,
+            'aria-label': t('members.removeAria', { id: row.user_id }),
             onClick: () => members.openRemove(row),
           },
-          { default: () => '移除' },
+          { default: () => t('common.remove') },
         ),
       ])
     },
   },
-]
+])
 const rowKey = (row: Member) => row.id
-const actionLabel = computed(() => (action.value ? actionLabels[action.value.kind] : ''))
-const actionTitle = computed(() => `${actionLabel.value}成员`)
+const actionLabel = computed(() => (action.value ? actionLabels.value[action.value.kind] : ''))
+const actionTitle = computed(() => t('members.actionTitle', { action: actionLabel.value }))
 const actionTargetLabel = computed(() =>
-  action.value ? `用户 ${action.value.member.user_id}（成员 ID：${action.value.member.id}）` : '',
+  action.value
+    ? t('members.actionTarget', {
+        userId: action.value.member.user_id,
+        memberId: action.value.member.id,
+      })
+    : '',
 )
 const actionDescription = computed(() => {
   switch (action.value?.kind) {
     case 'disable':
-      return '停用后，该成员将无法访问当前租户。可随时重新启用。'
+      return t('members.disableDescription')
     case 'enable':
-      return '启用后，该成员将恢复当前租户访问能力，权限仍由已分配角色决定。'
+      return t('members.enableDescription')
     case 'remove':
-      return '移除后，该成员将无法访问当前租户，但成员记录与角色关系保留。可在“已移除”筛选中恢复。'
+      return t('members.removeDescription')
     case 'restore':
-      return '恢复后，该成员将重新变为启用状态，沿用原成员 ID 与创建时间。'
+      return t('members.restoreDescription')
   }
   return ''
 })
@@ -203,12 +206,12 @@ const setStatus = (value: string | number) =>
 
 <template>
   <div class="members-page">
-    <h1 class="sr-only">成员管理</h1>
+    <h1 class="sr-only">{{ t('nav.members') }}</h1>
     <section class="panel member-filter-card" aria-labelledby="members-filter-title">
-      <h2 id="members-filter-title" class="sr-only">筛选条件</h2>
+      <h2 id="members-filter-title" class="sr-only">{{ t('common.filterConditions') }}</h2>
       <div class="member-toolbar">
         <div class="filter-field">
-          <span id="member-status-label">状态</span>
+          <span id="member-status-label">{{ t('common.status') }}</span>
           <NRadioGroup
             :value="query.status ?? 'all'"
             name="member-status"
@@ -217,23 +220,23 @@ const setStatus = (value: string | number) =>
             :disabled="saving"
             @update:value="setStatus"
           >
-            <NRadioButton value="all">全部</NRadioButton>
-            <NRadioButton value="active">已启用</NRadioButton>
-            <NRadioButton value="disabled">已停用</NRadioButton>
-            <NRadioButton value="removed">已移除</NRadioButton>
+            <NRadioButton value="all">{{ t('common.all') }}</NRadioButton>
+            <NRadioButton value="active">{{ t('common.active') }}</NRadioButton>
+            <NRadioButton value="disabled">{{ t('common.disabled') }}</NRadioButton>
+            <NRadioButton value="removed">{{ t('common.removed') }}</NRadioButton>
           </NRadioGroup>
         </div>
       </div>
     </section>
     <section class="panel member-list-card" aria-labelledby="members-list-title">
       <div class="panel-header">
-        <h2 id="members-list-title">成员列表</h2>
+        <h2 id="members-list-title">{{ t('members.listTitle') }}</h2>
         <div class="button-row member-list-actions">
           <NButton type="primary" :disabled="saving" @click="members.openEditor()">
-            添加成员
+            {{ t('members.add') }}
           </NButton>
           <NButton :loading="showLoading" :disabled="loading || saving" @click="refreshList">
-            刷新列表
+            {{ t('common.refreshList') }}
           </NButton>
         </div>
       </div>
@@ -241,39 +244,37 @@ const setStatus = (value: string | number) =>
         <NAlert
           v-if="error && items.length"
           type="error"
-          title="成员列表加载失败"
+          :title="t('members.loadFailed')"
           role="alert"
           class="member-error member-refresh-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-if="showLoading && !items.length" role="status" class="member-loading">
-          <p>正在加载成员…</p>
+          <p>{{ t('members.loading') }}</p>
           <NSkeleton text :repeat="4" />
         </div>
         <NAlert
           v-else-if="error && !items.length"
           type="error"
-          title="成员列表加载失败"
+          :title="t('members.loadFailed')"
           role="alert"
           class="member-error"
         >
           <p>{{ error }}</p>
-          <NButton @click="refreshList">重试</NButton>
+          <NButton @click="refreshList">{{ t('common.retry') }}</NButton>
         </NAlert>
         <div v-else-if="!loading && !items.length" class="member-empty">
-          <NEmpty :description="query.status ? '当前状态下暂无成员' : '暂无成员'" />
+          <NEmpty :description="query.status ? t('members.emptyFiltered') : t('members.empty')" />
           <p class="muted">
-            {{
-              query.status ? '可切换状态查看其他成员。' : '添加第一个成员，开始管理当前租户成员。'
-            }}
+            {{ query.status ? t('members.emptyFilteredHint') : t('members.emptyHint') }}
           </p>
         </div>
         <div
           v-else-if="items.length"
           role="region"
-          aria-label="成员列表，可横向滚动"
+          :aria-label="t('members.tableAria')"
           tabindex="0"
           class="member-table"
         >
@@ -290,7 +291,7 @@ const setStatus = (value: string | number) =>
         v-if="pagination && (items.length || (!showLoading && !error))"
         class="member-pagination"
       >
-        <p class="muted">共 {{ pagination.total }} 个成员</p>
+        <p class="muted">{{ t('members.total', { count: pagination.total }) }}</p>
         <div class="pagination-controls">
           <NSelect
             :value="query.page_size"
@@ -299,27 +300,29 @@ const setStatus = (value: string | number) =>
             filterable
             :input-props="{
               role: 'combobox',
-              'aria-label': '每页数量',
+              'aria-label': t('common.pageSize'),
               'aria-expanded': pageSizeOpen,
               'aria-controls': 'member-page-size-options',
             }"
             :menu-props="{
               id: 'member-page-size-options',
               role: 'listbox',
-              'aria-label': '每页数量选项',
+              'aria-label': t('common.pageSizeOptions'),
             }"
             :node-props="pageSizeNodeProps"
             class="page-size"
             @update:show="pageSizeOpen = $event"
             @update:value="members.setPageSize"
           />
-          <nav class="pagination-buttons" aria-label="成员列表分页">
-            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">上一页</NButton>
+          <nav class="pagination-buttons" :aria-label="t('members.paginationAria')">
+            <NButton :disabled="saving || query.page <= 1" @click="query.page -= 1">
+              {{ t('common.previousPage') }}
+            </NButton>
             <span aria-live="polite">
               {{ query.page }} / {{ Math.max(1, pagination.total_pages) }}
             </span>
             <NButton :disabled="saving || !pagination.has_next" @click="query.page += 1">
-              下一页
+              {{ t('common.nextPage') }}
             </NButton>
           </nav>
         </div>
@@ -330,10 +333,10 @@ const setStatus = (value: string | number) =>
   <NModal
     :show="editorOpen"
     preset="card"
-    title="添加成员"
+    :title="t('members.add')"
     role="dialog"
     aria-modal="true"
-    aria-label="添加成员"
+    :aria-label="t('members.add')"
     class="member-modal"
     :style="{ width: 'min(520px, calc(100vw - 32px))' }"
     :mask-closable="!saving"
@@ -346,7 +349,7 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="members.closeEditor"
       >
@@ -381,33 +384,35 @@ const setStatus = (value: string | number) =>
       <NButton
         quaternary
         circle
-        aria-label="关闭弹窗"
+        :aria-label="t('common.closeDialog')"
         :disabled="saving"
         @click="members.closeAction"
       >
         <AppIcon name="close" />
       </NButton>
     </template>
-    <p class="status-question">确认{{ actionLabel }}成员「{{ actionTargetLabel }}」？</p>
+    <p class="status-question">
+      {{ t('members.confirmAction', { action: actionLabel, target: actionTargetLabel }) }}
+    </p>
     <p class="muted status-description">{{ actionDescription }}</p>
     <NAlert
       v-if="mutationError"
       type="error"
-      :title="`${actionLabel}成员失败`"
+      :title="t('members.actionFailed', { action: actionLabel })"
       role="alert"
       class="status-error"
     >
       {{ mutationError }}
     </NAlert>
     <div class="button-row status-actions">
-      <NButton :disabled="saving" @click="members.closeAction">取消</NButton>
+      <NButton :disabled="saving" @click="members.closeAction">{{ t('common.cancel') }}</NButton>
       <NButton
         :type="actionConfirmType"
         :loading="saving"
         :disabled="saving"
         @click="members.confirmAction"
       >
-        确认{{ actionLabel }}
+        {{ t('common.confirmAction', { action: actionLabel }) }}
       </NButton>
     </div>
   </NModal>

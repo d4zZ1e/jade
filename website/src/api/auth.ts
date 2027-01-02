@@ -1,4 +1,5 @@
 import { isRecord, postJson } from './client'
+import { t } from '@/i18n'
 import { isTenantId } from '@/types/login'
 import type {
   AccessTokens,
@@ -76,7 +77,7 @@ const parseLoginResponse = (data: unknown): LoginResponse => {
     data.refresh_expires_in <= 0 ||
     !isWorkspaceContext(data)
   ) {
-    throw new Error('认证服务响应格式异常，请稍后重试。')
+    throw new Error(t('api.invalidResponse', { service: t('service.auth') }))
   }
   return {
     token_type: data.token_type,
@@ -107,13 +108,14 @@ export const switchTenant = async (
   tenantId: string,
   signal?: AbortSignal,
 ): Promise<LoginResponse> => {
-  if (!isTenantId(tenantId)) throw new Error('请选择有效的租户。')
+  if (!isTenantId(tenantId)) throw new Error(t('api.auth.invalidTenant'))
   const data = await postJson('/api/v1/auth/switch-tenant', { tenant_id: tenantId }, signal)
   return parseLoginResponse(data)
 }
 
 export const refreshAccessToken = async (refreshToken: string): Promise<AccessTokens> => {
   const data = await postJson('/api/v1/auth/refresh', { refresh_token: refreshToken })
-  if (!isAccessTokens(data)) throw new Error('认证服务响应格式异常，请稍后重试。')
+  if (!isAccessTokens(data))
+    throw new Error(t('api.invalidResponse', { service: t('service.auth') }))
   return data
 }

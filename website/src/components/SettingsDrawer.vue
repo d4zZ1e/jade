@@ -31,6 +31,7 @@ import type { AnimationType } from '@/stores/settings'
 import { motionDistance, motionDuration, motionEasing, motionScale } from '@/theme/motion'
 import { themeColorPresets } from '@/theme/tokens'
 import type { ThemePalette } from '@/theme/tokens'
+import { t } from '@/i18n'
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{
@@ -43,17 +44,17 @@ const { mode, isDark } = storeToRefs(appearance)
 const settings = useWorkspaceSettingsStore()
 const reducedMotion = useReducedMotion()
 
-const modeOptions: readonly { value: ThemeMode; label: string; icon: string }[] = [
-  { value: 'light', label: '浅色', icon: 'sun' },
-  { value: 'dark', label: '深色', icon: 'moon' },
-  { value: 'system', label: '跟随系统', icon: 'system' },
-]
-const animationOptions: { label: string; value: AnimationType }[] = [
-  { label: '滑动淡入', value: 'slide' },
-  { label: '淡入淡出', value: 'fade' },
-  { label: '缩放淡入', value: 'zoom' },
-  { label: '无动画', value: 'none' },
-]
+const modeOptions = computed<readonly { value: ThemeMode; label: string; icon: string }[]>(() => [
+  { value: 'light', label: t('settings.themeMode.light'), icon: 'sun' },
+  { value: 'dark', label: t('settings.themeMode.dark'), icon: 'moon' },
+  { value: 'system', label: t('settings.themeMode.system'), icon: 'system' },
+])
+const animationOptions = computed<{ label: string; value: AnimationType }[]>(() => [
+  { label: t('settings.animation.slide'), value: 'slide' },
+  { label: t('settings.animation.fade'), value: 'fade' },
+  { label: t('settings.animation.zoom'), value: 'zoom' },
+  { label: t('settings.animation.none'), value: 'none' },
+])
 
 type SettingsTab = 'theme' | 'layout'
 const activeTab = ref<SettingsTab>('theme')
@@ -178,14 +179,14 @@ const setAnimationOpen = (value: boolean) => {
               <AppIcon name="settings" :size="20" />
             </span>
             <div>
-              <span class="settings-eyebrow">PERSONALIZE</span>
-              <strong>设置</strong>
+              <span class="settings-eyebrow">{{ t('settings.eyebrow') }}</span>
+              <strong>{{ t('settings.title') }}</strong>
             </div>
           </div>
           <button
             type="button"
             class="settings-close-button control-ripple"
-            aria-label="关闭设置"
+            :aria-label="t('settings.close')"
             @click="setShow(false)"
           >
             <AppIcon name="close" />
@@ -208,7 +209,7 @@ const setAnimationOpen = (value: boolean) => {
           id="settings-panel-theme"
           key="settings-theme-pane"
           name="theme"
-          tab="主题设置"
+          :tab="t('settings.tabTheme')"
           role="tabpanel"
           aria-labelledby="settings-tab-theme"
           :tab-props="tabPropsFor('theme')"
@@ -220,14 +221,14 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="sun" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-theme-mode-title">主题模式</h3>
-                  <p>选择工作台的明暗外观</p>
+                  <h3 id="settings-theme-mode-title">{{ t('settings.themeMode.title') }}</h3>
+                  <p>{{ t('settings.themeMode.description') }}</p>
                 </div>
               </div>
               <NRadioGroup
                 class="theme-mode-tabs"
                 name="drawer-theme-mode"
-                aria-label="主题模式"
+                :aria-label="t('settings.themeMode.title')"
                 :value="mode"
                 @update:value="setThemeMode"
               >
@@ -250,17 +251,21 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="palette" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-palette-title">主题配色</h3>
-                  <p>选用 Naive UI 常用色板，主色会同步到全部控件</p>
+                  <h3 id="settings-palette-title">{{ t('settings.palette.title') }}</h3>
+                  <p>{{ t('settings.palette.description') }}</p>
                 </div>
               </div>
-              <div class="palette-grid" role="group" aria-label="主题配色">
+              <div class="palette-grid" role="group" :aria-label="t('settings.palette.title')">
                 <button
                   v-for="preset in themeColorPresets"
                   :key="preset.value"
                   type="button"
                   class="palette-card control-ripple"
-                  :aria-label="`使用${preset.label}配色`"
+                  :aria-label="
+                    t('settings.palette.use', {
+                      label: t(preset.labelKey),
+                    })
+                  "
                   :aria-pressed="settings.palette === preset.value"
                   @click="selectPalette(preset.value)"
                 >
@@ -283,8 +288,8 @@ const setAnimationOpen = (value: boolean) => {
                     </span>
                   </span>
                   <span class="palette-copy">
-                    <strong>{{ preset.label }}</strong>
-                    <small>{{ preset.description }}</small>
+                    <strong>{{ t(preset.labelKey) }}</strong>
+                    <small>{{ t(preset.descriptionKey) }}</small>
                   </span>
                   <span v-if="settings.palette === preset.value" class="palette-check">
                     <AppIcon name="check" :size="13" />
@@ -299,8 +304,8 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="radius" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-radius-title">圆角</h3>
-                  <p>统一控件、面板与卡片的边角弧度</p>
+                  <h3 id="settings-radius-title">{{ t('settings.radius.title') }}</h3>
+                  <p>{{ t('settings.radius.description') }}</p>
                 </div>
               </div>
               <div class="radius-preview" aria-hidden="true">
@@ -308,29 +313,29 @@ const setAnimationOpen = (value: boolean) => {
                   class="radius-sample radius-sample-control"
                   :style="{ borderRadius: `${settings.radius}px` }"
                 >
-                  控件
+                  {{ t('settings.radius.sampleControl') }}
                 </span>
                 <span
                   class="radius-sample radius-sample-card"
                   :style="{ borderRadius: `${settings.radius}px` }"
                 >
-                  内容卡片
+                  {{ t('settings.radius.sampleCard') }}
                 </span>
               </div>
               <div class="slider-setting">
                 <div class="slider-meta">
-                  <span class="setting-label">圆角大小</span>
+                  <span class="setting-label">{{ t('settings.radius.size') }}</span>
                   <output class="value-pill">{{ settings.radius }}px</output>
                 </div>
                 <NSlider
                   key="radius-slider"
-                  v-slider-label="'圆角大小'"
+                  v-slider-label="t('settings.radius.size')"
                   :value="settings.radius"
                   :min="RADIUS_RANGE.min"
                   :max="RADIUS_RANGE.max"
                   :step="RADIUS_RANGE.step"
                   :tooltip="false"
-                  aria-label="圆角大小"
+                  :aria-label="t('settings.radius.size')"
                   @update:value="setRadius"
                 />
               </div>
@@ -342,7 +347,7 @@ const setAnimationOpen = (value: boolean) => {
           id="settings-panel-layout"
           key="settings-layout-pane"
           name="layout"
-          tab="框架布局"
+          :tab="t('settings.tabLayout')"
           role="tabpanel"
           aria-labelledby="settings-tab-layout"
           :tab-props="tabPropsFor('layout')"
@@ -354,32 +359,32 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="topbar" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-topbar-title">顶栏设置</h3>
-                  <p>控制工作台顶部导航区域</p>
+                  <h3 id="settings-topbar-title">{{ t('settings.topbar.title') }}</h3>
+                  <p>{{ t('settings.topbar.description') }}</p>
                 </div>
               </div>
               <div class="slider-setting">
                 <div class="slider-meta">
-                  <span class="setting-label">顶栏高度</span>
+                  <span class="setting-label">{{ t('settings.topbar.height') }}</span>
                   <output class="value-pill">{{ settings.topbar.height }}px</output>
                 </div>
                 <NSlider
                   key="topbar-height-slider"
-                  v-slider-label="'顶栏高度'"
+                  v-slider-label="t('settings.topbar.height')"
                   :value="settings.topbar.height"
                   :min="TOPBAR_HEIGHT_RANGE.min"
                   :max="TOPBAR_HEIGHT_RANGE.max"
                   :step="TOPBAR_HEIGHT_RANGE.step"
                   :tooltip="false"
-                  aria-label="顶栏高度"
+                  :aria-label="t('settings.topbar.height')"
                   @update:value="setTopbarHeight"
                 />
               </div>
               <div class="setting-row">
-                <span class="setting-label">显示顶栏</span>
+                <span class="setting-label">{{ t('settings.topbar.visible') }}</span>
                 <NSwitch
                   :value="settings.topbar.visible"
-                  aria-label="显示顶栏"
+                  :aria-label="t('settings.topbar.visible')"
                   @update:value="setTopbarVisible"
                 />
               </div>
@@ -391,23 +396,23 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="breadcrumb" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-breadcrumb-title">面包屑</h3>
-                  <p>调整当前位置提示的显示方式</p>
+                  <h3 id="settings-breadcrumb-title">{{ t('settings.breadcrumb.title') }}</h3>
+                  <p>{{ t('settings.breadcrumb.description') }}</p>
                 </div>
               </div>
               <div class="setting-row">
-                <span class="setting-label">显示面包屑</span>
+                <span class="setting-label">{{ t('settings.breadcrumb.visible') }}</span>
                 <NSwitch
                   :value="settings.breadcrumb.visible"
-                  aria-label="显示面包屑"
+                  :aria-label="t('settings.breadcrumb.visible')"
                   @update:value="setBreadcrumbVisible"
                 />
               </div>
               <div class="setting-row">
-                <span class="setting-label">显示面包屑图标</span>
+                <span class="setting-label">{{ t('settings.breadcrumb.showIcon') }}</span>
                 <NSwitch
                   :value="settings.breadcrumb.showIcon"
-                  aria-label="显示面包屑图标"
+                  :aria-label="t('settings.breadcrumb.showIcon')"
                   @update:value="setBreadcrumbIcon"
                 />
               </div>
@@ -419,49 +424,49 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="sidebar" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-sidebar-title">侧边栏</h3>
-                  <p>设置侧栏尺寸与折叠状态</p>
+                  <h3 id="settings-sidebar-title">{{ t('settings.sidebar.title') }}</h3>
+                  <p>{{ t('settings.sidebar.description') }}</p>
                 </div>
               </div>
               <div class="slider-setting">
                 <div class="slider-meta">
-                  <span class="setting-label">侧边栏宽度</span>
+                  <span class="setting-label">{{ t('settings.sidebar.width') }}</span>
                   <output class="value-pill">{{ settings.sidebar.width }}px</output>
                 </div>
                 <NSlider
                   key="sidebar-width-slider"
-                  v-slider-label="'侧边栏宽度'"
+                  v-slider-label="t('settings.sidebar.width')"
                   :value="settings.sidebar.width"
                   :min="SIDEBAR_WIDTH_RANGE.min"
                   :max="SIDEBAR_WIDTH_RANGE.max"
                   :step="SIDEBAR_WIDTH_RANGE.step"
                   :tooltip="false"
-                  aria-label="侧边栏宽度"
+                  :aria-label="t('settings.sidebar.width')"
                   @update:value="setSidebarWidth"
                 />
               </div>
               <div class="slider-setting">
                 <div class="slider-meta">
-                  <span class="setting-label">折叠宽度</span>
+                  <span class="setting-label">{{ t('settings.sidebar.collapsedWidth') }}</span>
                   <output class="value-pill">{{ settings.sidebar.collapsedWidth }}px</output>
                 </div>
                 <NSlider
                   key="sidebar-collapsed-width-slider"
-                  v-slider-label="'折叠宽度'"
+                  v-slider-label="t('settings.sidebar.collapsedWidth')"
                   :value="settings.sidebar.collapsedWidth"
                   :min="SIDEBAR_COLLAPSED_WIDTH_RANGE.min"
                   :max="SIDEBAR_COLLAPSED_WIDTH_RANGE.max"
                   :step="SIDEBAR_COLLAPSED_WIDTH_RANGE.step"
                   :tooltip="false"
-                  aria-label="折叠宽度"
+                  :aria-label="t('settings.sidebar.collapsedWidth')"
                   @update:value="setSidebarCollapsedWidth"
                 />
               </div>
               <div class="setting-row">
-                <span class="setting-label">折叠后显示菜单名</span>
+                <span class="setting-label">{{ t('settings.sidebar.showCollapsedLabel') }}</span>
                 <NSwitch
                   :value="settings.sidebar.showCollapsedLabel"
-                  aria-label="折叠后显示菜单名"
+                  :aria-label="t('settings.sidebar.showCollapsedLabel')"
                   @update:value="setCollapsedLabel"
                 />
               </div>
@@ -473,52 +478,52 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="footer" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-footer-title">底栏</h3>
-                  <p>控制底栏显示、定位与版权文案</p>
+                  <h3 id="settings-footer-title">{{ t('settings.footer.title') }}</h3>
+                  <p>{{ t('settings.footer.description') }}</p>
                 </div>
               </div>
               <div class="setting-row">
-                <span class="setting-label">显示底栏</span>
+                <span class="setting-label">{{ t('settings.footer.visible') }}</span>
                 <NSwitch
                   :value="settings.footer.visible"
-                  aria-label="显示底栏"
+                  :aria-label="t('settings.footer.visible')"
                   @update:value="setFooterVisible"
                 />
               </div>
               <div class="setting-row">
-                <span class="setting-label">固定底栏</span>
+                <span class="setting-label">{{ t('settings.footer.fixed') }}</span>
                 <NSwitch
                   :value="settings.footer.fixed"
                   :disabled="!settings.footer.visible"
-                  aria-label="固定底栏"
+                  :aria-label="t('settings.footer.fixed')"
                   @update:value="setFooterFixed"
                 />
               </div>
               <div class="slider-setting">
                 <div class="slider-meta">
-                  <span class="setting-label">底栏高度</span>
+                  <span class="setting-label">{{ t('settings.footer.height') }}</span>
                   <output class="value-pill">{{ settings.footer.height }}px</output>
                 </div>
                 <NSlider
                   key="footer-height-slider"
-                  v-slider-label="'底栏高度'"
+                  v-slider-label="t('settings.footer.height')"
                   :value="settings.footer.height"
                   :min="FOOTER_HEIGHT_RANGE.min"
                   :max="FOOTER_HEIGHT_RANGE.max"
                   :step="FOOTER_HEIGHT_RANGE.step"
                   :tooltip="false"
-                  aria-label="底栏高度"
+                  :aria-label="t('settings.footer.height')"
                   @update:value="setFooterHeight"
                 />
               </div>
               <div class="text-setting">
-                <span class="setting-label">底栏版权信息</span>
+                <span class="setting-label">{{ t('settings.footer.copyright') }}</span>
                 <NInput
                   :value="settings.footer.copyright"
                   :maxlength="COPYRIGHT_MAX_LENGTH"
-                  placeholder="输入底栏版权信息"
+                  :placeholder="t('settings.footer.copyrightPlaceholder')"
                   :input-props="{
-                    'aria-label': '底栏版权信息',
+                    'aria-label': t('settings.footer.copyright'),
                     autocomplete: 'off',
                     maxlength: COPYRIGHT_MAX_LENGTH,
                   }"
@@ -533,18 +538,18 @@ const setAnimationOpen = (value: boolean) => {
                   <AppIcon name="animation" :size="18" />
                 </span>
                 <div>
-                  <h3 id="settings-animation-title">动画</h3>
-                  <p>选择页面与设置标签切换时的过渡方式</p>
+                  <h3 id="settings-animation-title">{{ t('settings.animation.title') }}</h3>
+                  <p>{{ t('settings.animation.description') }}</p>
                 </div>
               </div>
               <div class="text-setting">
-                <span class="setting-label">动画类型</span>
+                <span class="setting-label">{{ t('settings.animation.type') }}</span>
                 <NSelect
-                  v-select-a11y="{ label: '动画类型', expanded: animationOpen }"
+                  v-select-a11y="{ label: t('settings.animation.type'), expanded: animationOpen }"
                   :value="settings.animation"
                   :options="animationOptions"
                   :show="animationOpen"
-                  :input-props="{ 'aria-label': '动画类型' }"
+                  :input-props="{ 'aria-label': t('settings.animation.type') }"
                   @update:value="setAnimation"
                   @update:show="setAnimationOpen"
                 />

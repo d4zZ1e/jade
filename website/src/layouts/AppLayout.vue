@@ -19,20 +19,32 @@ import WorkspaceSwitcher from '@/components/WorkspaceSwitcher.vue'
 import { rememberWorkspaceScroll } from '@/router/scroll-state'
 import { DEFAULT_WORKSPACE_SETTINGS, useWorkspaceSettingsStore } from '@/stores/settings'
 import { useAuthStore } from '@/stores/auth'
+import { currentLocale, setLocale, t } from '@/i18n'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const message = useMessage()
 const accountMenuOpen = ref(false)
-const accountOptions = [{ label: '退出登录', key: 'logout' }]
+const accountOptions = computed(() => [{ label: t('layout.logout'), key: 'logout' }])
 const accountNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
-const accountMenuProps = () => ({ role: 'menu', 'aria-label': '账户菜单' })
+const accountMenuProps = () => ({ role: 'menu', 'aria-label': t('layout.accountMenu') })
 const handleAccountAction = (key: string) => {
   if (key !== 'logout') return
   auth.logout()
-  message.success('已退出登录。')
+  message.success(t('layout.loggedOut'))
   void router.replace('/login')
+}
+const languageMenuOpen = ref(false)
+const languageOptions = computed(() => [
+  { label: t('layout.languageChinese'), key: 'zh-CN' },
+  { label: t('layout.languageEnglish'), key: 'en-US' },
+])
+const languageNodeProps = () => ({ role: 'menuitem', tabindex: -1 })
+const languageMenuProps = () => ({ role: 'menu', 'aria-label': t('layout.languageMenu') })
+const currentLanguageLabel = computed(() => (currentLocale.value === 'zh-CN' ? '中文' : 'English'))
+const handleLanguageAction = (key: string) => {
+  if (key === 'zh-CN' || key === 'en-US') setLocale(key)
 }
 const settings = useWorkspaceSettingsStore()
 const menuOpen = ref(false)
@@ -110,6 +122,9 @@ const shellStyle = computed<Record<string, string>>(() => {
 const isFluidContent = computed(
   () => route.meta.fullWidth === true || route.meta.workspaceScope !== undefined,
 )
+const routeTitle = computed(() =>
+  route.meta.titleKey ? t(route.meta.titleKey) : String(route.meta.title ?? ''),
+)
 </script>
 
 <template>
@@ -121,8 +136,8 @@ const isFluidContent = computed(
     }"
     :style="shellStyle"
   >
-    <a class="skip-link" href="#main-content">跳转到主内容</a>
-    <aside class="sidebar" aria-label="工作空间侧栏">
+    <a class="skip-link" href="#main-content">{{ t('layout.skipToContent') }}</a>
+    <aside class="sidebar" :aria-label="t('layout.sidebarAria')">
       <NScrollbar
         class="sidebar-scroll"
         content-class="sidebar-scroll-content"
@@ -155,16 +170,16 @@ const isFluidContent = computed(
         <template #trigger>
           <button
             class="sidebar-toggle control-ripple"
-            :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+            :aria-label="sidebarCollapsed ? t('layout.expandSidebar') : t('layout.collapseSidebar')"
             :aria-expanded="!sidebarCollapsed"
             aria-controls="sidebar-navigation"
             @click="toggleSidebar"
           >
             <AppIcon :name="sidebarCollapsed ? 'sidebarExpand' : 'sidebarCollapse'" />
-            <span v-if="!sidebarCollapsed">收起侧边栏</span>
+            <span v-if="!sidebarCollapsed">{{ t('layout.collapseSidebar') }}</span>
           </button>
         </template>
-        {{ sidebarCollapsed ? '展开侧边栏' : '收起侧边栏' }}
+        {{ sidebarCollapsed ? t('layout.expandSidebar') : t('layout.collapseSidebar') }}
       </NTooltip>
     </aside>
     <div class="workspace">
@@ -173,7 +188,7 @@ const isFluidContent = computed(
           <button
             ref="menuTrigger"
             class="icon-button menu-trigger control-ripple"
-            aria-label="打开导航"
+            :aria-label="t('layout.openNav')"
             :aria-expanded="menuOpen"
             @click="openMenu"
           >
@@ -183,7 +198,7 @@ const isFluidContent = computed(
             v-if="settings.breadcrumb.visible"
             class="breadcrumb"
             :class="{ 'has-icon': settings.breadcrumb.showIcon }"
-            aria-label="面包屑"
+            :aria-label="t('layout.breadcrumbAria')"
           >
             <AppIcon
               v-if="settings.breadcrumb.showIcon"
@@ -191,17 +206,17 @@ const isFluidContent = computed(
               name="home"
               :size="16"
             />
-            <span class="breadcrumb-root">工作空间</span>
+            <span class="breadcrumb-root">{{ t('layout.workspaceBreadcrumb') }}</span>
             <span class="breadcrumb-divider" aria-hidden="true">/</span>
-            <span class="breadcrumb-current" aria-current="page">{{ route.meta.title }}</span>
+            <span class="breadcrumb-current" aria-current="page">{{ routeTitle }}</span>
           </nav>
         </div>
         <div class="topbar-search control-ripple input-ripple-field">
           <NInput
             class="header-search-input"
-            placeholder="搜索"
+            :placeholder="t('layout.searchPlaceholder')"
             :theme-overrides="headerSearchThemeOverrides"
-            :input-props="{ 'aria-label': '全局搜索（暂未开放）', autocomplete: 'off' }"
+            :input-props="{ 'aria-label': t('layout.searchAria'), autocomplete: 'off' }"
           >
             <template #prefix>
               <AppIcon name="search" :size="18" />
@@ -219,21 +234,33 @@ const isFluidContent = computed(
             ref="settingsTrigger"
             type="button"
             class="header-action control-ripple"
-            aria-label="设置"
+            :aria-label="t('layout.settings')"
             aria-haspopup="dialog"
             :aria-expanded="settingsOpen"
             @click="openSettings"
           >
             <AppIcon name="settings" />
           </button>
-          <button
-            type="button"
-            class="header-action language-switch control-ripple"
-            aria-label="切换语言"
+          <NDropdown
+            v-model:show="languageMenuOpen"
+            trigger="click"
+            placement="bottom-end"
+            :options="languageOptions"
+            :node-props="languageNodeProps"
+            :menu-props="languageMenuProps"
+            @select="handleLanguageAction"
           >
-            <AppIcon name="language" />
-            <span class="language-label">中文</span>
-          </button>
+            <button
+              type="button"
+              class="header-action language-switch control-ripple"
+              :aria-label="t('layout.switchLanguage')"
+              aria-haspopup="menu"
+              :aria-expanded="languageMenuOpen"
+            >
+              <AppIcon name="language" />
+              <span class="language-label">{{ currentLanguageLabel }}</span>
+            </button>
+          </NDropdown>
           <NDropdown
             v-if="auth.hasSession"
             v-model:show="accountMenuOpen"
@@ -246,7 +273,7 @@ const isFluidContent = computed(
             <button
               type="button"
               class="avatar-button control-ripple"
-              :aria-label="`账户：${auth.displayName}`"
+              :aria-label="t('layout.accountAria', { name: auth.displayName })"
               aria-haspopup="menu"
               :aria-expanded="accountMenuOpen"
             >
@@ -255,7 +282,12 @@ const isFluidContent = computed(
               </NAvatar>
             </button>
           </NDropdown>
-          <button v-else type="button" class="avatar-button control-ripple" aria-label="账户：Jade">
+          <button
+            v-else
+            type="button"
+            class="avatar-button control-ripple"
+            :aria-label="t('layout.accountFallback')"
+          >
             <NAvatar round :size="28" class="header-avatar" aria-hidden="true">J</NAvatar>
           </button>
         </div>
@@ -270,7 +302,7 @@ const isFluidContent = computed(
           id="main-content"
           tabindex="-1"
           class="main-content"
-          :aria-label="String(route.meta.title)"
+          :aria-label="routeTitle"
           :class="{ 'main-content--fluid': isFluidContent }"
         >
           <slot />
@@ -293,7 +325,7 @@ const isFluidContent = computed(
       ref="settingsFallbackTrigger"
       type="button"
       class="settings-fab control-ripple"
-      aria-label="打开设置"
+      :aria-label="t('layout.openSettings')"
       aria-haspopup="dialog"
       @click="openSettings"
     >
@@ -311,7 +343,11 @@ const isFluidContent = computed(
         <template #header>
           <div class="drawer-header">
             <strong>{{ appTitle }}</strong>
-            <button class="icon-button control-ripple" aria-label="关闭导航" @click="closeMenu">
+            <button
+              class="icon-button control-ripple"
+              :aria-label="t('layout.closeNav')"
+              @click="closeMenu"
+            >
               <AppIcon name="close" />
             </button>
           </div>

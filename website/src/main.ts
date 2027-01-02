@@ -1,7 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
-import { appTitle } from '@/config/env'
 import '@/styles/global.css'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useWorkspaceSettingsStore } from '@/stores/settings'
@@ -10,8 +9,10 @@ import { applyDocumentTheme } from '@/theme/tokens'
 import { useAuthStore } from '@/stores/auth'
 import { configureAuthInterceptors } from '@/app/configure-http-auth'
 import { configureAuthGuard } from '@/router/auth'
+import { documentTitleFor, initializeLocale, t } from '@/i18n'
 
-document.title = `租户管理 · ${appTitle}`
+initializeLocale()
+document.title = documentTitleFor(t('nav.tenants'))
 const app = createApp(App)
 app.use(createPinia())
 const auth = useAuthStore()

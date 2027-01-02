@@ -8,6 +8,7 @@ import {
   updateMember,
 } from '@/api/members'
 import type { ApiError } from '@/api/client'
+import { t } from '@/i18n'
 import type { Member, MemberInput, MemberQuery, MemberStatus, Pagination } from '@/types/member'
 
 export type MemberActionKind = 'disable' | 'enable' | 'remove' | 'restore'
@@ -145,7 +146,7 @@ export const useMembers = () => {
 
   const saveMember = (input: MemberInput) => {
     if (!editorOpen.value || saving.value) return Promise.resolve(false)
-    return mutate((signal) => createMember(input, signal), '成员已添加，当前为启用状态。', true)
+    return mutate((signal) => createMember(input, signal), t('members.success.added'), true)
   }
   const confirmAction = () => {
     const current = action.value
@@ -154,22 +155,22 @@ export const useMembers = () => {
       case 'disable':
         return mutate(
           (signal) => updateMember(current.member.id, { status: 'disabled' }, signal),
-          '成员已停用。',
+          t('members.success.disabled'),
         )
       case 'enable':
         return mutate(
           (signal) => updateMember(current.member.id, { status: 'active' }, signal),
-          '成员已启用。',
+          t('members.success.enabled'),
         )
       case 'remove':
         return mutate(
           (signal) => updateMember(current.member.id, { status: 'removed' }, signal),
-          '成员已移除，可在“已移除”筛选中恢复。',
+          t('members.success.removed'),
         )
       case 'restore':
         return mutate(
           (signal) => restoreMember(current.member.id, signal),
-          '成员已恢复为启用状态。',
+          t('members.success.restored'),
         )
     }
   }

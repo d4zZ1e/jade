@@ -9,6 +9,8 @@ import {
   validateUsername,
 } from '@/types/user'
 import type { User, UserInput } from '@/types/user'
+import { t } from '@/i18n'
+import type { MessageKey } from '@/i18n'
 
 const props = defineProps<{
   user: User | null
@@ -23,38 +25,40 @@ const model = reactive<UserInput>({
   email: props.user?.email ?? '',
   display_name: props.user?.display_name ?? '',
 })
-const errors = reactive({ username: '', email: '', display_name: '' })
+const errors = reactive<{
+  username: MessageKey | ''
+  email: MessageKey | ''
+  display_name: MessageKey | ''
+}>({ username: '', email: '', display_name: '' })
 const summary = ref<HTMLElement>()
 const submitted = ref(false)
 const submittedUsername = ref('')
 const submittedEmail = ref('')
 const usernameConflictMessage = computed(() =>
   props.usernameConflict && submittedUsername.value === normalizeUsername(model.username)
-    ? '该用户名已存在，请使用其他用户名。'
+    ? t('userForm.usernameConflict')
     : '',
 )
 const emailConflictMessage = computed(() =>
   props.emailConflict && submittedEmail.value === normalizeEmail(model.email)
-    ? '该邮箱已被其他用户使用，请更换邮箱。'
+    ? t('userForm.emailConflict')
     : '',
 )
-const usernameError = computed(() => errors.username || usernameConflictMessage.value)
-const emailError = computed(() => errors.email || emailConflictMessage.value)
-const invalidFields = computed(() =>
-  (['username', 'email', 'display_name'] as const).filter((field) =>
-    field === 'username'
-      ? usernameError.value
-      : field === 'email'
-        ? emailError.value
-        : errors.display_name,
-  ),
+const usernameError = computed(
+  () => (errors.username ? t(errors.username) : '') || usernameConflictMessage.value,
 )
-const fieldError = (field: 'username' | 'email' | 'display_name') =>
-  field === 'username'
-    ? usernameError.value
-    : field === 'email'
-      ? emailError.value
-      : errors.display_name
+const emailError = computed(
+  () => (errors.email ? t(errors.email) : '') || emailConflictMessage.value,
+)
+const displayNameError = computed(() => (errors.display_name ? t(errors.display_name) : ''))
+const fieldError = (field: 'username' | 'email' | 'display_name') => {
+  if (field === 'username') return usernameError.value
+  if (field === 'email') return emailError.value
+  return displayNameError.value
+}
+const invalidFields = computed(() =>
+  (['username', 'email', 'display_name'] as const).filter((field) => Boolean(fieldError(field))),
+)
 const focusField = (field: string) => document.getElementById(`user-${field}`)?.focus()
 watch(
   () => props.usernameConflict,
@@ -75,14 +79,17 @@ watch(
   },
 )
 const validate = (field: 'username' | 'email' | 'display_name') => {
-  errors[field] =
-    field === 'username'
-      ? props.user
-        ? ''
-        : validateUsername(model.username)
-      : field === 'email'
-        ? validateEmail(model.email)
-        : validateDisplayName(model.display_name)
+  if (field === 'username') {
+    errors.username = props.user
+      ? ''
+      : validateUsername(model.username)
+        ? 'validation.username'
+        : ''
+  } else if (field === 'email') {
+    errors.email = validateEmail(model.email) ? 'validation.email' : ''
+  } else {
+    errors.display_name = validateDisplayName(model.display_name) ? 'validation.displayName' : ''
+  }
 }
 const handleSubmit = async () => {
   if (props.pending) return
@@ -106,7 +113,7 @@ const handleSubmit = async () => {
   <NAlert
     v-if="error && !usernameConflict && !emailConflict"
     type="error"
-    title="保存未完成"
+    :title="t('userForm.errorTitle')"
     class="form-error"
     role="alert"
   >
@@ -117,9 +124,9 @@ const handleSubmit = async () => {
     ref="summary"
     class="error-summary"
     tabindex="-1"
-    aria-label="请修正表单错误"
+    :aria-label="t('common.fixFormErrors')"
   >
-    <p>请修正以下内容：</p>
+    <p>{{ t('common.fixFollowing') }}</p>
     <ul>
       <li v-for="field in invalidFields" :key="field">
         <a :href="`#user-${field}`" @click.prevent="focusField(field)">{{ fieldError(field) }}</a>
@@ -128,7 +135,7 @@ const handleSubmit = async () => {
   </div>
   <NForm novalidate :disabled="pending" :aria-busy="pending" @submit.prevent="handleSubmit">
     <NFormItem
-      label="用户名"
+      :label="t('userForm.usernameLabel')"
       :required="!user"
       :label-props="{ for: 'user-username' }"
       :validation-status="usernameError ? 'error' : undefined"
@@ -140,10 +147,10 @@ const handleSubmit = async () => {
         <NInput
           v-model:value="model.username"
           :disabled="Boolean(user) || pending"
-          placeholder="例如：alice.admin"
+          :placeholder="t('userForm.usernamePlaceholder')"
           :input-props="{
             id: 'user-username',
-            'aria-label': '用户名',
+            'aria-label': t('userForm.usernameLabel'),
             required: !user,
             'aria-invalid': Boolean(usernameError),
             'aria-describedby': usernameError ? 'user-username-error' : 'user-username-help',
@@ -158,16 +165,12 @@ const handleSubmit = async () => {
       <template #feedback>
         <span v-if="usernameError" id="user-username-error">{{ usernameError }}</span>
         <span v-else id="user-username-help">
-          {{
-            user
-              ? '用户名创建后不可修改。'
-              : '3–32 位字母、数字、点、下划线或连字符，大写字母自动转为小写。'
-          }}
+          {{ user ? t('userForm.usernameHelpEdit') : t('userForm.usernameHelpCreate') }}
         </span>
       </template>
     </NFormItem>
     <NFormItem
-      label="邮箱"
+      :label="t('userForm.emailLabel')"
       required
       :label-props="{ for: 'user-email' }"
       :validation-status="emailError ? 'error' : undefined"
@@ -179,7 +182,7 @@ const handleSubmit = async () => {
           placeholder="name@example.com"
           :input-props="{
             id: 'user-email',
-            'aria-label': '邮箱',
+            'aria-label': t('userForm.emailLabel'),
             required: true,
             'aria-invalid': Boolean(emailError),
             'aria-describedby': emailError ? 'user-email-error' : 'user-email-help',
@@ -193,27 +196,27 @@ const handleSubmit = async () => {
       </div>
       <template #feedback>
         <span v-if="emailError" id="user-email-error">{{ emailError }}</span>
-        <span v-else id="user-email-help">5–254 个字符的有效邮箱地址，大写字母自动转为小写。</span>
+        <span v-else id="user-email-help">{{ t('userForm.emailHelp') }}</span>
       </template>
     </NFormItem>
     <NFormItem
-      label="显示名称"
+      :label="t('userForm.displayNameLabel')"
       :label-props="{ for: 'user-display-name' }"
-      :validation-status="errors.display_name ? 'error' : undefined"
+      :validation-status="displayNameError ? 'error' : undefined"
     >
       <div
         class="control-ripple input-ripple-field"
-        :class="{ 'is-error': Boolean(errors.display_name) }"
+        :class="{ 'is-error': Boolean(displayNameError) }"
       >
         <NInput
           v-model:value="model.display_name"
           :disabled="pending"
-          placeholder="可选，例如：Alice"
+          :placeholder="t('userForm.displayNamePlaceholder')"
           :input-props="{
             id: 'user-display-name',
-            'aria-label': '显示名称',
-            'aria-invalid': Boolean(errors.display_name),
-            'aria-describedby': errors.display_name
+            'aria-label': t('userForm.displayNameLabel'),
+            'aria-invalid': Boolean(displayNameError),
+            'aria-describedby': displayNameError
               ? 'user-display-name-error'
               : 'user-display-name-help',
             autocomplete: 'off',
@@ -223,19 +226,19 @@ const handleSubmit = async () => {
         />
       </div>
       <template #feedback>
-        <span v-if="errors.display_name" id="user-display-name-error">
-          {{ errors.display_name }}
+        <span v-if="displayNameError" id="user-display-name-error">
+          {{ displayNameError }}
         </span>
-        <span v-else id="user-display-name-help">
-          可选，最多 100 个字符；留空则不设置显示名称。
-        </span>
+        <span v-else id="user-display-name-help">{{ t('userForm.displayNameHelp') }}</span>
       </template>
     </NFormItem>
-    <p v-if="!user" class="muted form-note">新用户创建后默认启用。</p>
+    <p v-if="!user" class="muted form-note">{{ t('userForm.note') }}</p>
     <div class="button-row form-actions">
-      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">取消</NButton>
+      <NButton attr-type="button" :disabled="pending" @click="emit('cancel')">
+        {{ t('common.cancel') }}
+      </NButton>
       <NButton type="primary" attr-type="submit" :loading="pending" :disabled="pending">
-        {{ user ? '保存修改' : '创建用户' }}
+        {{ user ? t('userForm.save') : t('userForm.create') }}
       </NButton>
     </div>
   </NForm>

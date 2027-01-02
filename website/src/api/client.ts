@@ -1,6 +1,7 @@
 import axios, { AxiosHeaders, CanceledError } from 'axios'
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { apiBaseUrl } from '@/config/env'
+import { locale, t } from '@/i18n'
 
 export interface ApiError extends Error {
   status: number
@@ -13,18 +14,23 @@ export interface ApiResponse<T> extends AxiosResponse<T> {
   pagination?: unknown
 }
 
+export const isInvalidResponseError = (error: unknown): error is Error =>
+  error instanceof Error &&
+  (error.message.includes('响应格式异常') ||
+    (error.message.includes('Invalid ') && error.message.includes('service response')))
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const errorMessages: Record<string, string> = {
-  'AUTH.INVALID_CREDENTIALS': '用户名或密码不正确，请检查后重试。',
-  'AUTH.INVALID_REFRESH_TOKEN': '登录已过期，请重新登录。',
-  'AUTH.AUTHENTICATION_REQUIRED': '请先登录后再继续。',
-  'TENANT.ACCESS_DENIED': '当前账号无法访问该租户，请确认租户状态与成员权限。',
-  'COMMON.BAD_REQUEST': '登录信息格式不正确，请检查后重试。',
-  'COMMON.RATE_LIMITED': '登录尝试过于频繁，请稍后重试。',
-  'COMMON.UNAVAILABLE': '认证服务暂不可用，请稍后重试。',
-}
+const errorMessageKeys = {
+  'AUTH.INVALID_CREDENTIALS': 'api.auth.invalidCredentials',
+  'AUTH.INVALID_REFRESH_TOKEN': 'api.auth.invalidRefreshToken',
+  'AUTH.AUTHENTICATION_REQUIRED': 'api.auth.authRequired',
+  'TENANT.ACCESS_DENIED': 'api.auth.tenantAccessDenied',
+  'COMMON.BAD_REQUEST': 'api.auth.badRequest',
+  'COMMON.RATE_LIMITED': 'api.auth.rateLimited',
+  'COMMON.UNAVAILABLE': 'api.auth.unavailable',
+} as const
 
 interface HttpAuth {
   getSessionVersion: () => number
@@ -66,14 +72,14 @@ const requiresAuth = (config: InternalAxiosRequestConfig): boolean => {
 
 const assertRequestActive = (config: AuthRequestConfig, handlers: HttpAuth, version: number) => {
   if (config.signal?.aborted || handlers.getSessionVersion() !== version) {
-    throw new CanceledError('请求已取消或登录会话已变更。')
+    throw new CanceledError(t('api.auth.cancelled'))
   }
 }
 
 httpClient.interceptors.request.use(
   async (config: AuthRequestConfig) => {
     config.headers.set('Accept', 'application/json')
-    config.headers.set('Accept-Language', 'zh-CN')
+    config.headers.set('Accept-Language', locale.value)
     if (config.data !== undefined) config.headers.set('Content-Type', 'application/json')
     const handlers = authHandlers
     if (handlers && requiresAuth(config)) {
@@ -89,7 +95,7 @@ httpClient.interceptors.request.use(
       }
       if (!token) {
         await handlers.onSessionExpired(version)
-        throw new CanceledError('登录已过期，请重新登录。')
+        throw new CanceledError(t('api.auth.sessionExpired'))
       }
       assertRequestActive(config, handlers, version)
       config.headers.set('Authorization', `Bearer ${token}`)
@@ -103,7 +109,7 @@ httpClient.interceptors.response.use(
   (response) => {
     const payload: unknown = response.data
     if (!isRecord(payload) || payload.code !== 200 || !('data' in payload)) {
-      throw new Error('认证服务响应格式异常，请稍后重试。')
+      throw new Error(t('api.invalidResponse', { service: t('service.auth') }))
     }
     // 保留 AxiosResponse 类型与 HTTP 元信息，data 统一解包为 IAM 业务数据。
     response.data = payload.data
@@ -137,7 +143,7 @@ httpClient.interceptors.response.use(
         }
         if (!token) {
           await handlers.onSessionExpired(version)
-          throw new CanceledError('登录已过期，请重新登录。')
+          throw new CanceledError(t('api.auth.sessionExpired'))
         }
         assertRequestActive(config, handlers, version)
         config.headers.set('Authorization', `Bearer ${token}`)
@@ -153,13 +159,14 @@ httpClient.interceptors.response.use(
           ? headers.get('Retry-After')
           : (headers['retry-after'] ?? headers['Retry-After']),
       )
+      const mappedKey = code ? errorMessageKeys[code as keyof typeof errorMessageKeys] : undefined
       const message =
-        (code && errorMessages[code]) ||
+        (mappedKey ? t(mappedKey) : undefined) ||
         (status === 429
-          ? errorMessages['COMMON.RATE_LIMITED']!
+          ? t('api.auth.rateLimited')
           : status >= 500
-            ? '认证服务暂不可用，请稍后重试。'
-            : '登录处理未完成，请重试。')
+            ? t('api.auth.unavailable')
+            : t('api.auth.genericFailure'))
       // 不将携带请求凭据的 Axios config/request 放入业务错误对象。
       return Promise.reject(
         Object.assign(new Error(message), {
@@ -174,10 +181,10 @@ httpClient.interceptors.response.use(
       )
     }
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-      return Promise.reject(new Error('登录请求超时，请重试。'))
+      return Promise.reject(new Error(t('api.auth.timeout')))
     }
     if (error.code === 'ERR_NETWORK' || error.request) {
-      return Promise.reject(new Error('无法连接认证服务，请检查网络后重试。'))
+      return Promise.reject(new Error(t('api.auth.network')))
     }
     return Promise.reject(error)
   },

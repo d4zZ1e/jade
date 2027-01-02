@@ -108,6 +108,14 @@ macOS / Apple Silicon，Node 22.24.0，pnpm 11.13.0，Chromium 161.0.8219.4（Pl
 - 自动检查：`vue-tsc --noEmit -p tsconfig.json`、ESLint（`--max-warnings 0`）、Prettier 检查、Vitest（31 个测试文件、584 项）与 Vite 生产构建通过；`tests/unit/providers.test.ts` 新增主题切换期间暂停并在两帧后恢复过渡的回归用例。
 - 范围与限制：本机 Playwright 缓存的 Chromium 版本不匹配，未重新运行完整 E2E 套件；替代使用系统 Chrome 通过静态路由加载生产构建完成帧采样。未另行执行真机触屏、Safari／Firefox 或手动浏览器缩放验收。
 
+## 前端 i18n 验收（2027-01-02）
+
+- 实现范围：新增轻量 i18n 核心与中英文词典，仅支持 `zh-CN`（默认）和 `en-US`；语言偏好保存于 `jade-scaffold:locale:v1`，损坏或不支持的值回退简体中文，存储不可用时仅影响持久化。顶栏语言菜单即时切换，文档 `lang`、标题与描述、日期与数字格式、Naive UI 组件语言和请求 `Accept-Language` 同步更新。
+- 全量接入：登录、工作空间选择、导航与布局、设置抽屉、租户、用户、角色、成员、租户总览、403／404、表单校验、弹窗、通知与 API 错误文案均接入词典；静态列、选项和状态标签使用响应式翻译，表单校验与可控冲突提示保留语义键，切换语言后即时重译。
+- 工程检查：使用本地二进制执行 `vue-tsc --noEmit -p tsconfig.json`、ESLint（`--max-warnings 0`）、Prettier 检查与 Vite 生产构建，均通过；Vitest 共 32 个测试文件、592 项全部通过。当前环境 `pnpm` 因注册表签名校验失败无法运行，故直接执行 `node_modules/.bin` 下的检查命令。
+- 浏览器回归：本机 Playwright 缓存缺少对应 Chromium，临时复用系统 Chrome 执行；新增 `tests/e2e/i18n.spec.ts` 在桌面与 375px 移动项目共 4 项全部通过，覆盖即时切换、导航／表格／按钮／校验文案、刷新保持、切回简体中文及独立登录页恢复已存英文偏好。完整 E2E 为 205 项通过、6 项按设计跳过、1 项 `appearance.spec.ts` 加载时序偶发失败，单独重跑通过；临时配置已删除。
+- 范围与限制：未验证 Firefox、Safari、真机触屏或额外语言；用户输入、业务数据、品牌商标语、设计性英文眉题与 `403`／`404` 状态码装饰保持原文，不作为业务文案翻译。历史 API 错误文本不追溯重译，新请求和新错误使用当前语言。
+
 ## 能力与实现对应
 
 | 能力                   | 实现位置                                                          | 验证依据                                                                 |

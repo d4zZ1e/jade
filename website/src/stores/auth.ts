@@ -8,6 +8,7 @@ import {
   switchTenant,
 } from '@/api/auth'
 import { isRecord } from '@/api/client'
+import { t } from '@/i18n'
 import type { LoginCredentials, LoginResponse, Workspace, WorkspaceUser } from '@/types/login'
 
 export const AUTH_SESSION_KEY = 'jade-scaffold:auth:v1'
@@ -206,7 +207,7 @@ export const useAuthStore = defineStore('auth', () => {
         return false
       }
       if (!switched.workspaces.some((workspace) => workspace.id === only.id))
-        throw new Error('目标工作空间已不可用，请重新登录后再试。')
+        throw new Error(t('api.workspaceUnavailable'))
       revision += 1
       refreshing = undefined
       saveSession(
@@ -245,7 +246,7 @@ export const useAuthStore = defineStore('auth', () => {
     const result = await switchTenant(target.tenantId, signal)
     if (current !== revision) return false
     if (!result.workspaces.some((workspace) => workspace.id === target.id))
-      throw new Error('目标工作空间已不可用，请重新登录后再试。')
+      throw new Error(t('api.workspaceUnavailable'))
     revision += 1
     refreshing = undefined
     saveSession(

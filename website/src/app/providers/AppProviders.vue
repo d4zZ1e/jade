@@ -6,12 +6,15 @@ import {
   NGlobalStyle,
   NMessageProvider,
   darkTheme,
+  dateEnUS,
   dateZhCN,
+  enUS,
   zhCN,
 } from 'naive-ui'
 import { LazyMotion, MotionConfig, domAnimation } from 'motion-v'
 import { applyDocumentTheme, getThemeOverrides } from '@/theme/tokens'
 import type { ThemePalette, ThemeVariant } from '@/theme/tokens'
+import { currentLocale } from '@/i18n'
 
 const props = withDefaults(
   defineProps<{
@@ -27,6 +30,8 @@ const props = withDefaults(
   },
 )
 const theme = computed(() => (props.dark ? 'dark' : 'light'))
+const naiveLocale = computed(() => (currentLocale.value === 'en-US' ? enUS : zhCN))
+const naiveDateLocale = computed(() => (currentLocale.value === 'en-US' ? dateEnUS : dateZhCN))
 const coarsePointer = useMediaQuery('(pointer: coarse)')
 const overrides = computed(() =>
   getThemeOverrides(theme.value, props.variant, props.palette, props.radius, coarsePointer.value),
@@ -39,8 +44,8 @@ watchEffect(() => applyDocumentTheme(theme.value, props.variant, props.palette, 
   <NConfigProvider
     :theme="theme === 'dark' ? darkTheme : null"
     :theme-overrides="overrides"
-    :locale="zhCN"
-    :date-locale="dateZhCN"
+    :locale="naiveLocale"
+    :date-locale="naiveDateLocale"
   >
     <NMessageProvider :max="3" placement="top">
       <MotionConfig reduced-motion="user">

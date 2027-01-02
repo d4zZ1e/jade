@@ -8,6 +8,7 @@ import { useOperationMessage } from '@/composables/useOperationMessage'
 import { useTenantOverview } from '@/composables/useTenantOverview'
 import { navigationFor, TENANT_WORKSPACE_PATH } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { formatDate, formatDateTime, formatNumber, t } from '@/i18n'
 
 const auth = useAuthStore()
 const { overview, loading, error, load, reset } = useTenantOverview()
@@ -15,22 +16,8 @@ const message = useOperationMessage()
 const showLoading = useDelayedLoading(loading)
 const refresh = async () => {
   if (loading.value) return
-  if (await load()) message.success('租户总览已刷新。')
+  if (await load()) message.success(t('overview.refreshed'))
 }
-const numberFormatter = new Intl.NumberFormat('zh-CN')
-const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
 
 const workspaceKey = computed(() => {
   const workspace = auth.currentWorkspace
@@ -47,39 +34,41 @@ watch(
   { immediate: true },
 )
 
-const statusLabel = computed(() => (overview.value?.status === 'active' ? '已启用' : '已停用'))
-const statusAriaLabel = computed(
-  () => `租户状态：${overview.value?.status === 'active' ? '已启用' : '已停用'}`,
+const statusLabel = computed(() =>
+  overview.value?.status === 'active' ? t('common.active') : t('common.disabled'),
 )
+const statusAriaLabel = computed(() => t('overview.statusAria', { status: statusLabel.value }))
 const runtimeLabel = computed(() => {
   if (!overview.value) return '—'
   const total = overview.value.runtime_seconds
-  if (total < 60) return '不足 1 分钟'
+  if (total < 60) return t('overview.runtimeLessThanMinute')
   const days = Math.floor(total / 86400)
   const hours = Math.floor((total % 86400) / 3600)
   const minutes = Math.floor((total % 3600) / 60)
-  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`
-  if (hours > 0) return minutes > 0 ? `${hours} 小时 ${minutes} 分钟` : `${hours} 小时`
-  return `${minutes} 分钟`
+  if (days > 0)
+    return hours > 0
+      ? t('overview.durationDaysHours', { days, hours })
+      : t('overview.durationDays', { days })
+  if (hours > 0)
+    return minutes > 0
+      ? t('overview.durationHoursMinutes', { hours, minutes })
+      : t('overview.durationHours', { hours })
+  return t('overview.durationMinutes', { minutes })
 })
-const createdAt = computed(() =>
-  overview.value ? dateFormatter.format(new Date(overview.value.created_at)) : '—',
-)
-const updatedAt = computed(() =>
-  overview.value ? dateTimeFormatter.format(new Date(overview.value.updated_at)) : '—',
-)
+const createdAt = computed(() => (overview.value ? formatDate(overview.value.created_at) : '—'))
+const updatedAt = computed(() => (overview.value ? formatDateTime(overview.value.updated_at) : '—'))
 const quickLinks = computed(() =>
   navigationFor('TENANT', auth.permissions).filter((item) => item.path !== TENANT_WORKSPACE_PATH),
 )
-const formatCount = (value: number) => numberFormatter.format(value)
+const formatCount = (value: number) => formatNumber(value)
 </script>
 
 <template>
   <div class="tenant-overview">
-    <h1 class="sr-only">租户总览</h1>
+    <h1 class="sr-only">{{ t('nav.overview') }}</h1>
 
     <div v-if="showLoading && !overview" class="overview-loading" role="status" aria-live="polite">
-      <span class="sr-only">正在加载租户总览…</span>
+      <span class="sr-only">{{ t('overview.loadingAria') }}</span>
       <div class="panel hero-card skeleton-hero" aria-hidden="true">
         <NSkeleton circle :width="44" :height="44" />
         <div class="skeleton-copy">
@@ -101,19 +90,19 @@ const formatCount = (value: number) => numberFormatter.format(value)
     </div>
 
     <section v-else-if="error && !overview" class="panel overview-error-panel">
-      <NAlert type="error" title="租户总览加载失败" role="alert">
+      <NAlert type="error" :title="t('overview.loadFailed')" role="alert">
         <div class="error-body">
           <p>{{ error }}</p>
-          <NButton size="small" @click="refresh">重试</NButton>
+          <NButton size="small" @click="refresh">{{ t('common.retry') }}</NButton>
         </div>
       </NAlert>
     </section>
 
     <template v-else-if="overview">
-      <NAlert v-if="error" type="error" title="租户总览加载失败" role="alert">
+      <NAlert v-if="error" type="error" :title="t('overview.loadFailed')" role="alert">
         <div class="error-body">
           <p>{{ error }}</p>
-          <NButton size="small" @click="refresh">重试</NButton>
+          <NButton size="small" @click="refresh">{{ t('common.retry') }}</NButton>
         </div>
       </NAlert>
       <section class="panel hero-card" aria-labelledby="tenant-overview-name">
@@ -134,24 +123,24 @@ const formatCount = (value: number) => numberFormatter.format(value)
             <p class="hero-meta">
               <code>{{ overview.code }}</code>
               <span class="meta-divider" aria-hidden="true">·</span>
-              <span>已运行 {{ runtimeLabel }}</span>
+              <span>{{ t('overview.runtimeLabel', { duration: runtimeLabel }) }}</span>
             </p>
           </div>
         </div>
         <NButton size="small" :loading="showLoading" :disabled="loading" @click="refresh">
-          刷新
+          {{ t('common.refresh') }}
         </NButton>
       </section>
 
-      <section class="metric-grid" aria-label="租户关键指标">
+      <section class="metric-grid" :aria-label="t('overview.metricsAria')">
         <article class="panel metric-card">
           <div class="metric-head">
             <span class="metric-icon"><AppIcon name="member" :size="17" /></span>
-            <h3 class="metric-label">成员</h3>
+            <h3 class="metric-label">{{ t('overview.members') }}</h3>
           </div>
           <p class="metric-value">
             {{ formatCount(overview.member_count) }}
-            <span class="metric-unit">人</span>
+            <span class="metric-unit">{{ t('overview.membersUnit') }}</span>
           </p>
           <div class="metric-bar" aria-hidden="true">
             <span class="segment-active" :style="{ flexGrow: overview.active_member_count }"></span>
@@ -164,17 +153,17 @@ const formatCount = (value: number) => numberFormatter.format(value)
           <div class="metric-breakdown">
             <span class="breakdown-item">
               <i class="breakdown-dot is-active" aria-hidden="true"></i>
-              启用
+              {{ t('overview.breakdownActive') }}
               <b>{{ formatCount(overview.active_member_count) }}</b>
             </span>
             <span class="breakdown-item">
               <i class="breakdown-dot is-disabled" aria-hidden="true"></i>
-              停用
+              {{ t('overview.breakdownDisabled') }}
               <b>{{ formatCount(overview.disabled_member_count) }}</b>
             </span>
             <span class="breakdown-item">
               <i class="breakdown-dot is-muted" aria-hidden="true"></i>
-              移除
+              {{ t('overview.breakdownRemoved') }}
               <b>{{ formatCount(overview.removed_member_count) }}</b>
             </span>
           </div>
@@ -183,11 +172,11 @@ const formatCount = (value: number) => numberFormatter.format(value)
         <article class="panel metric-card">
           <div class="metric-head">
             <span class="metric-icon"><AppIcon name="role" :size="17" /></span>
-            <h3 class="metric-label">角色</h3>
+            <h3 class="metric-label">{{ t('overview.roles') }}</h3>
           </div>
           <p class="metric-value">
             {{ formatCount(overview.role_count) }}
-            <span class="metric-unit">个</span>
+            <span class="metric-unit">{{ t('overview.rolesUnit') }}</span>
           </p>
           <div class="metric-bar" aria-hidden="true">
             <span class="segment-active" :style="{ flexGrow: overview.active_role_count }"></span>
@@ -199,20 +188,20 @@ const formatCount = (value: number) => numberFormatter.format(value)
           <div class="metric-breakdown">
             <span class="breakdown-item">
               <i class="breakdown-dot is-active" aria-hidden="true"></i>
-              启用
+              {{ t('overview.breakdownActive') }}
               <b>{{ formatCount(overview.active_role_count) }}</b>
             </span>
             <span class="breakdown-item">
               <i class="breakdown-dot is-disabled" aria-hidden="true"></i>
-              停用
+              {{ t('overview.breakdownDisabled') }}
               <b>{{ formatCount(overview.disabled_role_count) }}</b>
             </span>
           </div>
           <p class="metric-foot">
-            系统
+            {{ t('overview.system') }}
             <b>{{ formatCount(overview.system_role_count) }}</b>
             <span aria-hidden="true">·</span>
-            自定义
+            {{ t('overview.custom') }}
             <b>{{ formatCount(overview.custom_role_count) }}</b>
           </p>
         </article>
@@ -220,60 +209,60 @@ const formatCount = (value: number) => numberFormatter.format(value)
         <article class="panel metric-card">
           <div class="metric-head">
             <span class="metric-icon"><AppIcon name="lock" :size="17" /></span>
-            <h3 class="metric-label">可用权限</h3>
+            <h3 class="metric-label">{{ t('overview.permissions') }}</h3>
           </div>
           <p class="metric-value">
             {{ formatCount(overview.available_permission_count) }}
-            <span class="metric-unit">项</span>
+            <span class="metric-unit">{{ t('overview.permissionsUnit') }}</span>
           </p>
           <p class="metric-foot">
-            已授予
+            {{ t('overview.granted') }}
             <b>{{ formatCount(overview.role_permission_grant_count) }}</b>
-            项
+            {{ t('overview.grantedCountSuffix') }}
           </p>
         </article>
 
         <article class="panel metric-card">
           <div class="metric-head">
             <span class="metric-icon"><AppIcon name="check" :size="17" /></span>
-            <h3 class="metric-label">角色分配</h3>
+            <h3 class="metric-label">{{ t('overview.assignments') }}</h3>
           </div>
           <p class="metric-value">
             {{ formatCount(overview.member_role_assignment_count) }}
-            <span class="metric-unit">项</span>
+            <span class="metric-unit">{{ t('overview.assignmentsUnit') }}</span>
           </p>
-          <p class="metric-foot">成员与角色关联</p>
+          <p class="metric-foot">{{ t('overview.assignmentFoot') }}</p>
         </article>
       </section>
 
       <div class="overview-lower" :class="{ 'has-quick-links': quickLinks.length > 0 }">
         <section class="panel info-card" aria-labelledby="tenant-info-title">
-          <h2 id="tenant-info-title" class="section-title">租户信息</h2>
+          <h2 id="tenant-info-title" class="section-title">{{ t('overview.infoTitle') }}</h2>
           <dl class="tenant-facts">
             <div class="tenant-fact">
-              <dt>租户 ID</dt>
+              <dt>{{ t('common.tenantId') }}</dt>
               <dd>
                 <code>{{ overview.tenant_id }}</code>
               </dd>
             </div>
             <div class="tenant-fact">
-              <dt>租户编码</dt>
+              <dt>{{ t('common.tenantCode') }}</dt>
               <dd>
                 <code>{{ overview.code }}</code>
               </dd>
             </div>
             <div class="tenant-fact">
-              <dt>创建时间</dt>
+              <dt>{{ t('overview.createdAt') }}</dt>
               <dd>
-                <time :datetime="overview.created_at" title="按浏览器所在时区显示">
+                <time :datetime="overview.created_at" :title="t('common.overviewTimezoneHint')">
                   {{ createdAt }}
                 </time>
               </dd>
             </div>
             <div class="tenant-fact">
-              <dt>最近更新</dt>
+              <dt>{{ t('overview.updatedAt') }}</dt>
               <dd>
-                <time :datetime="overview.updated_at" title="按浏览器所在时区显示">
+                <time :datetime="overview.updated_at" :title="t('common.overviewTimezoneHint')">
                   {{ updatedAt }}
                 </time>
               </dd>
@@ -286,8 +275,10 @@ const formatCount = (value: number) => numberFormatter.format(value)
           class="panel quick-links-card"
           aria-labelledby="tenant-quick-links-title"
         >
-          <h2 id="tenant-quick-links-title" class="section-title">快捷入口</h2>
-          <nav class="quick-links" aria-label="租户快捷入口">
+          <h2 id="tenant-quick-links-title" class="section-title">
+            {{ t('overview.quickLinksTitle') }}
+          </h2>
+          <nav class="quick-links" :aria-label="t('overview.quickLinksAria')">
             <RouterLink
               v-for="item in quickLinks"
               :key="item.path"
@@ -295,7 +286,7 @@ const formatCount = (value: number) => numberFormatter.format(value)
               class="quick-link control-ripple"
             >
               <span class="quick-link-icon"><AppIcon :name="item.icon" :size="17" /></span>
-              <span class="quick-link-title">{{ item.title }}</span>
+              <span class="quick-link-title">{{ t(item.titleKey) }}</span>
               <AppIcon class="quick-link-arrow" name="arrow" :size="16" />
             </RouterLink>
           </nav>

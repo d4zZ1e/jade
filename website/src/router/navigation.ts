@@ -1,9 +1,11 @@
 import type { RouteComponent, RouteRecordRaw } from 'vue-router'
 import type { WorkspaceScope } from '@/types/login'
+import type { MessageKey } from '@/i18n'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
+    titleKey?: MessageKey
     layout?: 'auth'
     fullWidth?: boolean
     workspaceScope?: WorkspaceScope
@@ -20,8 +22,10 @@ export const FORBIDDEN_PATH = '/forbidden'
 export interface NavigationItem {
   path: string
   title: string
+  titleKey: MessageKey
   icon: string
   description: string
+  descriptionKey: MessageKey
   scope: WorkspaceScope
   permission?: string
 }
@@ -40,8 +44,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'tenants',
     path: DEFAULT_WORKSPACE_PATH,
     title: '租户管理',
+    titleKey: 'nav.tenants',
     icon: 'tenant',
     description: '租户信息与启停管理',
+    descriptionKey: 'nav.tenantsDescription',
     scope: 'PLATFORM',
     permission: 'platform:tenant:read',
     component: () => import('@/views/TenantsView.vue'),
@@ -50,8 +56,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'users',
     path: '/users',
     title: '用户管理',
+    titleKey: 'nav.users',
     icon: 'user',
     description: '用户信息与启停管理',
+    descriptionKey: 'nav.usersDescription',
     scope: 'PLATFORM',
     permission: 'platform:user:read',
     component: () => import('@/views/UsersView.vue'),
@@ -60,8 +68,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'roles',
     path: '/roles',
     title: '角色管理',
+    titleKey: 'nav.roles',
     icon: 'role',
     description: '平台角色与启停管理',
+    descriptionKey: 'nav.rolesDescription',
     scope: 'PLATFORM',
     permission: 'platform:role:read',
     component: () => import('@/views/RolesView.vue'),
@@ -70,8 +80,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'workspace-overview',
     path: TENANT_WORKSPACE_PATH,
     title: '租户总览',
+    titleKey: 'nav.overview',
     icon: 'workspace',
     description: '当前租户信息与关键指标',
+    descriptionKey: 'nav.overviewDescription',
     scope: 'TENANT',
     permission: 'iam:overview:read',
     component: () => import('@/views/WorkspaceOverviewView.vue'),
@@ -80,8 +92,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'members',
     path: '/members',
     title: '成员管理',
+    titleKey: 'nav.members',
     icon: 'member',
     description: '当前租户成员与状态管理',
+    descriptionKey: 'nav.membersDescription',
     scope: 'TENANT',
     permission: 'iam:member:read',
     component: () => import('@/views/MembersView.vue'),
@@ -90,8 +104,10 @@ export const workspacePages: readonly WorkspacePage[] = [
     name: 'tenant-roles',
     path: TENANT_ROLES_PATH,
     title: '角色管理',
+    titleKey: 'nav.tenantRoles',
     icon: 'role',
     description: '当前租户角色与权限管理',
+    descriptionKey: 'nav.tenantRolesDescription',
     scope: 'TENANT',
     permission: 'iam:role:read',
     component: () => import('@/views/TenantRolesView.vue'),
@@ -99,11 +115,13 @@ export const workspacePages: readonly WorkspacePage[] = [
 ]
 
 export const navigation: readonly NavigationItem[] = workspacePages.map(
-  ({ path, title, icon, description, scope, permission }) => ({
+  ({ path, title, titleKey, icon, description, descriptionKey, scope, permission }) => ({
     path,
     title,
+    titleKey,
     icon,
     description,
+    descriptionKey,
     scope,
     permission,
   }),
@@ -115,6 +133,7 @@ export const workspaceRoutes: RouteRecordRaw[] = workspacePages.map((page) => ({
   component: page.component,
   meta: {
     title: page.title,
+    titleKey: page.titleKey,
     fullWidth: true,
     workspaceScope: page.scope,
     permission: page.permission,

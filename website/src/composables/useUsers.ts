@@ -2,6 +2,7 @@ import { onScopeDispose, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { createUser, getUser, listUsers, updateUser, userErrorMessage } from '@/api/users'
 import type { ApiError } from '@/api/client'
+import { t } from '@/i18n'
 import type { Pagination, User, UserInput, UserQuery, UserStatus } from '@/types/user'
 
 export const useUsers = () => {
@@ -161,7 +162,7 @@ export const useUsers = () => {
           signal,
         )
       },
-      id ? '用户信息已更新。' : '用户已创建，当前为启用状态。',
+      id ? t('users.success.updated') : t('users.success.created'),
       !id,
     )
   }
@@ -171,7 +172,7 @@ export const useUsers = () => {
     const status = user.status === 'active' ? 'disabled' : 'active'
     return mutate(
       (signal) => updateUser(user.id, { status }, signal),
-      status === 'active' ? '用户已启用。' : '用户已停用。',
+      status === 'active' ? t('users.success.enabled') : t('users.success.disabled'),
       false,
     )
   }
