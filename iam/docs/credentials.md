@@ -19,7 +19,7 @@
 
 ## 服务与生命周期
 
-读写职责分离：`iam_api::CredentialService` 提供只读与验证入口，`iam_api::CredentialUseCases`（实现位于 `api/src/application/credential.rs`）提供跨模块写用例，模块内 SQL 通过私有 repository 与 crate 内 `credential::tx` 暴露：
+读写职责分离：`iam_api::CredentialService` 提供只读与验证入口，`iam_api::CredentialUseCases`（实现位于 `api/src/credential/service/use_cases.rs`）提供跨模块写用例；`domain/` 定义凭据模型与 `CredentialRepository`，模块内 SQL 通过 `infrastructure/repository.rs` 与 crate 内 `credential::tx` 暴露：
 
 - `get_password_metadata(user_id) -> Result<CredentialMetadata, CredentialError>`
 - `verify_password(user_id, SecretString) -> Result<Option<bool>, CredentialError>`：凭据验证入口，`None` 表示无凭据，不注册 HTTP 路由。
@@ -27,7 +27,7 @@
 - `CredentialUseCases::set_password(user_id, SecretString, AuditActor) -> Result<(CredentialMetadata, bool), CredentialError>`：第二项表示创建（`true`）或轮换（`false`）。
 - `CredentialUseCases::revoke_password(user_id, AuditActor) -> Result<(), CredentialError>`
 
-设置流程先在事务外完成长度校验和哈希，再由 `CredentialUseCases` 开启事务并通过 `user::tx::lock_existing` 锁定用户行；同一用户的并发设置因此串行化，`UNIQUE(user_id, credential_type)` 是数据库最终防线。存在记录时原地轮换并保留 id，不存在时生成新 Snowflake id 插入。凭据写入、`credential::tx` 事务片段与成功审计共享同一 SQLx 连接/事务；任一步失败全部回滚，随后以独立事务写入失败审计。审计只保留动作、资源 id、用户 id 的 `code` 标量与 `created`/`rotated`/`revoked`/`failed` 等 status，不包含明文字段或验证器。
+设置流程先在事务外完成长度校验和哈希，再由 `CredentialUseCases` 开启事务并通过 `user::tx::lock_existing` 锁定用户行；同一用户的并发设置因此串行化，`UNIQUE(user_id, credential_type)` 是数据库最终防线。存在记录时原地轮换并保留 id，不存在时生成新 Snowflake id 插入。凭据写入、`credential::tx` 事务片段与成功审计共享同一 SQLx 连接/事务；任一步失败全部回滚，随后以独立事务写入失败审计。审计只保留动作、资源 id、用户 id 的 `code` 标量与 `created`/`rotated`/`revoked`/`failed` 等 status，不包含明文字段或验证器。凭据基础设施适配位于 `api/src/credential/infrastructure/`（`password.rs` 负责 Argon2id 哈希与验证），整体按 `domain/`、`service/`、`infrastructure/`、`http/` 四层组织。
 
 撤销在事务中删除凭据行并写入成功审计；用户不存在或凭据不存在均返回 `CREDENTIAL.NOT_FOUND`。停用用户不会删除或修改凭据；用户无硬删除，清理凭据只能通过显式撤销。凭据模块自身不实现登录、会话、Token、自助改密或找回流程；账号密码登录由 `api/src/auth/` 编排并复用上述内部验证入口，凭据哈希不出现在登录响应、日志或错误中。完整流程与无状态 Token 边界见 [身份认证](authentication.md)。
 

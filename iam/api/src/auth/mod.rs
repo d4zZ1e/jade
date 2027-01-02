@@ -1,14 +1,13 @@
 //! Private auth module. Export only required application services.
 
 pub(crate) mod domain;
-mod dto;
-pub(crate) mod error;
-mod handler;
-pub(crate) mod limiter;
-mod router;
-mod security;
-pub(crate) mod token;
+mod http;
+mod infrastructure;
+pub(crate) mod service;
 
-pub use error::AuthError;
-pub(crate) use router::routes;
-pub(crate) use security::JwtSecurityBackend;
+pub(crate) use domain::error;
+pub use domain::error::AuthError;
+pub(crate) use http::router::routes;
+pub(crate) use http::security::JwtSecurityBackend;
+pub(crate) use infrastructure::{limiter, token};
+pub(crate) use service::AuthService;

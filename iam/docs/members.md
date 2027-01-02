@@ -9,7 +9,7 @@
 - `status`：仅允许 `active`、`disabled`、`removed`，新成员为 `active`。
 - `created_at`/`updated_at`：UTC `TIMESTAMPTZ`；状态变化只更新 `status` 与 `updated_at`。
 
-`tenant_members_tenant_user_key UNIQUE (tenant_id, user_id)` 保证同一用户在同一租户最多一条关系；`tenant_members_status_valid` 等 CHECK 拒绝非法状态和 ID；`tenant_members_tenant_status_id` 索引支持租户内按状态过滤和稳定分页。表没有指向 `tenants(id)` 或 `users(id)` 的外键；正常应用路径由 `application/membership.rs` 在同一事务中按固定顺序调用 `tenant::tx::lock_existing` 与 `user::tx::lock_existing` 验证引用，再调用 `member::tx` 写入，唯一约束作为并发最终防线。用户、租户和成员均无物理删除路径，运行角色也没有两表的 DELETE、TRUNCATE 或 DDL 权限。
+`tenant_members_tenant_user_key UNIQUE (tenant_id, user_id)` 保证同一用户在同一租户最多一条关系；`tenant_members_status_valid` 等 CHECK 拒绝非法状态和 ID；`tenant_members_tenant_status_id` 索引支持租户内按状态过滤和稳定分页。表没有指向 `tenants(id)` 或 `users(id)` 的外键；正常应用路径由 `api/src/member/service/use_cases.rs` 的用例编排在同一事务中按固定顺序调用 `tenant::tx::lock_existing` 与 `user::tx::lock_existing` 验证引用，再调用 `member::tx` 写入，唯一约束作为并发最终防线。用户、租户和成员均无物理删除路径，运行角色也没有两表的 DELETE、TRUNCATE 或 DDL 权限。
 
 ## 成员状态机
 
@@ -28,7 +28,7 @@
 
 ## 服务接口
 
-模块按读写拆分：`iam_api::MemberService` 提供本模块读取与上下文解析；`iam_api::MemberUseCases`（`api/src/application/membership.rs`）编排跨模块写事务、锁顺序与审计；repository 与 `member::tx` 的事务片段不跨模块公开。
+模块按读写拆分：`iam_api::MemberService` 提供本模块读取与上下文解析；`iam_api::MemberUseCases`（`api/src/member/service/use_cases.rs`）编排跨模块写事务、锁顺序与审计；`domain/` 定义成员模型与 `MemberRepository`，`infrastructure/` 实现仓储与 `member::tx` 事务片段，二者不跨模块公开。
 
 - 租户入口：读取入口为 `MemberService` 的 `list_for_tenant`、`get_for_tenant`；写入入口为 `MemberUseCases` 的 `add_for_tenant`、`update_for_tenant`、`restore_for_tenant`。接收 `&TenantContext`，只从上下文读取 `tenant_id`、`member_id` 与用户身份，写入操作记录 `Tenant` actor。
 - 可信装配夹具：`list_trusted`、`get_trusted`、`add_trusted`、`update_trusted`、`restore_trusted` 只供测试与本地可信 bootstrap 夹具按显式 `tenant_id` 直接访问服务层，不对应任何 HTTP 路由，也不由任何平台权限授予；它们与租户入口共享同一领域状态机与事务/审计语义。

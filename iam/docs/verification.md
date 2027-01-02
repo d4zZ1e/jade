@@ -82,7 +82,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 ## 用户与凭据管理复验（2026-12-28，当前实现）
 
-变更 `user-credential-management` 在 `api/src/user/` 与 `api/src/credential/` 实现全局用户管理与独立凭据存储；两者按模块化单体的默认扁平文件布局组织，未创建空的 `domain/`、`app/`、`infrastructure/`、`http/` 目录，边界与布局理由见 docs/architecture.md、docs/users.md、docs/credentials.md。
+变更 `user-credential-management` 在 `api/src/user/` 与 `api/src/credential/` 实现全局用户管理与独立凭据存储；当轮交付按模块化单体扁平文件布局组织，后续已统一重构为 `domain/`、`service/`、`infrastructure/`、`http/` 四层，见文末 DDD 重构记录与 docs/architecture.md、docs/users.md、docs/credentials.md。
 
 工具准备：`cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked`；在独立 Python 虚拟环境安装 requirements-dev.txt（openapi-spec-validator 0.9.0）。测试数据库为 `sh scripts/test-db.sh start` 创建的临时容器 `iam-phase01-test-db`，无持久卷、仅 loopback 端口，迁移到 `202612280003_user_credentials` 后执行下列命令，不涉及生产数据或凭证。
 
@@ -110,7 +110,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 ## 身份认证复验（2026-12-28，当前实现）
 
-变更 `identity-authentication` 在 `api/src/auth/` 以模块化单体扁平布局实现账号密码登录与 JWT Access/Refresh Token 签发；使用 `jsonwebtoken` 9.3.1（固定 HS256），不手写 JWT、HMAC、Base64URL、签名比较或过期判断。Access Token 有效期 86400 秒、Refresh Token 1296000 秒；`APP_AUTH__JWT_SECRET` 由 `AuthConfig` 配置且至少 32 字节，仓库不含可用 secret，错误与日志脱敏。登录复用 `UserService` 规范化查询与 `CredentialService` 的 Argon2 验证（未知、停用、缺凭据走固定 dummy PHC，阻塞验证保留在 `spawn_blocking`），并实施账号 10 次/分钟、可信 IP 30 次/分钟固定窗口限流，429 带 `Retry-After`。
+变更 `identity-authentication` 在 `api/src/auth/` 以模块化单体布局实现账号密码登录与 JWT Access/Refresh Token 签发（当轮为扁平文件，后续已重构为四层）；使用 `jsonwebtoken` 9.3.1（固定 HS256），不手写 JWT、HMAC、Base64URL、签名比较或过期判断。Access Token 有效期 86400 秒、Refresh Token 1296000 秒；`APP_AUTH__JWT_SECRET` 由 `AuthConfig` 配置且至少 32 字节，仓库不含可用 secret，错误与日志脱敏。登录复用 `UserService` 规范化查询与 `CredentialService` 的 Argon2 验证（未知、停用、缺凭据走固定 dummy PHC，阻塞验证保留在 `spawn_blocking`），并实施账号 10 次/分钟、可信 IP 30 次/分钟固定窗口限流，429 带 `Retry-After`。
 
 生产 `build_router` 装配 `JwtSecurityBackend`：仅验证 Access Token，失败在 Handler 前返回 401 与 `WWW-Authenticate: Bearer`；成功只产生普通 Authenticated 主体，Platform/Tenant/Internal 无独立授权仍为 403。Refresh 只接受 Refresh Token 并确认用户仍为 active 后签发新的 Access Token；原 Refresh Token 可重复使用至 15 天到期，不轮换。Token 为无状态、不可撤销、无登出，本次未新增迁移、Token 表或会话表。契约与边界见 `docs/authentication.md` 与 `api/openapi.yaml`。
 
@@ -191,7 +191,7 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 安全实现审计结论（无阻断项）：
 
-- 唯一匹配/并集实现位于 `api/src/permission/service.rs`，只创建 `casbin::Enforcer` 并调用 `enforcer.enforce`；模型固定为 allow-only `some(where (p.eft == allow))` 与精确等式 matcher（`g(sub, role, domain)` 且 domain/resource/action 全等），没有自写匹配器、通配符匹配、deny 回退或内存权限缓存。加载或数据库错误一律收敛为拒绝。
+- 唯一匹配/并集实现位于 `api/src/permission/service/mod.rs` 与 `api/src/permission/infrastructure/policy.rs`，只创建 `casbin::Enforcer` 并调用 `enforcer.enforce`；模型固定为 allow-only `some(where (p.eft == allow))` 与精确等式 matcher（`g(sub, role, domain)` 且 domain/resource/action 全等），没有自写匹配器、通配符匹配、deny 回退或内存权限缓存。加载或数据库错误一律收敛为拒绝。
 - 生产代码、配置、seed 与当前文档中未发现旧点分权限码；路由权限均为冒号格式，`route_permissions_are_registered_with_matching_scope` 断言每个真实路由权限都存在于目录且平台/租户 scope 匹配。注：`user.create`、`role.assign` 等点分字符串是审计 action，不是权限码。
 - 平台入口必须有 active 平台角色分配，平台角色不会生成租户成员或 `TenantContext`；租户入口只接受可信 `TenantContext` 并忽略客户端 tenant 覆盖，平台显式跨租户入口只信任已校验路径 `tenant_id`，不依赖令牌租户作用域。`api/tests/authorization_http.rs`、`api/tests/http_api.rs`、`api/tests/auth.rs`、`api/tests/isolation.rs` 与权限服务测试覆盖平台/租户隔离、未授权拒绝、撤销后立即失效和跨域 404。
 - 资源归属通过 `OwnershipRule` 从可信行检查；`api/tests/ownership.rs` 的 `OwnerOnly` fixture 覆盖单条/批量读写、搜索、计数、导出与回滚，伪造 `tenant_id`/`owner_id` 及平台角色越权均被拒绝。仓储列表、计数、搜索和批量路径将 domain/tenant/owner 谓词放入 SQL `WHERE`，审计未发现先全量查询再在内存过滤授权的生产路径。
@@ -242,9 +242,11 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 
 新增验证覆盖精确信封字段、无数据与分页成功、错误 Header、字段校验日志与密码哨兵、SQLSTATE/约束保留且数据库消息不泄露、健康探针并发 ID 唯一，以及健康 405/Panic/超时的响应与关联日志。当前契约文档已清理旧响应描述；本节之前的记录为各历史版本的验收结果。本次未新增依赖或数据库迁移，保留已有测试容器。
 
-## application 编排层重构复验（2026-12-30，当前实现）
+## application 编排层重构复验（2026-12-30，历史记录）
 
 变更 `application-orchestration` 将跨模块写用例收敛到 `api/src/application/`：成员、凭据、角色与认证用例统一管理事务、行锁顺序、成功审计和回滚后的独立失败审计。各业务模块保留私有 repository，并通过 crate 内 `tx.rs` 暴露本表事务片段；模块 Service 收敛为只读或验证职责，不再相互注入。`AuthorizationService` 改为在 `REPEATABLE READ READ ONLY` 事务中使用 `permission` 模块自己的只读查询模型。详细边界见 [工程边界](architecture.md)、[统一授权体系](authorization.md) 与 [数据库与迁移](database.md)；本次不新增数据库迁移、Cargo 依赖、HTTP 路由、OpenAPI 或响应契约变更。
+
+注：该轮引入的 `api/src/application/` 目录已在后续 DDD 四层重构中移除，认证、凭据、成员与角色用例分别归位到对应模块的 `service/`。
 
 验证使用 `scripts/test-db.sh start` 创建的隔离 PostgreSQL 容器 `iam-phase01-test-db`（`127.0.0.1:55439`，库 `iam_test`），未连接生产数据库。实际通过：
 
@@ -269,3 +271,21 @@ Compose 项目 iam-phase01-verify 使用本次新建的隔离卷；iam-phase01-f
 - `migrations/initial_data.sql` 与 `seeds/initial-iam-ids.json` 的 70 行及 completion 标识逐项一致；初始数据与当前目录/模板一致，后续裸 seed 和 `default` 租户管理员 bootstrap 均不追加成功审计。
 
 收尾：测试结束后执行 `sh scripts/test-db.sh stop` 清理隔离测试容器及匿名卷，未操作其他容器或生产数据。
+
+## DDD 四层模块布局重构（2027-01-02，当前实现）
+
+将 `api/src/` 下所有业务子模块统一重构为 DDD 经典四层目录，按实际用途创建、不保留空目录：
+
+- `domain/`：领域模型、校验、领域错误与 Repository trait 定义。
+- `service/`：用例编排、事务边界、锁顺序与审计编排；原 `api/src/application/` 的认证、凭据、成员与角色用例分别归位到对应模块的 `service/`。
+- `infrastructure/`：SQLx Repository 实现、已知约束映射、事务片段 `tx.rs`、密码哈希、JWT 编解码、限流与 Casbin 策略求值等。
+- `http/`：DTO、Handler、Router、HTTP 错误响应映射、路由权限声明与安全后端适配。
+
+`health` 仅保留 `http/`；`permission` 与 `audit` 按需不创建 `http/`。各模块 `mod.rs` 仅声明子模块并导出必要接口，`api/src/application/` 已移除；模块间写用例通过目标模块开放的 crate 内 `tx` 片段或 Repository trait 协作，不再依赖共享 application 目录。详细边界见 [工程边界](architecture.md)。
+
+验证使用仓库离线 SQLx 元数据与静态检查，未连接数据库：
+
+- `SQLX_OFFLINE=true cargo check --workspace --all-targets`：通过，零警告。
+- `cargo fmt --all -- --check`：通过。
+- `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`：通过。
+- 未运行需要真实 PostgreSQL 的 `cargo test`；既有测试目标通过 `--all-targets` 编译检查。

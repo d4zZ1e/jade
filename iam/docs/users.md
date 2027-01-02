@@ -20,7 +20,7 @@
 - `get(SnowflakeId) -> Result<User, UserError>`
 - `update(SnowflakeId, UserChanges, AuditActor) -> Result<User, UserError>`
 
-`UserChanges.email` 表示缺失或新值；`display_name: Option<Option<String>>` 保留缺失、显式清空和新值三态；`status` 为缺失或目标状态。邮箱显式 `null`、未知字段和非法状态在持久化前拒绝。列表只允许 `username`、`email`、`status`、`created_at`、`updated_at`、`id` 排序，默认并始终追加 `id` 保持稳定次序；分页上限与现有 HTTP 契约一致。跨模块事务所需的 `lock_existing`（`FOR UPDATE`）与规范化 username 查询位于 crate 内 `user::tx`，仅由 application 层凭据、成员、角色与认证用例在既有事务或连接上调用。
+`UserChanges.email` 表示缺失或新值；`display_name: Option<Option<String>>` 保留缺失、显式清空和新值三态；`status` 为缺失或目标状态。邮箱显式 `null`、未知字段和非法状态在持久化前拒绝。列表只允许 `username`、`email`、`status`、`created_at`、`updated_at`、`id` 排序，默认并始终追加 `id` 保持稳定次序；分页上限与现有 HTTP 契约一致。跨模块事务所需的 `lock_existing`（`FOR UPDATE`）与规范化 username 查询位于 crate 内 `user::tx`，仅由凭据、成员、角色与认证用例在既有事务或连接上调用。模块按 `domain/`（模型、校验、`UserRepository`）、`service/`（`UserService`）、`infrastructure/`（SQLx 仓库与事务片段）、`http/`（DTO、Handler、Router、错误映射）四层组织。
 
 ## 事务与审计
 

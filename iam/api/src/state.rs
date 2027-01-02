@@ -23,7 +23,7 @@ pub struct Services {
     pub role: crate::RoleService,
     pub authorization: crate::AuthorizationService,
     pub ids: Arc<SnowflakeGenerator>,
-    pub(crate) auth: crate::application::authentication::AuthService,
+    pub(crate) auth: crate::auth::AuthService,
     ready: AtomicBool,
 }
 impl Services {
@@ -45,7 +45,7 @@ impl Services {
         let catalog = crate::CatalogService::new(pool.clone(), ids.clone(), audit.clone());
         let role = crate::RoleService::new(pool.clone(), ids.clone(), audit.clone());
         let authorization = crate::AuthorizationService::new(pool.clone());
-        let auth = crate::application::authentication::AuthService::new(
+        let auth = crate::auth::AuthService::new(
             jwt_secret,
             rate_limit_capacity,
             pool.clone(),

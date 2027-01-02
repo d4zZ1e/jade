@@ -1,16 +1,13 @@
 //! Private role module. Export only required application services.
 pub(crate) mod domain;
-mod dto;
-pub(crate) mod error;
-mod handler;
-mod repository;
-mod router;
-pub(crate) mod system;
-pub(crate) mod tx;
+mod http;
+mod infrastructure;
+mod service;
 
+pub use domain::error::RoleError;
 pub use domain::{NewRole, Role, RoleChanges, RoleFilter, RoleStatus};
-pub use error::RoleError;
+pub use service::RoleService;
 
 #[cfg(test)]
-pub(crate) use router::ROUTE_PERMISSIONS;
-pub(crate) use router::routes;
+pub(crate) use http::router::ROUTE_PERMISSIONS;
+pub(crate) use http::router::routes;
