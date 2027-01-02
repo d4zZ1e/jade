@@ -1,14 +1,15 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import AppProviders from '@/app/providers/AppProviders.vue'
 import { NButton, NConfigProvider, darkTheme } from 'naive-ui'
-import { getThemeOverrides, palettes } from '@/theme/tokens'
+import { applyDocumentTheme, getThemeOverrides, palettes } from '@/theme/tokens'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   document.body.innerHTML = ''
+  vi.unstubAllGlobals()
 })
 
 it('浅色与深色使用统一语义配色，深色延续蓝色主色', () => {
@@ -86,4 +87,27 @@ it('登录页遵循深色主题，切换回工作台保持同一外观', async (
   await wrapper.setProps({ variant: 'workspace' })
   expect(document.documentElement.dataset.theme).toBe('dark')
   expect(provider.props('themeOverrides')?.common?.primaryColor).toBe(palettes.dark.primary)
+})
+
+it('主题切换期间暂停过渡，渲染完成后恢复', () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.push(callback)
+    return frames.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  const root = document.documentElement
+  root.classList.remove('theme-switching')
+  delete root.dataset.theme
+
+  applyDocumentTheme('light')
+  expect(root.classList.contains('theme-switching')).toBe(false)
+
+  applyDocumentTheme('dark')
+  expect(root.dataset.theme).toBe('dark')
+  expect(root.classList.contains('theme-switching')).toBe(true)
+  frames.shift()?.(0)
+  expect(root.classList.contains('theme-switching')).toBe(true)
+  frames.shift()?.(16)
+  expect(root.classList.contains('theme-switching')).toBe(false)
 })

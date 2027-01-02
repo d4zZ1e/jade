@@ -104,6 +104,7 @@ Vue 栈查询确认采用共享状态管理和路由懒加载建议；`error sum
 - 工作台页面与侧栏统一使用 `background`；`intro-surface` 用于登录简介区；`illustration-surface`、`illustration-accent` 仅用于非交互插画面板与几何填充。
 - 滚动条统一使用 Naive UI `NScrollbar`：滑块取 `color-mix(in srgb, primary 40%, transparent)`，悬停取 `color-mix(in srgb, primary 70%, transparent)`，浅深主题都从当前 `primary` 派生，不单独定义滚动条色值。
 - 卡片阴影、背景光晕与半透明面板只使用 `color-mix` 从现有 token 派生，不在页面新增色值；登录卡片阴影即由 `primary` 的低透明度派生。
+- 主题模式、配色或系统主题切换 MUST 在同一帧原子更新页面、侧栏、设置抽屉、浮层、文本与组件颜色，不得跨主题插值、保留旧主题底色或出现中间帧；切换窗口临时禁用过渡，结束后恢复常规交互反馈与减少动态效果规则。
 - 候选色静态对比：浅色辅助文字／白底 7.58:1，浅色主按钮文字 5.17:1；深色辅助文字／面板 8.58:1，深色主按钮文字 7.00:1；控件边界／面板浅色 4.76:1、深色 5.39:1。实际 hover、pressed、error、选中和透明度合成后的状态仍需单独验证。
 
 ## 工作台信息密度

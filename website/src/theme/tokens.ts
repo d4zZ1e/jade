@@ -202,6 +202,7 @@ export const applyDocumentTheme = (
 ): void => {
   const root = document.documentElement
   const safeRadius = Math.min(20, Math.max(0, radius))
+  if (root.dataset.theme !== undefined && root.dataset.theme !== theme) suppressThemeTransition()
   root.dataset.theme = theme
   root.dataset.variant = variant
   root.style.colorScheme = theme
@@ -210,6 +211,39 @@ export const applyDocumentTheme = (
   )
   root.style.setProperty('--radius-control', `${safeRadius}px`)
   root.style.setProperty('--radius-card', `${safeRadius}px`)
+}
+
+const THEME_TRANSITION_CLASS = 'theme-switching'
+let themeTransitionFrame: number | undefined
+let themeTransitionTimeout: number | undefined
+
+const clearThemeTransitionCleanup = () => {
+  if (themeTransitionFrame !== undefined) {
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(themeTransitionFrame)
+    themeTransitionFrame = undefined
+  }
+  if (themeTransitionTimeout !== undefined) {
+    clearTimeout(themeTransitionTimeout)
+    themeTransitionTimeout = undefined
+  }
+}
+
+const finishThemeTransition = () => {
+  clearThemeTransitionCleanup()
+  document.documentElement.classList.remove(THEME_TRANSITION_CLASS)
+}
+
+const suppressThemeTransition = (): void => {
+  const root = document.documentElement
+  clearThemeTransitionCleanup()
+  root.classList.add(THEME_TRANSITION_CLASS)
+  if (typeof requestAnimationFrame !== 'function') {
+    themeTransitionTimeout = window.setTimeout(finishThemeTransition, 32)
+    return
+  }
+  themeTransitionFrame = requestAnimationFrame(() => {
+    themeTransitionFrame = requestAnimationFrame(finishThemeTransition)
+  })
 }
 
 export const workspaceDensity = {
