@@ -13,7 +13,7 @@ cargo run -p iam-cli -- config check
 
 此命令只校验配置，不连接数据库。不可给多个发号进程复制相同 worker；`serve`、`seed` 与 `config check` 都要求显式 `snowflake.worker_id`，并发 seed 也必须使用不同 worker。
 
-`serve` 与 `config check` 要求 `auth.jwt_secret`（环境变量 `APP_AUTH__JWT_SECRET`）存在，按原始字节计至少 32 字节且不自动 trim。`migrate`/`seed` 不加载认证能力，无需该值。密钥不进入仓库中的默认配置；本地 Compose 由 `scripts/dev-env.py` 随机生成到被忽略的 `.env`，生产应由只读挂载或 Secret 注入，多个实例必须共享同一值。更换密钥会使全部已签发 Token 立即失效。
+`serve` 与 `config check` 要求 `auth.jwt_secret`（环境变量 `APP_AUTH__JWT_SECRET`）存在，按原始字节计至少 32 字节且不自动 trim。`migrate`/`seed` 不加载认证能力，无需该值。密钥不进入仓库中的默认配置；本地 Compose 由仓库根目录 `scripts/dev-env.py` 随机生成到被忽略的 `.env`，生产应由只读挂载或 Secret 注入，多个实例必须共享同一值。更换密钥会使全部已签发 Token 立即失效。
 
 `seed` 会连接已迁移的数据库并幂等同步资源/权限目录、`platform_admin` 与现有租户的 `tenant_admin`；`serve` 不会自动同步。平台管理员本地引导可在可信终端追加 `--platform-admin-user-id <active-user-id>`；首个租户管理员本地引导必须成对追加 `--tenant-admin-tenant-id <tenant-id> --tenant-admin-user-id <user-id>`，两者均不接受 HTTP 调用，且要求目标租户与用户均为 active、不会恢复 disabled/removed 成员。成功命令使用 `APP_SNOWFLAKE__WORKER_ID` 发号，因此不应与在线 `serve` 或另一个并发 seed 复用同一 worker。
 
